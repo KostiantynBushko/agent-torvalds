@@ -171,13 +171,30 @@ All notable changes to this project are documented in this file.
   invocation, and not only in a file the agent reads once.
 
 - **What is already published was measured.**  The history carries the
-  name of the account of the operator: the tree of **379 of the 507
+  name of the account of the operator: the tree of **379 of the 525
   commits** holds it, and the messages of two commits carry it as well —
   the check reads them on its own: `python
   scripts/check_no_user_paths.py commits`.  The tree of the repository is
-  clean; the history is not.  Removing those leaks is a rewrite of the
-  history and a force-push — Rule 4 asks the operator for the confirmation
-  first, and it has not been given.  **The question is open.**
+  clean; the history is not.
+
+- **The operator answered the question on 2026-11-30: the history stays
+  as it is.**  The name of the account in the commits of the past is
+  **not** removed — a rewrite of the history and a force-push are not
+  wanted, and what is already published is acceptable:
+
+  > *do not toch acount name let it be as it is, it is ok*
+
+  The decision changes nothing in the machinery, because the machinery was
+  built for it: the **gate** reads the commits that are **new** — the
+  range of the pull request — and the audit of the whole history is a
+  **report for the operator**, not a gate.  The tree of the repository is
+  clean, the new commits are checked, and the old ones stay as they are.
+
+- **The rule still holds for everything that is written from now on.**
+  The name of the account is not published again — not in the source, not
+  in the message of a commit, not in the body of a pull request.  What is
+  already published is not published again by the change that leaves it
+  alone.
 
 #### The panes of the TUI scroll, and they hide
 
