@@ -205,6 +205,7 @@ revisions.
 * **The history is not rewritten by the check.**  A path that was
   published in an old commit is still published in it; the check keeps
   the *new* commits clean, and the audit of the history is a report for
-  the operator, not a gate.  Removing the leaks of the past is a rewrite
-  of the history and a force-push — Rule 4 asks for the confirmation
-  first.
+  the operator, not a gate.  The operator decided on 2026-11-30 that the
+  history of the past **stays as it is**: the name of the account in the
+  old commits is not removed, and no rewrite of the history and no
+  force-push is made.
