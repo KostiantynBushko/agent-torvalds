@@ -55,6 +55,7 @@ The project documentation:
 | Agent Skills — the procedures the agent loads on demand, and how to write one | [docs/skills.md](docs/skills.md) |
 | MikroTik RouterOS Toolkit — the end-user reference | [docs/mikrotik-toolkit.md](docs/mikrotik-toolkit.md) |
 | Shodan Toolkit — the end-user reference | [docs/shodan-toolkit.md](docs/shodan-toolkit.md) |
+| The multi-window console — the TUI, its panes, and its keys | [docs/tui/](docs/tui/) |
 | The design proposals — the documents the features were designed in | [docs/proposals/](docs/proposals/) |
 | The development rules — how a change to this codebase is made | [DEVELOPMENT_RULES.md](DEVELOPMENT_RULES.md) |
 | The CI test gate — the script the build runs | [scripts/ci_test_gate.py](scripts/ci_test_gate.py) |
@@ -318,13 +319,79 @@ describe.  A plain `git clone` leaves the directory empty;
 - The **multi-window** variant of the orchestrator, built on top of `agent-torvalds.py`
 - Persistent Multi-Window TUI: Markdown document viewer, background worker/tool progress,
   agent telemetry inspector, and a non-blocking command bar with HITL dialogs
+- The **command bar** says what Enter does with the text of the operator: while there
+  is text in the bar, the invitation `[Enter to send]` stands on the right, in the lower
+  right corner of the bar — the place the agent-question mode has its own invitation —
+  and the text has a column of its own — three quarters of the bar — so the message never
+  takes the whole window.  The hot commands take that place while the bar is empty.
+- The **Agent Telemetry & State** pane carries the **size of the prompt**: the tokens of
+  the prompt and the share of the model's context window they take (green below 50%,
+  yellow from 50%, red from 80%), and the number of messages and the size of the prompt.
+  The row is called **Prompt** and the readout names the window it is a share of, so
+  every number on the screen says what it is.  It is the same measurement the log line
+  carries — see [The size of the context](docs/logging.md#12-the-size-of-the-context)
+- The **Workflow & Tool Progress** pane carries the **iteration of the
+  run**: the number of requests the agent has made to the model, and the
+  budget of the run it is a share of (`3/500`).  One iteration is one
+  request to the model, and the number is on the screen while the model
+  is still thinking — not only when it answers.  A new request starts
+  the count again, because a new request is a new run.  The line under
+  the name of the tool says what it works on, and the home of the
+  operator is hidden in it — the path is shown the way a shell writes it,
+  as `~/notes/todo.md`.
+- The **arguments of every tool call** are on that line.  The line
+  under the name of the tool is the arguments of the **call** — the
+  command of the shell, the path of the file, the text that is written
+  in it — and not only the arguments of the shell.  A call with one
+  argument shows the value alone, and a call with several names them,
+  one argument per line (`path=~/notes.md`, `content=…`).  A value that
+  carries more lines than the pane shows is **folded**: the head of it
+  is shown, and the marker says how many lines were left out
+  (`… 294 more lines …`).
+- The **whole** command of a tool is on that line.  A command that does
+  not fit the pane is **split** and takes the lines it needs — a path is
+  cut at the separator that fits, and the lines after the first one stand
+  under the text of the first one, so that a command that takes several
+  lines reads as one command.  Nothing of the command is cut away: the
+  part of a command that says what it does is the part that matters.
+- The **hot-keys** of the TUI: `Ctrl+T` and `Ctrl+P` show and hide the two
+  panes of the sidebar — hiding both takes the sidebar off the screen, and
+  the document pane takes the whole of the body — `Tab` and `Shift+Tab` move
+  the focus from pane to pane,
+  and `Esc` gives the focus back to the command bar.  The pane that has the
+  focus carries a brighter border and the marker `▶` in its title, and the keys
+  of that pane scroll it.  The **recent tool tasks are shown upside
+  down** — the structure that carries them is a **stack**: the newest
+  completion is on the top of it, the task that ran before it is right
+  below it, and it **grows down**, because a task that is done is pushed
+  on the top of the stack and the tasks that were done before it go
+  down.  The window stays on the task the operator is reading when a
+  new one arrives, and it sits at the **current position** of the work
+  — the top of the stack — while the work goes on.  The **task that
+  runs now is pinned on top of the pane**, so the operator always sees
+  the command that runs, with the task that ran before it right below
+  it.  The
+  bindings live in the
+  `[hotkeys]` section of the configuration file, and the operator may replace
+  any of them — see [The hot-keys of the TUI](docs/tui/hotkeys.md)
+- The **notice** of the TUI is drawn in the **header**, and not in a pane: a
+  notice that lives in a pane is silenced by the pane that hides it
+- The **Tools** row names the tools the agent **really has**: the categories the
+  operator selected with `--select` are named — `Operating System, System` — and the
+  count says how the agent got the tools: `8 selected`, `134 loaded`, `156 indexed`.
+  Nothing on the panel is a list that was written into the source.
+- The **`\tools` screen names the tools themselves**, not only their categories:
+  the tools the agent holds right now are listed one by one, and the list of every
+  available tool marks the ones that are held.  The two come from one measurement —
+  the same one the **Tools** row of the telemetry panel is rendered from — so the
+  screen and the row cannot disagree.
 - **Full feature parity** with the classic orchestrator:
   - Startup tool selection (`--select`) with an interactive category picker
   - Project Management: `--auto-scan`, `--project-path`, workspace config, project context injection
   - Chat History Manager: multi-user, multi-session history with `\chat-*` commands
   - Runtime Prompt Injection: dynamic system prompt derived from the active project
   - Callback-manager propagation for LLM-level event tracking
-- TUI slash commands: `\help`, `\tools`, `\tool-list`, `\projects`, `\project-info`,
+- TUI slash commands: `\help`, `\keys`, `\tools`, `\tool-list`, `\projects`, `\project-info`,
   `\project-status`, `\project-summary`, `\chat-sessions`, `\chat-select`, `\chat-info`,
   `\chat-user`, …
 - Seamless fallback to the classic linear REPL via `--no-tui` or in headless/piped environments
@@ -341,6 +408,12 @@ describe.  A plain `git clone` leaves the directory empty;
 - User settings API (`get_user_settings` / `update_user_settings`) and the `\chat-user` command
   over the user's own preferences — the chat token limit among them
 - Interactive startup session picker plus eight `\chat-*` runtime commands
+- The choice of the session is a **background job**: the layout keeps painting while the
+  database and the tokenizer do their part, and the answer of the operator is on the
+  screen at once
+- The memory buffer of the agent trims the history of the session in **one pass** — the
+  buffer of LlamaIndex counts the tokens of the whole window again on every step, and the
+  work is quadratic
 - Dual-connector architecture: SQLAlchemy for metadata, LlamaIndex for message bodies
 - Graceful fallback to an in-memory message store when PostgreSQL is unavailable
 - Graceful fallback to a local SQLite database when the metadata database is unreachable —
@@ -943,11 +1016,24 @@ which drops the user request.  The sources are tried in this order:
 | `TORVALDS_CONTEXT_LENGTH` | the explicit override |
 | `/api/ps` | the context length of the running model |
 | `PARAMETER num_ctx` | the Modelfile of the model |
-| `llm.metadata.context_window` | the maximum the model advertises |
+| `llm.metadata.context_window` | the maximum the model advertises — **not sent** |
 
 The name of the source is in the log line, because a number on its own
-does not say whether it is the window the server really uses.  With
-the context guard on (`--context-guard-on`), the budget it derives
+does not say whether it is the window the server really uses.
+
+The **advertised maximum is not sent**.  It is the *capacity* of the
+model, not the window of the server, and asking for it is not free: the
+server gives the model a context of that size, the machine cannot hold
+it, and the model is pushed off the GPU — measured in
+`investigate/agent-empty-answer/`: 3.09 GB of VRAM instead of 6.64 GB,
+and 173 seconds for a request that should have taken seconds.  So when
+neither `/api/ps` nor the Modelfile answers, the window is **unknown**,
+the log says so, and the window that is sent is **sized to the prompt**
+that is about to go out — with room above it for the answer, and never
+lowered, because a window that changes in both directions makes the
+server give the cache back and take it again with every request.
+
+With the context guard on (`--context-guard-on`), the budget it derives
 from the window is logged as well:
 
 ```console

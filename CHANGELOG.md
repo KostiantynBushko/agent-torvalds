@@ -6,6 +6,624 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+#### The tools that are loaded are named on the screen of the tools
+
+- **The operator asked on 2026-11-27** to see the tools that are
+  loaded, and not only the categories they came from:
+
+  > *the tools are selected on start-up as it is and we can see what
+  > tools was selected by viewing tools using command \tools, since for
+  > now I can see tools in the "Agent Telemetry & State" like this
+  > "Operating System, Project Management +1 more" which is not very
+  > informative*
+
+- **The one place that showed the choice was the telemetry row**, and
+  the row names the **categories** — the operator picked a category, and
+  the row says so.  The names of the tools themselves were nowhere: the
+  screen of `\tools` listed every tool of every toolkit and the screen
+  of `\tool-list` listed them again, and neither of them said which
+  ones the agent holds.
+
+- **The screen of the tools answers two questions at once:**
+  - the **loaded** tools are named one by one, with their category, and
+    the count says how many of them there are;
+  - the list of every **available** tool marks the ones that are held.
+
+- **The mode of the retriever is not a lie.**  Every tool is *indexed*
+  there and only the ones the retriever pulled in for the question that
+  runs now are *held* — so the screen says that, and the tools it
+  pulled in are the ones it marks.  The retriever writes them down: a
+  recording retriever hands out the same tools, in the same order, and
+  tells the console which ones they were.
+
+- **One truth, two screens.**  The loaded tools are measured by the
+  orchestrator and handed over in the state of the console; the screen
+  of the tools and the **Tools** row of the telemetry panel are rendered
+  from the same measurement, so they cannot disagree.
+
+- **The tests:** `tests/test_tui_tools_loaded_view.py` — the marks on
+  the list, the names of the loaded tools, the counts of the menu, the
+  words of the three scopes, and the recorder of the retriever.
+
+#### The document pane scrolls itself
+
+- **The pane had no auto scroll.**  The answer is written while the
+  operator watches it, and the window stayed where it was: he read the
+  beginning of an answer that was still being written.
+
+- **The window follows the end of the answer.**  The pane carries a
+  `PaneScroll`:
+  - it follows the end while the answer is written;
+  - `Up`, `Down`, `Home` and `End` move it, and the answer does not move
+    it back;
+  - a finished answer leaves the window at its last lines;
+  - a new document opens at its beginning.
+
+- **The subtitle says what the operator cannot see.**  It says that the
+  answer is being written and that the window holds its place when he
+  scrolled away from the end, and nothing about the end it follows — the
+  operator asked on 2026-11-27 for that statement to be removed.
+
+- **The evidence:** `investigate/tui-autoscroll/probe_autoscroll_live.py`
+  — the probe that builds the real application and streams a real
+  answer.
+
+#### Every tool call shows its arguments in the progress pane
+
+- **The operator asked on 2026-11-23** for the arguments of every tool call
+  to be on the screen of the *Workflow & Tool Progress* pane — and not only
+  the ones of the shell:
+
+  > *currently only execute shell command shows a list of arguments in
+  > Workflow & Tool Progress window, I think the same must be applied to all
+  > tools call*
+
+- **The rule was written for one tool.**  The line under the name of the tool
+  was built out of two hard coded names — `command` for the shell, and
+  `file_path` for a tool that happens to have one — and every other argument
+  of every other call was thrown away.  The operator saw `✔ write_file (0ms)`
+  and did not see the file that was written, the folder it was written in, or
+  the text that was written in it.
+
+- **The arguments of a call are a property of the call, and not of the
+  tool.**  The rule is a module of its own now —
+  `components/tui/tool_arguments.py` — the way `path_display.py` is the rule
+  that hides the home:
+  - a call with **one** argument shows the **value** alone — the name of the
+    only argument would only add noise, and the command of the operator keeps
+    the look it has had since it is shown whole;
+  - a call with **several** arguments names them — `name=value`, one argument
+    per line, so that the operator can tell which argument is which;
+  - an argument that was **not given** is not shown — a tool that is called
+    with `path=None` was called without a path;
+  - a value that carries **more lines than the pane shows** is **folded**:
+    the head of it is shown, and the marker says how many lines were left out
+    — `… 294 more lines …`.  The body of a file is not a line of the pane,
+    and a pane that carries it whole is a pane that carries nothing else.
+
+- **The state keeps the truth.**  The record of a task carries the
+  **arguments** of the call, as they were given, and not a string that was
+  built out of two names.  The pane decides how much of them is shown, and
+  how — the way it decides where the home of the operator is hidden: the home
+  is hidden on the screen and not in the state, and the arguments are not cut
+  in the state either.
+
+- **The probes of the earlier investigations read the field.**  The
+  record of a task carried a `details` — a string that was built out of
+  two hard coded names — and three probes of the repository read it: the
+  probe of the home, the probe of the autoscroll and the probe of the
+  order of the tasks.  They read the **arguments** of the call now, the
+  way the pane reads them, and every one of the three passes.
+
+- **The seam between the workflow and the pane is checked too.**  The
+  checks of the rule feed the state directly.  The last check of the
+  probe and the three last tests walk the road the workflow walks: the
+  `ToolCall` event of the framework, the real `EventConsumer`, the real
+  `TuiEventAdapter`, and the real panel.  The event is broken on purpose
+  — the arguments are dropped on the way — and the check and the three
+  tests fail while the others keep passing.
+
+- **The evidence:** `tests/test_tui_tool_arguments.py` — 29 tests — and
+  `investigate/tui-tool-arguments/`, the report and the probe, which drives
+  the real panel from the real state.  The gate of the repository stays
+  green: 40 known failures, 0 new, 0 fixed.
+
+#### No user path of the machine ever leaves it
+
+- **The operator stated on 2026-11-23** that the agent may expose a user
+  path in the text, in the code and in the commits it generates, that this
+  is **completely forbidden**, and that the rule has to be strict:
+
+  > *the agent should never ever expose user path to the external
+  > resources, like github*
+
+- **The rule is Rule 7** of `DEVELOPMENT_RULES.md` — *Never expose a user
+  path to anything outside the machine*.  It forbids **every** user path —
+  the home, the name of the account, the working copy, the private folders
+  of the disk — and it forbids it in **every** place the path can leave:
+  the source, the documentation, the message of a commit, the body of a
+  pull request, the body of an issue, the body of a comment, and the answer
+  the agent gives to the operator.  The published form is the generic one:
+  `~`, `/home/<user>`, `operator@example.com`, `<project>`.
+
+- **The check is a script** — `scripts/check_no_user_paths.py` — and it
+  reads the tracked files, the messages of the commits and the free text
+  of a pull request, of an issue and of a comment.  It finds a path by
+  the **shape** of a home (`/home/<account>`, `/Users/<account>`,
+  `C:\Users\<account>`), which is known everywhere, and by the
+  **identity** of the machine it runs on — the account, the home, the
+  private folders of the working copy — which is **computed** at runtime
+  and never written down.  The placeholders a documentation writes
+  (`/home/user/...`) are left alone.
+
+- **The test fails the build** — `tests/test_no_user_paths.py` — and the
+  workflow `.github/workflows/user_paths.yml` reads the surfaces that are
+  **not** files of the repository: the body of a pull request, the body
+  of an issue, the body of a comment, and the commits of a pull request.
+  That is where the path of the machine reached the outside before the
+  check existed — the rule was written on 2026-10-29, after the home of
+  the operator was found **in the body of a pull request**, and the fix
+  was made in the body, not in a check.
+
+- **The agent is told.**  The rule is in the operating instructions of
+  the agent — the system prompt, which both orchestrators read from
+  `components/system_prompt.py` — so it is in front of the agent at every
+  invocation, and not only in a file the agent reads once.
+
+- **What is already published was measured.**  The history carries the
+  name of the account of the operator: the tree of **379 of the 507
+  commits** holds it, and the messages of two commits carry it as well —
+  the check reads them on its own: `python
+  scripts/check_no_user_paths.py commits`.  The tree of the repository is
+  clean; the history is not.  Removing those leaks is a rewrite of the
+  history and a force-push — Rule 4 asks the operator for the confirmation
+  first, and it has not been given.  **The question is open.**
+
+#### The panes of the TUI scroll, and they hide
+
+- **The operator asked on 2026-11-21** for three things:
+
+  > *scrolling of the "Workflow & Tool Progress"*
+  > *hide/show "Agent Telemetry & State"*
+  > *more will be added so the solution must be easy extended*
+
+  and for the decisions that shape the work: the hot-keys are **separate from
+  the help command**, the keys the **operating system takes are not ours to
+  bind**, the **selected pane has to be highlighted**, and the bindings are
+  **configuration** — in the file the operator already has.
+
+- **The reader names the modified keys.**  There was no key that could carry a
+  hot-key: the terminal sends `Ctrl+T` as the control byte `0x14`, and the
+  reader dropped it — it was not printable.  `Ctrl+Up` arrived as
+  `ESC [ 1 ; 5 A` and the reader said `"UP"`: **the modifier was thrown away**.
+  `F1` … `F12` arrived as `ESC [ 11 ~` and the reader said `"ESCAPE"`, and
+  `Alt+A` arrived as `ESC a` and the reader said `"ESCAPE"` — **the character
+  was lost**.  The reader names `CTRL_A` … `CTRL_Z`, `CTRL_UP`,
+  `SHIFT_DOWN`, `F1` … `F20` and `ALT_a` now.  The four bytes another key
+  already claimed keep their name: `Ctrl+H` is still `BACKSPACE`, `Ctrl+I` is
+  still `TAB`, and `Ctrl+J` and `Ctrl+M` are still `ENTER`.
+
+- **The Shift+Enter is still not a key of the command bar.**  The operator
+  decided on 2026-11-20 that the bar carries no line break key.  The reader
+  may now *name* the sequence, and the application still drops it: the text
+  of the operator never changes by a key nobody can see.
+
+- **The hot-keys live in one table** — `components/tui/hotkeys.py`.  It holds
+  the keys of the command bar and the hot-keys of the panes, and it is **the
+  only list**: the `\keys` screen is rendered from it.  `KEYBOARD_SHORTCUTS`
+  and the `keyboard_shortcuts` flag **left** the command registry — the
+  registry describes the **commands**, and the hot-keys describe the **keys** —
+  and the "Keyboard Navigation" block **left** the `\help` screen.  The
+  `\keys` command is registered like every other command, so it is *named* in
+  the `\help` screen, as a command.
+
+- **A new hot-key is a row and a method.**  The row goes into the registry,
+  the method into the application, and **no other file changes**: the
+  `\keys` screen, the footer hints and the tests pick it up by themselves.
+
+- **The recent tool tasks are shown upside down, and the task that runs now is
+  pinned on top of the pane.**  The operator asked on 2026-11-22: *please
+  make sure the tool task grow down so that current executed is always on top
+  of the window* — and again, later on the same day, with the words that say
+  what the list is: *the Recent Tool Task must be shown in the upside-down,
+  so data structure that shows recent tool task must be stack and the
+  current executed command must be on top of the window the previous task
+  must be below currently runned task and so on*.  The structure that carries
+  the recent tool tasks is a **stack**: the newest completion is on the top
+  of it, the task that ran before it is right below it, and the one before
+  that is below that.  The list **grows down**: a task that is done is pushed
+  on the top of the stack, and the tasks that were done before it go down.
+  The task that runs now is drawn **above** the window of the pane, so the
+  history that the operator scrolls cannot take it away, and the pane does
+  not carry it twice.  The window below it is the stack of the tasks that
+  are done and it is stuck to the **top** of that stack — the current
+  position of the work — so the newest completion is on the screen, and the
+  window scrolls there by itself while a command runs.  §16.1 of
+  `docs/tui/hotkeys.md` records the decision and how to reverse it.
+
+- **The anchor keeps the operator where he is.**  A new tool task is inserted
+  at the end the window follows, and the window does not jump: the operator
+  who has scrolled away keeps the task he is reading, and the operator who
+  has not keeps the current one.
+
+- **Six lines of content were cut off, and there was no way to see them.**
+  The progress pane showed the newest task first, so the lines that did not
+  fit were the lines of the *oldest* task — and the command
+  `git status --short && python -m pytest tests/ -x --tb=short` ran with no
+  way to reach it.  PR #106 made the command whole when it is shown; this is
+  the other half of that work: the command must also be **reachable**.
+
+- **The height is the one the layout really uses** —
+  `layout.map[layout["progress_pane"]].region.height`, less the two lines of
+  the border.  It is the same principle as `progress_pane_width()` in PR
+  #106: *the number is the one the layout really uses*, not the one the source
+  guesses.
+
+- **The pane that has the focus is marked, and not guessed.**  Three marks,
+  together: the **border is brighter** (`cyan` → `bright_cyan`, `magenta` →
+  `bright_magenta`) — and the *content* is never dimmed, a dimmed command is a
+  command the operator cannot read — the **title carries the marker `▶`** in
+  front of the icon, and the **subtitle says where the operator is**
+  (`▲ 10/21 │ ▼ 9 more`).
+
+- **A printable character always goes into the input, and it takes the focus
+  back.**  The operator is never trapped in a pane: he scrolls the progress
+  pane, he types a character, and he is at the command bar again, with the
+  character in the buffer.  The chords are global for the same reason — a
+  chord carries no text, and it cannot eat what is being written.
+
+- **A hidden pane leaves the layout, and its sibling takes the space.**
+  `Layout.visible = False` collapses the pane, and the whole sidebar goes to
+  the pane that is left: the progress pane goes from 42×17 to 42×34.  There is
+  **no rebuild of the layout tree** and **no new ratios**, and the visibility
+  is applied from the state on every frame, so it is idempotent and it
+  survives a resize.
+
+- **The notice of the TUI moved to the header.**  It was drawn in the
+  telemetry pane — and hiding that pane would have **silenced every message
+  the TUI gives the operator**, including the message that says the pane is
+  hidden.  The header grows by one line while a notice is up, the mechanism
+  `fit_footer()` already uses for the footer.
+
+- **The bindings are configuration**, in the `[hotkeys]` section of the file
+  the operator already has — `~/.config/torvalds/config.toml`.  A value
+  replaces the default of its action **and frees the key the action had**; an
+  empty value unbinds the action; a chord the operating system takes, a
+  chord that cannot be read and a chord that two actions ask for are
+  **refused**, with a warning, and the default stands.  **A refusal is never
+  a crash** — the TUI starts, the default stands, and the operator is told
+  which setting of which file was refused and why.  It is the rule the rest of
+  the configuration file already follows: *a broken file is a warning, not a
+  failed boot*.
+
+- **The keys the operating system takes are not ours to bind.**  The reader
+  puts the terminal into *cbreak* mode, and cbreak is **not** raw mode:
+  `ISIG` and `IXON` are left exactly as they were.  The kernel takes
+  `Ctrl+C`, `Ctrl+\` and `Ctrl+Z`; the terminal takes `Ctrl+S` and `Ctrl+Q`
+  — and `Ctrl+S` **freezes the screen** — and the four bytes of the
+  backspace, the tab and the enter; the desktop takes the `Alt` chords.  The
+  letters that are left are `A B E F G K L N O P R T U V X Y`, and the default
+  bindings use two of them — `Ctrl+T` for the *T*elemetry pane and `Ctrl+P`
+  for the *P*rogress pane.  **A test refuses any binding that the terminal,
+  the kernel or the desktop would eat**, so a hot-key that the operating
+  system would swallow can never be added.
+
+- **The TUI says that the configuration file was created.**  The classic
+  agent tells the operator when the template was written; the TUI created the
+  file silently, and the message was lost in the screen the TUI takes over.
+  It is shown in the header now.
+
+- **The evidence:** `tests/test_tui_hotkeys.py` — 44 tests —,
+  `tests/test_tui_pane_scroll.py` — 27 tests —, the extension of
+  `tests/test_tui_input_reader.py`, and `investigate/tui-hotkeys/`, the report
+  and the probe, which drives the real application with the keys the operator
+  presses.  The gate of the repository stays green: 40 known failures, 0 new,
+  0 fixed.
+
+- **The documentation:** `docs/tui/` — the documentation of the multi-window
+  console, and `docs/tui/hotkeys.md`, the hot-keys of the TUI: the operator's
+  guide in the first part, the design and the implementation in the second.
+
+#### The document pane is the selected pane from the first frame
+
+- **The operator asked on 2026-11-22**:
+
+  > *I see that focus mark apears only when I hit Tab so it does not have
+  > default selected window, the default one must be markdown document
+  > window and the focus mark must apears on start up on this window*
+
+  He was right: the focus was the **command bar** by default, and the
+  command bar carries no mark.  So the TUI showed **no mark at all** until
+  the operator pressed `Tab` — and the mark that was meant to answer
+  *which pane is the selected one* appeared only after the operator had
+  found it himself.  The pane that has the focus is marked in three ways
+  (a brighter border, the marker `▶` in front of the icon, and the
+  subtitle that says where the operator is), and none of the three was on
+  the screen at the start.
+
+- **The default focus is the document pane now.**  It is the pane the
+  operator reads the most, and the pane the keys `PgUp`/`PgDn` scroll.  The
+  mark is on the screen from the first frame: the brighter border and the
+  marker `▶` in front of the icon of the pane.
+
+- **The price of the mark, and it is a real one.**  The keys of a pane are
+  live while that pane has the focus, so `Up`/`Down` scroll the document
+  at the start, and not the history of the command bar.  `PgUp`/`PgDn`
+  scroll a **page** of the document, and not six lines.  `Esc` gives the
+  focus back to the command bar, and the history is there again — the rule
+  of §11.4 stands: the operator is never trapped in a pane, and the first
+  printable character brings the focus back to the command bar.
+
+- **The paste takes the focus back too.**  The change above exposed a hole
+  in the rule of §11.4: the text of a paste goes into the input, but the
+  paste was the one path into the input that did **not** take the focus
+  back.  The operator pasted a question of several lines and the arrow keys
+  scrolled the document instead of walking his cursor.  The paste takes the
+  focus back now, the way a printable character and an `Alt` chord do.
+
+- **The evidence:** `tests/test_tui_pane_scroll.py` — 34 tests — three of
+  them for the startup: the document pane has the focus, it carries the
+  marker, and the progress pane carries none.  `tests/test_tui_hotkeys.py`
+  — 49 tests — the cycle of the focus starts in the document pane and
+  wraps around, and a paste takes the focus back.
+  `tests/test_tui_multiline_input.py` — 47 tests — the history of the
+  command bar is walked when the command bar has the focus.  The gate of
+  the repository stays green: 40 known failures, 0 new, 0 fixed.
+
+#### The document pane carries the focus mark too
+
+- **The operator asked on 2026-11-22** for the focus mark on the markdown
+  document view:
+
+  > *I would like to have a focus mark on markdown document view as well,
+  > does it make sence?*
+
+  It makes sense — and the documentation had **already promised it**: §3 of
+  `docs/tui/hotkeys.md` says that the **document pane** is `blue` and
+  `bright_blue` when it is selected.  The implementation never kept that
+  promise: `MarkdownView.render()` was not even asked whether the pane had
+  the focus.  The two panes of the sidebar carried the marker `▶` and the
+  brighter border, and the document pane — the pane the operator reads the
+  most, and the pane the keys `PgUp`/`PgDn` scroll — carried **only** the
+  third of the three marks, the subtitle.
+
+- **The mark is the same mark.**  `FOCUS_MARKER` and `FOCUS_GAP` come from
+  `components/tui/hotkeys.py`, and the marker stands **in front of the icon**
+  of the pane, the way it stands in front of the icon of the progress pane
+  and in front of the icon of the telemetry pane.  The border of the document
+  pane is the brighter one of the two: `blue` → `bright_blue`, and
+  `yellow` → `bright_yellow` while the agent is busy.  The *content* is
+  never dimmed — a dimmed answer is an answer the operator cannot read.
+
+- **The evidence:** `tests/test_tui_pane_scroll.py` — 31 tests — four of
+  them for the document pane: the marker is there when the pane has the
+  focus, it is not there when the pane does not, the border of the focused
+  pane is the brighter one, and the marker stays **in front of the icon**.
+  The gate of the repository stays green: 40 known failures, 0 new, 0 fixed.
+
+#### The command of a tool is shown whole
+
+- **The operator asked on 2026-11-20** for the whole command of a tool on
+  the screen of the *Workflow & Tool Progress* pane — and for the command to
+  be **split** when it does not fit on the screen:
+
+  > *✔ execute_shell_command (33ms) └ cd ~/projects/agent-torvalds &&*
+  > *such info is useless — can we print an entire command arguments? If an
+  > entire shell command does not fit the window size it must split it*
+
+- **The detail was cut at forty characters.**  `DETAIL_WIDTH = 40` was a
+  number of the source, and the pane is a third and a half of the width of
+  the terminal — 28 cells at 80 columns, 42 at 120, 56 at 160.  The cut
+  landed at an arbitrary place, and what it cut away —
+  `us --short && python -m pytest tests/ -x` — is the part of a command that
+  says what the command does.
+
+- **The command on the screen was not the command that ran.**  The detail
+  went into `Text.from_markup()` without being escaped, and Rich reads the
+  square brackets of a command as markup: the text between them was dropped.
+  `ls [abc] && echo "x" > out.txt` was shown as `ls  && echo "x" > out.txt`.
+  The defect was found while the cut was measured — it is the same defect:
+  the screen did not carry the command.
+
+- **The whole command is shown now, and it is split to the width of the
+  pane.**  A word that does not fit beside what is on the line goes on the
+  next one; a word that does not fit on a line of its own is cut, and a
+  **path** is cut at the separator that fits, so that the name of a folder is
+  not cut in the middle.  The spaces between the words are kept — a command
+  carries spaces that mean something — and only the spaces at the break of a
+  line are gone.  The lines after the first one are indented under the text
+  of the first one, so that a command that takes several lines reads as one
+  command.
+
+- **The pane knows how wide it is.**  `progress_pane_width()` computes the
+  width of the pane the way Rich divides the layout — the remainder of the
+  division is carried to the next column — and the check asks the **real**
+  layout for the region of the pane and compares it with the number that is
+  computed.  A Rich that divides its layout another way is caught by the
+  check, and not by a pane that splits its text in the wrong place.
+
+- **The evidence:** `tests/test_tui_progress_detail.py` — 24 tests — and
+  `investigate/tui-progress-full-command/`, the report and the probe, which
+  drives the real panel from the real state at the widths of the terminals
+  the operator uses.  The gate of the repository stays green: 40 known
+  failures, 0 new, 0 fixed.
+
+#### The text the agent gets is the text the operator wrote
+
+- **The operator withdrew the Shift+Enter on 2026-11-20.**  The bar carries
+  no line-break key: the sequence a terminal sends for the Shift+Enter is an
+  escape to the reader, and the application drops it — so the text of the
+  operator never changes by a key nobody can see.  The lines of the input come
+  from a paste.
+
+- **The text is not stripped on its way to the agent.**  The line break at the
+  end of the text is the end of the message, and it is not a part of it; the
+  line breaks inside the text, and the indentation of a pasted block, are.  The
+  command that is *matched* is still the text without the spaces around it:
+  `\exit ` is the `\exit` command, and a text of spaces is not a command at
+  all.
+
+- **The evidence:** `tests/test_tui_multiline_input.py` — 44 tests — and
+  `investigate/tui-multiline-input/probe_multiline_input.py`, which drives the
+  real reader from a pseudo-terminal and asks what it made of the Shift+Enter.
+  The gate of the repository stays green: 40 known failures, 0 new, 0 fixed.
+
+#### The command bar invites the operator to press Enter
+
+- **The operator asked on 2026-11-20 for two things in the command bar** —
+  *"I would like to see the invitation to press Enter like it is in the agent
+  question mode and the user's message does not occupy an entire input
+  window"*.
+
+- **The bar had no invitation.**  The agent-question mode is a grid of two
+  columns — the question of the agent and its answer on the left,
+  `[Enter to confirm]` on the right, on the line the answer is typed on.  The
+  command bar was a grid of *one* column while there was text in it, and the
+  hot commands — the only thing that ever stood on the right of the bar —
+  were hidden exactly then.  Nothing on the screen said what Enter does with
+  what the operator wrote.
+
+- **The message took the whole window.**  The text of the operator was
+  wrapped at the whole width of the bar — 92 cells at a terminal of 100
+  columns — and the invitation had no place to stand.
+
+- **The bar is a grid of two columns now, the way the agent-question mode
+  is.**  While there is text in it, the bar is 75% / 25%: the text of the
+  operator on the left, the invitation on the right.  The text has a column of
+  its own — 68 cells at a terminal of 100 columns — and the message does not
+  take the whole window any more.
+
+- **The invitation stands in the lower right corner of the bar.**  It is a
+  cell of the right column, and the cell is put on the last line of the bar
+  — the place the agent-question mode has its own invitation, which stands
+  on the line of the answer under the question.  The operator asked for the
+  two to be in the same place on 2026-11-20, and they are: the same column,
+  the same right edge, the same number of rows below them.  The invitation
+  does not walk with the cursor — it is a fixed cell of the bar.
+
+- **The empty bar is untouched.**  The hot commands keep their column, and
+  they are exactly as visible as they were: the probe renders the empty bar
+  the old way and the new way and compares the two lines of the screen.
+
+- **The evidence:** `tests/test_tui_command_bar.py` — 11 tests — and
+  `investigate/tui-command-bar-invitation/probe_command_bar.py`, which renders
+  the real panels at the width of a real terminal.  The gate of the repository
+  stays green: 40 known failures, 0 new, 0 fixed.
+
+#### The text of the command bar moves to the next line when it reaches the end of the view
+
+- **The operator asked on 2026-11-20 for the text of the command bar to
+  move to the next line when it reaches the end of the view** — *"like
+  it does it in the agent question mode"*.  The reference is exact: in
+  the agent-question mode the question of the agent is wrapped by Rich
+  and the panel grows to hold the wrapped lines.  The text of the
+  operator was not treated that way at all.
+
+- **The text was cut at the edge of the view, and the cursor went with
+  it.**  Rich wraps a text inside a panel, but a word that is longer
+  than the column is *ellipsized*, not folded — and the text of the
+  operator is one long word as far as Rich is concerned when it has no
+  spaces in it.  Everything past the edge of the view was gone, and the
+  cursor — a cell with a style of its own, drawn on the character under
+  it — was not on the screen at all.  The operator was typing into the
+  void, and could not see where he was.
+
+- **The model behind it was the reason.**  `components/tui/input_text.py`
+  knew the text as a string of *logical lines* — the parts between the
+  line breaks of the buffer — and the view was a window over those.  A
+  logical line wider than the bar had no place in that model: it was
+  one line, and the bar had one line for it.
+
+- **The text of the bar is now seen in lines of the screen.**
+  `wrap_lines(text, width)` returns the lines the text takes, and the
+  offset of the first character of each one.  A text that reaches the
+  end of the view moves to the next line: the line is broken at the
+  last space that fits, and a word longer than the view is folded over
+  the lines.  No word is lost — the space at a break is eaten by the
+  break, and nothing else is.
+
+- **The bar knows how wide it is.**  `input_text_width()` in
+  `components/tui/layout_manager.py` is the one place that answers *how
+  many cells the bar gives the text of the operator*: the column of the
+  text — three quarters of the bar, the way the question of the agent
+  and its answer have one — less the prompt, 68 cells at a terminal of
+  100 columns.  The number is measured, not guessed.
+
+- **The bar draws the lines itself.**  `_input_markup()` renders one
+  line of the panel per line of the view, and the cursor is drawn on
+  the character under it — in the line the text moved it to.  A line is
+  never wider than the view, so Rich never wraps it a second time.
+
+- **The cursor walks the lines of the screen.**  `Up` and `Down` walk
+  the lines the operator sees, and the history is reached at the first
+  line of the view, as it was reached at the first line of the input.
+
+- **The bar is still three lines.**  A text of any length is seen
+  through a window of three lines that follows the cursor — the
+  guarantee of the previous change is kept, and a long text no longer
+  makes the bar taller than the screen.
+
+- **The evidence:** `tests/test_tui_multiline_input.py` — 42 tests, 8 of
+  them for the wrapping — and
+  `investigate/tui-input-wrapping/probe_input_wrapping.py`, which
+  renders the real panels at the width of a real terminal.  The gate of
+  the repository stays green: 40 known failures, 0 new, 0 fixed.
+
+#### The size of the context is in the telemetry panel of the TUI
+
+- **The operator asked for the size of the context to be visible while
+  the agent works.**  The log line of 2026-11-04 — *"I need to see in the
+  log the context size in tokens and size of bytes.  So when request is
+  made to LLM I want to see current context size"* — is in a file in
+  another terminal, and the multi-window console has a panel that shows
+  the state of the agent while it works.  The size of the context was not
+  in it.
+
+- **The panel shows the measurement that already exists.**  The agent
+  measures the prompt before every request (`measure_context()` in
+  `components/context_metrics.py`), and the log line is rendered from
+  that measurement.  The panel renders **the same** `ContextSize` — in
+  two lines instead of one:
+
+  ```
+  Prompt │ 39,691 tok (4.0% of 1M window)
+         │ 75 msgs · 155.6 KB
+  ```
+
+  A second measurement would be a second number that can disagree with
+  the first, and the operator would have to work out which one is the
+  truth before acting on it.
+
+- **The share of the window is coloured.**  Green below 50%, yellow from
+  50%, red from 80%: a context that is three quarters full is a context
+  the operator has to know about before the next tool result lands in
+  it.  An estimated number (no tokenizer available) says so with `≈`.
+
+- **The observer is called before the logging flag is checked.**
+  `--no-context-log` turns the **log** off — it does not turn the
+  readout on the screen off.  An operator who does not want the size of
+  the prompt in the log file still wants to see it while the agent
+  works.
+
+- **The agent does not know about the TUI.**  The measurement reaches
+  the panel through an observer (`agent.context_observer`) that the
+  multi-window console installs.  The classic console has no panel, and
+  the observer stays `None`.  An observer that raises never takes the
+  run down: a size is never worth a run.
+
+- **The sidebar was left alone.**  The telemetry pane grew by two lines —
+  four at the width of a narrow terminal, where the value of a row wraps.
+  At 120×40 (the reference size) and at 80×30 the readout is complete
+  and nothing else is lost.  At 80×24 — the smallest supported
+  terminal — the readout keeps its first line, the tokens and the share,
+  and the bottom of the panel is cut, as it was before.  The alternative
+  (the telemetry pane taking two thirds of the sidebar) was measured
+  too: it buys the second line of the readout at 80×24 **only**, and it
+  costs the progress pane its tool tasks at every size — 3 → 0 at 80×24,
+  6 → 2 at 80×30, 6 → 5 at 120×40.
+
+- **The design is in `investigate/tui-context-readout/`.**
+
 #### The manual test of the question of the agent and of the password of root
 
 - **The operator asked for it on 2026-11-10:**
@@ -697,6 +1315,325 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+#### The rules file carries no history of itself
+
+- **The operator said on 2026-11-25** that the development rules must not
+  keep a history of the changes to the rules: the history of the work is
+  only in `CHANGELOG.md`.
+
+- **The rules file had become a changelog of itself.**  The note at the top
+  carried a date and a paragraph of what the last change to the rules had
+  been — *"Last updated: 2026-11-23 — the rules are written for the working
+  copy…"* — and it was rewritten on every change to the rules: four
+  times since the file was written, the last of them on 2026-11-25.
+
+- **It contradicted the rule of the same file.**  Rule 6 says that the
+  history of the work "is in `CHANGELOG.md` and in the `investigate/` folder.
+  It is not repeated here" — and the note at the top was the history,
+  repeated.
+
+- **It was already wrong.**  The paragraph about the rule of the privacy
+  spoke of "Rule 6 … and Rule 8" — numbers of rules that are not in the file
+  any more; the rule is Rule 7.  A reader of the rules met a history it
+  could not check, about rules that were not there.
+
+- **The note is gone, and the rule says so.**  The file opens with what it
+  is and what it is for, and nothing else.  Rule 6 now says that the file
+  carries no history of itself: no date, no *last updated* note, no note
+  about what a change to the rules changed.  The rule of the branch, and
+  the rule of the privacy, are the rules themselves — they were never
+  in the note.
+
+- **The description of the file in the wiki followed.**  `wiki/Contributing.md`
+  called it "the development workflow and its history"; it is now "the
+  rules of a change to the codebase".  The wiki is a repository of its own:
+  the line is changed there, on its own branch, and the pointer to it is
+  moved here.
+
+#### A branch is created only with the approval of the operator
+
+- **The operator asked on 2026-11-25** for the development rules to say
+  that the agent never creates a new branch without the explicit approval
+  of the operator.
+
+- **The branch was a step of the work that the agent took on its own.**
+  Rule 1 said that the change is made "on a branch of its own", and the
+  procedure of the `develop` skill carried `git checkout -b
+  feature/<name> <base-branch>` as a step to run.  The name of the branch
+  and the branch it started from were the agent's choice, and the
+  operator heard about them afterwards.
+
+- **The rule is written in Rule 1**, where the branch is described: the
+  agent asks — the name of the branch and the base — and it waits for the
+  answer.  A question that timed out is **not** an approval, and the
+  agent says so.  The rule covers every way a branch comes into being:
+  the shell, the `git_branch_create` tool of the git toolkit, and the
+  release branch of the `release` skill.
+
+- **The procedure follows the rule.**  The third step of the `develop`
+  skill asks first, and the list of the rules that hold at every step
+  carries the approval of the branch next to the approval of the commit.
+
+#### A payload is measured, and never printed
+
+- **The operator asked on 2026-11-23** for the arguments of every tool
+  call to be on the screen of the *Workflow & Tool Progress* pane — and
+  read the answer, and found that the second half of it was too much:
+
+  > *not every tool must show everything it takes as an argument, for
+  > example write_file, it would be nice to see the path to the file
+  > but I'm not sure it is ok to print the content it writes*
+
+- **The pane knows two kinds of argument now.**  A **target** — a path, a
+  name, a flag, the command of the shell — is shown **whole**: it is
+  where the work happens, and the operator reads it at a glance.  A
+  **payload** — the body of a file, the message of a commit, the rows of
+  a table, the environment of a command, a password — is **measured**,
+  and never printed:
+
+  ```
+  │  ⠋ write_file (0.0s)              │
+  │    └ path=/tmp/notes.md           │
+  │      content=300 lines, 2.5 KB    │
+  ```
+
+- **A payload is where the secrets are, and where the bulk is.**  A key
+  that is written in a file was on the screen of the pane with the text
+  of the file, and a file of three hundred lines took eight lines of the
+  pane away from the log of everything else.  Nothing is lost: the
+  payload is at the **path** that is shown beside it, and the agent
+  says what it wrote in the document pane.  The measure is honest in the
+  way the marker of a folded value is honest, and it is more exact than
+  the marker: the operator knows how many lines there are and how big
+  they are, and not only that there is more.
+
+- **The command of the shell is not a payload.**  It is the act, and the
+  operator has to see every character of what runs.  A secret that is
+  carried *inside* a command is on the screen, and the pane does not
+  hide that, and it does not pretend otherwise.
+
+- **The names of the payloads are the names the tools use** — taken from
+  the toolkits themselves — and the list is the contract between the
+  tools and the pane: `content`, `message`, `body`, `comment`,
+  `commit_message`, `data`, `env_vars`, `text`, `password`,
+  `sudo_password`, `payload`.
+
+- **The evidence:** `tests/test_tui_tool_arguments.py` — 41 tests — and
+  `investigate/tui-tool-arguments/probe_tool_arguments.py`, which drives
+  the real panel from the real state.  The rule was broken on purpose —
+  the payload is printed again — and the check and the tests fail, while
+  the other checks keep passing.  The gate of the repository stays
+  green: 40 known failures, 0 new, 0 fixed.
+
+#### The body of a tool is measured, and never printed
+
+- **The rule was read against the toolkits, and three bodies were still
+  printed.**  The list of the payload names was written from the tools
+  of the agent, and it was read again on 2026-11-24 against the
+  toolkits themselves — `db-toolkit`, `xlsx-toolkit`,
+  `data-analysis-toolkit`, `git-toolkit`, `MikroTik-RouterOS`,
+  `shodan-toolkit` — and three arguments carry a body under a name that
+  says nothing of it:
+
+  | name | the body | the tool |
+  |---|---|---|
+  | `value` | the content of a cell of a table | `xlsx-toolkit.set_cell_value` |
+  | `description` | the text of an entry of a changelog | `git-toolkit.git_update_changelog` |
+  | `condition` | the condition of a filter of a table | `data-analysis-toolkit.filter_data` |
+
+  The three are **measured** now, the way the body of a file is
+  measured:
+
+  ```
+  │  ⠋ set_cell_value (0.0s)            │
+  │    └ path=/tmp/book.xlsx             │
+  │      cell=B7                         │
+  │      value=1 line, 15 B              │
+  ```
+
+- **The query of the database is not measured.**  The SQL is the act,
+  the way the command of the shell is the act, and it is shown whole —
+  the operator has to see what ran.  A literal inside it — an address,
+  the number of a card — is on the screen with it, and the pane does
+  not pretend otherwise.
+
+- **A value the pane does not know is measured too.**  The arguments of
+  a call come from the model, and they are JSON: a text, a number, a
+  flag, a list, a mapping.  A value of another kind — a table, an
+  object of a toolkit — was printed as it is, and a table of rows was
+  on the screen with its rows.  The pane does not know what is inside
+  such a value, and it says so: the **kind** of it and how much of it
+  there is — `Table, 294 items`.
+
+- **The evidence:** `tests/test_tui_tool_arguments.py` — 49 tests — and
+  `investigate/tui-tool-arguments/probe_tool_arguments.py` — 9 checks.
+  The rule was broken on purpose — the name `value` was taken off the
+  list of the payloads, and the opaque value was printed again — and
+  the two new checks fail, while the other checks keep passing.  The
+  gate of the repository stays green: 40 known failures, 0 new, 0
+  fixed.
+
+#### The system prompt is written down once, and both agents read it
+
+- **The multi-window agent told the model about the rule of the user path
+  only half of the time.**  The template of the system prompt lived in
+  each orchestrator, and the two copies drifted: the rule about the user
+  path of the machine was added to the classic agent
+  (`agent-torvalds.py`) and not to the multi-window one
+  (`agent-torvalds-mw.py`).  The fallback of the multi-window agent —
+  the path the operator takes with `--no-prompt-injection` — told the
+  model nothing about it.  The operator found the difference on
+  2026-11-23.
+
+- **The template is in one file now** — `components/system_prompt.py` —
+  and both orchestrators import it.  It is the **same object**, not two
+  equal copies: `SYSTEM_PROMPT_TEMPLATE` is read by `agent-torvalds.py`
+  and by `agent-torvalds-mw.py`.
+
+- **The runtime prompt injection reads it as well.**
+  `project_manager/prompt_engine.py` carried its own copy of the dynamic
+  template; it reads `DYNAMIC_SYSTEM_PROMPT_TEMPLATE` from the shared
+  module now.
+
+- **The rule about the user path is written down once.**  The sentence
+  was in the static template and in the dynamic one; it is
+  `RULE_USER_PATH` in the shared module now, and both templates carry
+  it.  The text of the templates did not change: the module was moved,
+  not rewritten.
+
+- **The evidence:** `tests/test_system_prompt_shared.py` — the two
+  orchestrators read the same object, the rule is in the template both
+  of them fall back to, the two fallbacks are the same text, and no file
+  of the source defines a prompt template of its own.  The check was
+  proved against a deliberate copy: it caught it.
+
+#### The import of one module of the agent does not cost a second
+
+- **A program that wanted one small module of the TUI paid for the whole
+  of llama_index.**  The reader of the terminal —
+  `components/tui/input_reader.py`, which needs nothing but the standard
+  library — cost **0.976 s** to import: **81 %** of the 1.2 s that the
+  helper of the multiline input test has for the reader to reach the
+  terminal before the keys are typed.
+
+- **The packages of the agent imported everything they had.**  The import
+  tree says it: `components.tui.input_reader` → `components.tui` →
+  `components` → `components.event_consumer` → `llama_index.core.workflow`.
+  The package of the components imported all five of its modules when it
+  was imported, and one of them carries the workflow engine of
+  llama_index — so *every* import of *any* module of the agent paid that
+  price.
+
+- **The modules are imported when a name of them is asked for now.**
+  `components/__init__.py` and `components/tui/__init__.py` carry a map
+  of the name to the module that holds it, and the `__getattr__` of a
+  module (PEP 562) imports that module when the name is asked for.  The
+  reader of the terminal costs **0.025 s** now — **2.1 %** of the budget
+  — and the margin of the test grows from **0.226 s** to **1.180 s**.
+
+- **The public API of the packages did not change.**  Both `__all__`
+  lists are byte-identical to the ones of `master`, and every name in
+  them resolves to the very same object the submodule carries.
+
+- **The evidence:** `investigate/import-cost-of-the-components/` — the
+  report, and `probe_import_cost.py`, which measures every import in a
+  fresh interpreter and prints the import tree.  The gate of the
+  repository stays green: 40 known failures, 0 new, 0 fixed.
+
+#### The telemetry pane carries the icon of the progress pane
+
+- **The operator asked for it on 2026-11-19**, after the icons of the
+  panes were put back:
+
+  > *set this icon ⚡ as it is done in "Workflow & Tool Progress"
+  > widget*
+
+- **The telemetry pane carries the high voltage sign U+26A1 now**, the
+  icon of the progress pane: `⚡ Agent Telemetry & State` and `⚡
+  Workflow & Tool Progress`.  The information sign was the one icon of
+  the console that could break the frame of a panel, and it is gone
+  from the sidebar.
+
+- **What the icon costs, measured.**  The width of the icon has to be
+  the same for Rich and for the terminal, or the frame of the panel
+  breaks.  The information sign — the icon the telemetry pane carried
+  before it carried the high voltage sign — is the sign that needs
+  care: Rich counts it with the variation selector U+FE0F two cells
+  wide — the selector asks for the emoji presentation and Rich gives
+  it — while a terminal without an emoji font draws the sign one cell
+  wide.  The sign is written **without** the selector: it is one cell
+  wide for Rich and for every terminal, and the corner of the top
+  border sits on the edge of the panel in every one of them.  The
+  glyph the operator sees does not change — a terminal that draws the
+  sign one cell wide draws the same glyph with and without the
+  selector.  The high voltage sign that the panes of the sidebar carry
+  now is a wide character and needs no such care: it is two cells wide
+  for Rich and for every terminal.
+
+- **The title of the telemetry pane is one cell wider than it was**:
+  twenty-six cells against twenty-four.  The sidebar is 35% of the
+  terminal and grows one cell every third column: the title of the
+  telemetry pane is whole from eighty-six columns on — three columns
+  of the terminal later than before — and the title of the progress
+  pane, one cell longer, from eighty-nine columns on.  Below that the
+  title is cut at the right, and the icon, which is the first thing in
+  the title, is never the part that is cut.
+
+- **The two panes carry the same icon.**  That is what the operator
+  asked for; the name of the pane — the name is what tells the two
+  panes apart — stands right next to the icon.
+
+- **The width of the title is pinned by a test.**
+  `tests/test_tui_panel_border.py` renders the panels at every width
+  and asserts that the title of the telemetry pane carries the high
+  voltage sign, that the title is as wide for Rich as for the
+  terminal, that the icon is never the part of the title that is cut,
+  and that the title of each pane is whole from the width of the
+  terminal on.  The rows of the two panes of the sidebar are told
+  apart by the name of the pane and not by the icon: both panes carry
+  the same icon now.
+
+#### The panel says what the number is
+
+- **The operator looked at the panel and could not tell what it
+  measured.**  On 2026-11-14:
+
+  > *"it is not clear from the panel what current prompt size is, in the
+  > Telemetry window currently I see 41,834 tok (77.0% of 54K)"*
+
+  The number was on the screen and it was the right number — but the row
+  was called **Context**, and *context* is what the **window** of the
+  model is called.  Two numbers stood side by side, "41,834 tok" and
+  "54K", and the row did not say which of them was the size of the
+  prompt that goes to the model.
+
+- **The row is called `Prompt` now, and the share names the window:**
+
+  ```
+  Prompt │ 41,834 tok (77.5% of 54K window)
+         │ 75 msgs · 155.6 KB
+  ```
+
+  The name of the thing is the name of the measurement.  "77.0% of 54K"
+  left the reader to work out that the 54K are the window of the model;
+  the readout says it.  There is no article in front of the number —
+  "a 8K window" is wrong.
+
+- **Only the wording moved.**  The number is still the measurement of
+  `measure_context()`, the same one the log line carries, and the panel
+  is still where the operator sees it.  The share is still coloured by
+  the same thresholds; only the percentage carries the colour now, and
+  the words around it are the plain text of the panel.
+
+- **The panel did not grow.**  It was measured at the width of the
+  sidebar of a 120-column terminal (42 characters): 13 lines before,
+  13 lines after.  The same at 100 columns (15 lines) and at 80
+  columns (18 lines, cropped by the pane as before).  At 160 columns it
+  takes one line more — 13 against 12 — and the telemetry pane has 22
+  lines there.
+
+- **The design is in `investigate/tui-context-readout/`.**
+
 #### The develop skill is software development — the "self development" is gone
 
 - **The statements that framed the work as the agent developing *itself*
@@ -758,6 +1695,1000 @@ All notable changes to this project are documented in this file.
   is not there.
 
 ### Fixed
+
+#### Hiding both panes of the sidebar crashed the TUI
+
+- **The operator reported on 2026-11-23** that the TUI died when both
+  panes of the sidebar were hidden:
+
+  > *it happens when we hide both "Agent Telemetry & State" and "Workflow
+  > & Tool Progress" or vice versa*
+
+  with the stack of the crash:
+
+  ```
+    File ".../rich/console.py", line 1339, in render
+      for render_output in iter_render:
+    File ".../rich/layout.py", line 401, in __rich_console__
+      render_map = self.render(console, options.update_dimensions(width, height))
+    File ".../rich/console.py", line 240, in update_dimensions
+      options = self.copy()
+  RecursionError: maximum recursion depth exceeded
+  ```
+
+- **The cause.**  Rich walks the **visible** children of a partition, and
+  a partition with no visible child is a partition without a content of
+  its own: Rich draws it as *itself*.  The sidebar has two children —
+  the progress pane and the telemetry pane — and the operator had hidden
+  both of them, so the sidebar was a leaf whose content was the sidebar
+  itself.  The layout drew the sidebar, the sidebar drew the layout, and
+  the drawing never ended.
+
+  The rule the layout has to keep is:
+
+  > A partition that is **drawn** and has **children** must have at least
+  > one **visible** child.
+
+- **The fix.**  The sidebar leaves the layout together with its last
+  pane: `apply_pane_visibility()` in `components/tui/layout_manager.py`
+  hides the two panes as they always did, and hides the sidebar with the
+  last of them.  **The document pane takes the whole of the body** — 120
+  cells of a terminal of 120 cells, instead of the 78 it takes while the
+  sidebar is there.  The panes come back with the same keys, in the
+  place they were, and the rule is applied from the state on every frame,
+  so it is idempotent and it survives a resize.
+
+- **The evidence:** `tests/test_tui_hidden_panes.py` — the layout is
+  drawn with every pane of the sidebar hidden, the sidebar leaves the
+  layout with its last pane, the pane that is left takes the whole of
+  the sidebar, **no drawn partition has children that are all hidden**,
+  and the application survives the two keys in any order.  The report and
+  the probe are in `investigate/tui-hidden-panes/`.  The gate of the
+  repository stays green: the known failures stay known, and no new one
+  comes.
+
+- **The operator confirmed it in the running application.**  On 2026-11-23,
+  with the fix on the branch: *ok looks like the Ctrl+P and Ctrl+T work*.
+  The two keys hide the panes of the sidebar and bring them back, and the
+  TUI does not fall over when the last of the two is hidden.
+
+#### The recent tool tasks are shown upside down, and the task that runs now is pinned on top
+
+- **The operator asked on 2026-11-22**:
+
+  > *please make sure the tool task grow down so that current executed
+  > is always on top of the window*
+
+  and again, later on the same day, with the words that say what the list
+  > is:
+
+  > *the Recent Tool Task must be shown in the upside-down, so data
+  > structure that shows recent tool task must be stack and the current
+  > executed command must be on top of the window the previous task must
+  > be below currently runned task and so on*
+
+  Three things are asked for at once: the recent tool tasks are shown
+  **upside down**, the structure that carries them is a **stack**, and the
+  task that **runs now is always on top of the window**, with the task
+  that ran before it right below it.
+
+- **What the pane was.**  The list of the tasks that are done was a
+  **log**: the oldest completion first, the newest at the bottom, and the
+  window of the pane stuck to the tail of that log.  The task that ran
+  **before** the current one was at the **bottom** of the pane — at the
+  far end of the window, and not below the command that runs.  The
+  operator had to look at the bottom of the pane to find out what ran
+  before the command that runs now.
+
+- **The structure is a stack now.**  `TaskStack` in
+  `components/tui/state_bridge.py` carries the tasks of the run: the
+  newest is on the top, a task that is done is **pushed** on the top of
+  it, and the tasks that were done before it go down.  The view does not
+  sort the list again — the structure carries the order.
+
+- **The task that runs now is pinned.**  It is drawn **above** the window
+  of the pane, outside it, and the history that the operator scrolls
+  cannot take it away.  The pane does not carry it twice.
+
+- **The task that ran before it is right below it.**  The newest
+  completion is the first one of the stack, and the line above it is the
+  task that runs now:
+
+  ```
+      ⠋ execute_shell_command (0.0s)
+        └ the-command-that-runs
+      ✔ execute_shell_command (12ms)
+        └ the-command-that-ran-before
+  ```
+
+- **The list grows down.**  A task that is done is pushed on the top of
+  the stack, and the tasks that were done before it go **down** — one
+  line further down for every line the new task takes.  The list never
+  grows up.
+
+- **The window is at the current position.**  It is stuck to the **top**
+  of the stack, so the newest completion is on the screen, and the window
+  scrolls there by itself while a command runs.
+
+- **The price: the tail of a command that is taller than the pane is out
+  of reach.**  The pinned task is drawn outside the window, and the keys
+  of the pane scroll the stack and not the pinned task.  The whole of the
+  command is in the chat history of the session.  "End" is the oldest
+  task of the run now: the list is upside down, and its end is the far
+  end of the history.
+
+- **The evidence:** `tests/test_tui_current_position.py` and
+  `tests/test_tui_task_order.py`, and `investigate/tui-autoscroll/` — the
+  report and the probe, which draws the real pane in the real layout at
+  the width of the terminal of the operator.  The gate of the repository
+  stays green: the known failures stay known, and no new one comes.
+
+
+#### The command that runs now is on top of the progress pane
+
+- **The operator asked on 2026-11-22** for the command that runs now to
+  stand on top of the workflow window:
+
+  > *I also noticed that sometime the currently executed command in not on
+  > top of the workflow window but instead it could apear somewhere in the
+  > midle of the commands so that completed command (tool) in on top and
+  > currently running is in the midle of the list or in the bottom*
+
+- **The list of the tasks was in the order they started.**  The finished
+  commands stood above the one that was still going — and in the
+  ordinary case, one tool after the other, the command that runs was the
+  **last** line of the list.
+
+- **The pane told the operator the wrong command was running.**  The
+  framework runs the calls of a turn **concurrently**, and it carries a
+  `tool_id` on every `ToolCall` and every `ToolCallResult`.  The TUI
+  looked for the record of the call by **name**, so two calls of the same
+  tool could not be told apart: the result of the first call closed the
+  record of the second one, and the first record spun **for ever**.  The
+  pane showed the spinner on a command that was done, and the tick on the
+  command that still ran.  The stats handler already used the id — *"the
+  workflow runs tool calls concurrently, so the id keeps concurrent calls
+  to the same tool apart"* — the TUI did not.
+
+- **The result closes its own record.**  `ToolExecutionRecord` carries the
+  `tool_id` of the call, and the record that is closed is the one of that
+  id.  The name is the fallback, for the events that carry no id.
+
+- **The command that runs now is on top of the window.**  It is
+  **pinned** — drawn above the window of the pane, outside it — so it is
+  on top of the window, and it stays there while the operator scrolls
+  the history.  The reason is sound: *the running command would scroll
+  out of the pane as soon as the log is longer than the pane*.
+
+  The price is the tail of a command that is taller than the pane: it is
+  out of the reach of the keys of the pane, and the whole of the command
+  is in the chat history of the session.  (See the entry above: *The
+  Recent Tool Tasks list grows down*.)
+
+- **The tasks that are done are a log that grows down.**  The oldest
+  completion first, the newest at the bottom: a task that is done is
+  appended at the bottom of the list, and the tasks that were done before
+  it do not move.  The decision of 2026-11-21 — "down" walks *forward* in
+  time — stands (§16.1 of `docs/tui/hotkeys.md`).
+
+- **Nothing spins for ever.**  When the run is over, the tasks that still
+  run are closed: a task that spins on top of the pane for ever is a lie
+  the operator reads.
+
+- **The evidence:** `tests/test_tui_task_order.py` — 11 tests — and
+  `investigate/tui-running-task-order/`, the report and the probe, which
+  feeds the real state the events the framework really publishes.  Nine
+  of the tests fail against the old pane.  The gate of the repository
+  stays green: 40 known failures, 0 new, 0 fixed.
+
+#### The home of the operator is not on the screen of the progress pane
+
+- **The operator asked on 2026-11-20** for the path of the agent to be
+  shown without the home of the operator:
+
+  > *the agent internally uses user home directory which is file but in
+  > the "Workflow & Tool Progress" window it must be shown as a "~/" … the
+  > path to user home folder can be used internally but should be hidden
+  > in TUI view*
+
+- **The line under the name of the tool carried the home in full.**  The
+  pane shows the tool that runs and what it works on, and the path was
+  shown as the tool was given it — `/home/<user>/notes/todo.md` on the
+  screen of the operator, on every path the agent touched below the home.
+
+- **The cut of the line was in the wrong place.**  The line was cut to
+  forty characters in the state — before the view ever saw it — and a cut
+  that lands inside the home leaves half of it on the screen:
+  `python -m pytest --rootdir=/home/<user>/p`.
+
+- **The hiding is in the view, and the state keeps the truth.**  The agent
+  works with the path of the machine — a tool cannot open `~/notes/todo.md`
+  — so the state carries the real path and the pane hides the home.  The
+  cut follows the hiding: the view decides how much of the line fits on
+  the screen, and it cuts what is left.
+
+- **The rule is in one place, and it is the same on every machine.**
+  `components/tui/path_display.py` — the home is a whole path component
+  (a folder that only starts like it is another folder, and it is left
+  alone), the separator behind it stays (the path keeps the spelling of
+  its own system — `~/notes` on Linux, `~\Documents` on Windows), and a
+  Windows home is hidden the same way: the spelling of the home travels
+  with the home, so the check does not need a Windows machine to run.
+
+- **The evidence:** `tests/test_tui_home_path.py` — 23 tests — and
+  `investigate/tui-home-path-in-progress/probe_home_path.py`, which renders
+  the real panel with the real state.  Three of the tests and six of the
+  checks of the probe fail against the old pane.  The gate of the
+  repository stays green: 40 known failures, 0 new, 0 fixed.
+
+#### The cursor of the command bar does not hang while an arrow key is held
+
+- **The operator reported on 2026-11-20** that the cursor of the command bar
+  stands still while an arrow key is held, and that it jumps to the place it
+  belongs to when the key is released:
+
+  > *by holding arrow key to move forward and back the cursor hangs until I
+  > release the key, and then it moves to the correct position*
+
+- **The reader waited fifty milliseconds for every control sequence** — even
+  for the ones it already had in its buffer.  Twenty arrow keys took **1.005
+  seconds** to be read; a key that repeats arrives faster than that, and the
+  backlog grew the whole time the key was held.
+
+- **The app asked for one key after the other until the terminal went quiet.**
+  A terminal that repeats a key that is held never goes quiet, so the drain of
+  the keyboard lasted as long as the key was held — **0.946 seconds** in the
+  measurement — and the screen is drawn *after* the drain.  The cursor stood
+  still because the screen was never drawn.
+
+- **The reader reads the keys that are waiting, in one piece, and the app
+  draws the screen between them.**  The terminal is read once and the keys in
+  the buffer are parsed out of it; the keys that arrive while they are parsed
+  are read by the next tick.  Twenty arrow keys are now read in **0.000
+  seconds**, and the longest drain of the keyboard is **0.000 seconds**.
+
+- **The keys still arrive whole.**  A paste is one key, a lone escape is an
+  escape, and a sequence the terminal writes in two pieces is one key — the
+  reader waits for the rest of a sequence it is in the middle of reading, as
+  it always did.
+
+- **The evidence:** `tests/test_tui_input_reader.py` — 5 new tests, in a
+  file that held 6 more — and
+  `investigate/tui-arrow-key-repeat/probe_arrow_key_repeat.py`, which drives
+  the real reader from a pseudo-terminal.  Two of the tests and two of the
+  checks of the probe fail against the old reader, with the numbers above.
+
+#### The iteration of the workflow is on the screen
+
+- **The operator reported on 2026-11-19** that the number in the
+  progress pane never moved:
+
+  > *please investigate "Workflow Iteration:" in the "Workflow & Tool
+  > Progress" panel, it always remains 0*
+
+- **The number had no publisher.**  The state of the TUI carried the
+  iteration, and the only way to write it was
+  `TuiState.update_workflow_iteration()` — which was called by
+  `TuiEventAdapter.on_workflow_iteration()`, which **nothing called**.
+  The hook was waiting for an event that does not exist: the TUI
+  adapter registers three callbacks with the consumer (`ToolCall`,
+  `ToolCallResult`, `AgentStream`), and the vocabulary of the consumer
+  carries no iteration event at all.  The row of the pane was a number
+  that nobody wrote, rendered on every frame.
+
+- **The agent counts the iterations, and tells whoever is watching.**
+  One iteration is one request to the model.  `take_step()` counts it
+  and hands it to an observer (`agent.iteration_observer`) *before* the
+  request goes out — so the operator sees the agent working while the
+  model is still thinking, and not only when it answers.  The counter
+  lives in the store of the workflow, and the store belongs to one
+  run: the number starts at one with every run, and nobody has to
+  reset it.  The budget that goes with it is the one the workflow was
+  started with, so the pane and the agent cannot disagree about how
+  much of the run is left.
+
+- **The budget on the screen is the budget of the run.**  The state
+  carried ten — a number nothing had measured.  The agent of the
+  multi-window console runs with five hundred (`llm.max_iterations`),
+  and the pane shows that now.  A budget that nobody gave is not shown
+  as one: the row shows the number of the iteration alone, and no bar
+  that would be full because of a budget of one.
+
+- **A new request starts the count again.**  A new request is a new
+  run: the iteration of the run that just ended does not stay on the
+  screen as the iteration of the run that is starting.
+
+- **The hook that nothing called is gone.**  The number comes from the
+  agent, where the iteration happens.  A hook that waits for an event
+  that does not exist is what made the defect invisible.
+
+- **The test pins the number.**
+  `tests/test_tui_iteration_readout.py` drives the real agent against
+  a scripted model and checks that the number counts the requests to
+  the model, that it starts again with every run, that the budget is
+  the one of the run, and that the pane shows both.  Eleven of its
+  sixteen tests fail without the fix.
+
+- **The investigation is in `investigate/workflow-iteration-counter/`.**
+  The probe renders the pane, reads the source of the repository and
+  runs the real agent against a scripted model.  It shows the number —
+  `0/10` on the pane while the run had made three requests to the
+  model and the budget was five hundred — and it shows that nothing
+  published it.
+
+- **What is not in this change.**  The bar of the row is twelve cells
+  wide and the budget is five hundred: one cell is forty-two
+  iterations, and the bar stays empty through a normal run.  The number
+  carries the information; the bar is decoration at that budget, and
+  making it useful is a change of the design of the pane.  And a turn
+  in which the model asks a question does not spend the budget of the
+  run — the agent answers that turn itself, without the check of the
+  budget.  That is a separate defect: it changes when a run stops, it
+  is reported in the investigation, and it is not fixed here.
+
+#### The icons of the panes of the console are back
+
+- **The operator reported on 2026-11-18** that the border of the
+  telemetry panel was rendered incorrectly in the right top corner, and
+  on **2026-11-19** decided that the panes keep their icon anyway:
+
+  > *can you return icons for "ℹ️ Agent Telemetry & State" and "⚡
+  > Workflow & Tool Progress"*
+
+- **The titles carry an icon**, with the gap between the icon and the
+  name of the pane that the operator asked for on 2026-11-19: `⚡
+  Agent Telemetry & State` and `⚡ Workflow & Tool Progress`.  (The gap
+  is one blank cell — see "The icon of a pane and the name of the pane
+  are apart" below.)  The telemetry pane carried the information sign
+  when this was written; the operator asked for the icon of the
+  progress pane instead — see "The telemetry pane carries the icon of
+  the progress pane" above.
+
+- **What the icon costs, measured.**  The width of the icon has to be
+  the same for Rich and for the terminal, or the frame of the panel
+  breaks.  Rich counts the information sign with the variation
+  selector U+FE0F two cells wide — the selector asks for the emoji
+  presentation and Rich gives it — while a terminal without an emoji
+  font draws the sign one cell wide.  The sign is written **without**
+  the selector: it is one cell wide for Rich and for every terminal,
+  and the corner of the top border sits on the edge of the panel in
+  every one of them.  The glyph the operator sees does not change — a
+  terminal that draws the sign one cell wide draws the same glyph with
+  and without the selector.  The high voltage sign of the progress
+  pane is a wide character and needs no such care: it is two cells
+  wide for Rich and for every terminal.
+
+- **A narrow terminal cuts the title at the right, and never at the
+  icon.**  The sidebar is 35% of the terminal: the title of the
+  telemetry panel is whole from eighty-six columns on, and the title
+  of the progress panel — one cell longer — from eighty-nine columns
+  on.  Below that the title is cut at the right, and the icon, which is
+  the first thing in the title, is never the part that is cut.
+
+- **The width of the title is pinned by a test.**
+  `tests/test_tui_panel_border.py` renders the panels at every width
+  and asserts that every row of a panel is as wide as the panel, that
+  the corner of the top border sits on the right edge of the panel,
+  that the title is as wide for Rich as for the terminal, that the
+  icon is never the part of the title that is cut, and that the title
+  of each pane is whole from the width of the terminal on.  The rows
+  of a panel are the same width on a terminal that knows no emoji
+  presentation as well — that is the difference the corner of the
+  panel depends on.
+
+#### The icon of a pane and the name of the pane are apart
+
+- **The operator asked on 2026-11-19** for a space between the icon of
+  the pane and the name of the pane:
+
+  > *add space in "ℹ️ Agent Telemetry & State" between icon and
+  > "Agent"*
+
+- **What the source said.**  The title carried one blank cell between
+  the icon and the name — U+2139, U+FE0F, U+0020, `Agent Telemetry &
+  State` — and the rendered row carried it as well: the bytes the
+  console writes are `21 39 fe 0f 20 41 67 65 6e 74` — the information
+  sign, the variation selector, one blank cell, then the name of the
+  pane.  The blank cell was in the text the console writes; it was not
+  *read* as a gap.
+
+- **Why one blank cell is not read as one.**  The icon was drawn as a
+  glyph that fills the two cells it takes in the emoji presentation, and
+  a letter that follows a filled cell is read as part of the glyph.  A
+  terminal that does not know the emoji presentation draws the glyph
+  one cell wide and leaves the second cell of the icon empty — the
+  blank cell of the gap falls into it.  The gap is one cell in the
+  emoji presentation and two cells in the text presentation, and
+  neither is a gap that is read as a gap.
+
+- **The icon is as wide in every terminal as Rich measures it**, and
+  that is what makes the gap a gap.  The information sign the pane
+  carried before is written without the variation selector U+FE0F, so
+  Rich measures it the way the terminal draws it — one cell — and the
+  blank cell that follows it is a blank cell of the screen: the icon
+  sits in its own cell, the name of the pane starts in the next one,
+  and the two are apart.  The high voltage sign the panes carry now is
+  a wide character: it fills the two cells it takes, for Rich and for
+  every terminal, and the blank cell that follows it is a blank cell
+  of the screen — the icon sits in its own cells, the name of the pane
+  starts in the cell after the gap, and the two are apart.
+
+- **The gap is one blank cell**, in the title of both panes of the
+  sidebar: `⚡ Agent Telemetry & State` and `⚡ Workflow & Tool
+  Progress`.  The icon of a pane is a wide character: it fills the two
+  cells it takes, and the blank cell after it is the gap.  The gap of
+  the progress pane is the gap of the telemetry pane — the two panes
+  are drawn one above the other in the same sidebar, and a gap in one
+  of them and not in the other is read as a difference that is not
+  there.
+
+  The gap was two blank cells wide while the icon of the telemetry
+  pane carried the variation selector: the terminal drew that icon one
+  cell narrower than Rich measured it, and the blank cell of the gap
+  fell into the cell the icon did not fill.  Two blank cells were the
+  price of a gap that was read at all — and a hole between the icon
+  and the name of the pane once the icon fills its cell.  One blank
+  cell is the space the operator asked for.
+
+- **What the gap costs, measured.**  The title of the telemetry panel
+  is twenty-six cells long and the title of the progress panel
+  twenty-seven.  The sidebar is 35% of the terminal: the title of the
+  telemetry panel is whole from eighty-six columns on, and the title
+  of the progress panel from eighty-nine columns on.  Below that the
+  title is cut at the right, and the icon, which is the first thing in
+  the title, is never the part that is cut.
+
+- **The gap is pinned by a test.**
+  `tests/test_tui_panel_border.py` asserts that the icon of the title
+  of both panes is followed by one blank cell before the name of the
+  pane, that the blank cell is a blank cell *of the screen* — the
+  cells of the row are laid out the way a terminal lays them out, and
+  the cell between the icon and the name has to be empty — and that
+  the titles are whole from the width of the terminal on.
+
+#### The corner of the panel of the telemetry is drawn once
+
+- **The operator reported it on 2026-11-19:**
+
+  > *still issue with right top corner in Agent Telemetry view "──╮╮"*
+
+  Two corners at the right edge of the panel of the telemetry.
+
+- **The second corner was left over.**  The live screen writes the
+  frame of the panel over the frame that was there before it — and the
+  frame before the panel of the telemetry is the placeholder of Rich,
+  a frame of its own with a corner of its own.  The top border of the
+  panel was **one cell shorter** than the frame it replaced: Rich
+  counts the icon of the title two cells wide (the variation selector
+  U+FE0F asks for the emoji presentation) and the terminal of the
+  operator draws the sign one cell wide.  The corner of the new frame
+  was drawn one cell inside the edge, the corner of the old frame
+  stayed where it was, and the operator read two corners — `──╮╮`.
+
+  | the icon of the title | the columns the corner is drawn in |
+  |---|---|
+  | the sign with the variation selector | **118 and 119** |
+  | the sign without it | **119** — the last column of the terminal |
+  | the high voltage sign | **119** — the last column of the terminal |
+
+- **The icon is written without the variation selector now.**  The
+  information sign U+2139 is one cell wide for Rich and for every
+  terminal, so the top border of the panel is as wide as the rest of
+  the frame, and the corner of the panel sits on the edge of the
+  panel.  The glyph the operator sees does not change: a terminal that
+  draws the sign one cell wide draws the same glyph with and without
+  the selector.  The pane carries the high voltage sign now — a wide
+  character, two cells wide for Rich and for every terminal — and the
+  corner of the panel sits on the edge of the panel in every one of
+  them.
+
+  The high voltage sign of the progress pane needs no such care — it
+  is a wide character, and it is two cells wide for Rich and for every
+  terminal.  That is why the corner of the progress pane was never
+  wrong and the corner of the telemetry pane was.
+
+- **The defect is pinned by a test.**  `tests/test_tui_panel_border.py`
+  asserts that the title is as wide for Rich as for the terminal, that
+  the rows of a panel are the same width on a terminal that knows no
+  emoji presentation, and that the corner of the panel is drawn
+  **once**, in the last column of the terminal.  The last one is the
+  test of the report of the operator: it writes the placeholder of
+  Rich and then the panel over it, the way the live screen does, and
+  reads the cells of the screen.
+
+  ```
+  $ .venv/bin/python -m pytest tests/test_tui_panel_border.py -q
+  223 passed
+  ```
+
+- **The evidence was measured with a probe, and the probe is not
+  kept.**  The probe drew the console into a pty, laid the bytes out
+  in a cell grid the way a terminal does, and reported the columns the
+  corner of the top border is drawn in — with the icon of the panel
+  and with the icon of the previous version.  The numbers it measured
+  are the table above.  The operator asked that the investigation not
+  be kept, so the folder of the investigation is not in the
+  repository.
+
+#### The telemetry panel named four toolkits that were written into the source
+
+- **The operator reported it on 2026-11-18.**  *"Also please check the
+  'Toolkits' in telemetry view looks like it does not represent real
+  selected tools."*  The row was right about the fact that the agent has
+  tools, and wrong about which ones: it said **Git, OS, DB, Math** on
+  every machine, in every mode, whatever the operator had selected.
+
+- **The row was a decoration.**  The list was a literal in
+  `components/tui/telemetry_view.py`, and the orchestrator wrote the same
+  list into the state of the TUI
+  (`tui_state.active_toolkits = ["Git", "OS", "DB", "Math"]`).  Nothing
+  ever measured anything.  The agent had **156 tools** on this machine
+  — among them the tools of GitHub, APT, Linux, Shodan, MikroTik, Excel,
+  the data analysis toolkit and the project manager — and the panel named
+  four toolkits, none of which was necessarily among the selected ones.
+
+- **The row is a measurement now, and it names the groups.**  The
+  orchestrator hands the panel the names of the tools the agent really
+  has, and the panel shows what it is told:
+
+  ```
+  Tools              8 selected
+                    Network
+  ```
+
+  and when the operator picked more than one category:
+
+  ```
+  Tools              18 selected
+                    Operating System, System
+                    +1 more
+  ```
+
+  The count says how the agent got the tools, so that the number is
+  never read as something it is not.  The three modes are three
+  different answers, and each of them is the truth about that mode:
+
+  | mode | the agent has | the panel names |
+  | --- | --- | --- |
+  | the retriever | every tool of every toolkit | `156 indexed` |
+  | `--full` | every tool of every toolkit | `134 loaded` |
+  | `--select Network` | the eight MikroTik tools | `8 selected` and the group `Network` |
+
+  The groups are named when the operator picked the tools by hand.  In
+  the other modes the operator picked no tool at all, and a handful of
+  names out of a hundred and fifty would say nothing that the count does
+  not say better.
+
+- **The operator looked at the row and said what was missing.**  On
+  2026-11-18, with the first version of the row in front of him:
+  *"In the telemetry window I would like to see just common name for
+  selected group, like Operating System, System, Security and so on."*
+  He was right, and the row was wrong in a way nobody had seen yet: the
+  picker of `--select` asks for **categories**, and the row named the
+  **tools**.  The operator typed `3,12` — *Operating System* and
+  *System*, eighteen tools — and the row answered `pwd, ls, +16 more`.
+  The name of one tool out of the eleven of a category says nothing
+  about the other ten, and the operator did not pick a tool: he picked a
+  category.
+
+  The row names the categories now.  `_selected_tool_groups()` in
+  `agent-torvalds-mw.py` groups the selected tools the way the picker
+  grouped them — by the category in their description — and the panel
+  shows the groups.  The tools are still counted: the number on the row
+  is the number of tools the agent has, and the names below it are the
+  categories they came from.
+
+- **One place decides what the agent has.**  `_agent_tool_inventory()`
+  in `agent-torvalds-mw.py` answers the question for the three modes,
+  and the very same list is handed to the agent — the retriever indexes
+  it, the other modes are given it.  The panel and the agent cannot
+  disagree about what the agent can do.
+
+- **The names that do not fit are counted, not cut.**  The panel shows
+  two of them and says how many are left.  A list that is cut in the
+  middle without saying so is a lie.
+
+- **A row that knows nothing says so.**  When nothing is measured, the
+  row shows a dash, like the row of the size of the prompt.  A panel
+  that says something the agent does not do is worse than a panel that
+  says nothing: the operator reads it and believes it.
+
+- **The evidence.**  `investigate/telemetry-tools/` holds the verifier
+  (the panel, in the three modes) and the harness of the change
+  (`tests/test_tui_selected_tools_row.py`).
+
+#### The agent answered nothing at all, and the run ended on a turn that said nothing
+
+- **The operator reported it on 2026-11-13.**  Three requests went in.
+  The first one worked for three minutes — twenty-three model calls,
+  thirty-six tool calls, a project scaffolded on disk — and the agent
+  answered **nothing**.  The second request answered **nothing** as
+  well.  The third one answered with a promise: *"Let me complete the
+  implementation first, then update the README to document it
+  accurately."* — and did nothing either.
+
+- **The answer was dropped twice on the way to the screen.**  The console
+  path built the answer with `str(result)`, and `AgentOutput.__str__`
+  returns the **text** of the answer and nothing else — the `thinking`
+  block of the model was dropped there.  An answer that carried nothing
+  but a thinking therefore became an empty string, and
+  `console.print(Markdown(""))` prints **nothing at all**: not an error,
+  not a warning, not a note.
+
+- **The answer the operator reads is rendered now.**
+  `to_answer_string()` in `components/chat_message.py` returns the text
+  of the model, and when there is none it says so and shows the thinking
+  of the model under it — the operator sees what the model was about to
+  do instead of nothing at all.  The function **never returns an empty
+  string**: an answer that cannot be rendered is still an answer, and
+  the operator is told that the model ended the turn without one.
+
+  ```python
+  from components.chat_message import NO_ANSWER, to_answer_string
+
+  answer = to_answer_string(result)
+  ```
+
+- **A turn that says nothing does not end the run.**  The agent ended the
+  workflow on the first turn without a tool call, whatever the model said
+  in it — including a sentence that promises work instead of doing it.
+  A turn with neither text nor a tool call now gets **one more turn**:
+  the empty turn of the model stays in the scratchpad, a note that says
+  what went wrong follows it, and the model can see what it did.  A model
+  that says nothing a second time ends the run — and the answer says
+  plainly that the model ended the turn without an answer.  One turn, not
+  two: every empty turn costs a full round-trip.
+
+- **The window the agent sent was fiction.**  When neither `/api/ps` nor
+  the Modelfile answered, the agent asked the server for the
+  **advertised maximum** of the model — a million tokens.  The server
+  clamps the request to what the hardware allows, and the model stops
+  fitting on the GPU: 3.09 GB of VRAM instead of 6.64 GB, measured.  The
+  advertised maximum is the **capacity** of the model, not the window of
+  the server, and it is not sent any more — the configured window is used
+  when there is one, and the log says that the window is unknown when
+  there is none.  The window that is sent is sized to the prompt that is
+  about to go out, with room above it for the answer, and it is **never
+  lowered**: a window that changes in both directions makes the server
+  give the cache back and take it again with every request.
+
+- **The tests are in `tests/test_silent_turn.py` and
+  `tests/test_ollama_context_window.py`.**  They pin the silent turn,
+  the answer that is never empty, the console that prints a line instead
+  of an empty box, and the window that is not the advertised maximum.
+  The gate of the repository stays green: 40 known failures, 0 new,
+  0 fixed.
+
+  ```bash
+  .venv/bin/pytest tests/test_silent_turn.py tests/test_ollama_context_window.py -v
+  ```
+
+- **The whole story is in `investigate/agent-empty-answer/`.**  The
+  investigation is in `INVESTIGATION_REPORT.md`, the change is in
+  `IMPLEMENTATION_REPORT.md`, and the probes that measured the silence
+  are next to them.
+
+#### The memory buffer of the agent trimmed the history in quadratic time
+
+- **The finding came out of the work on the session picker (2026-11-13).**
+  The picker was slow because the **count of the messages in the header**
+  was slow, and the count was slow because of the memory buffer of
+  LlamaIndex:
+
+  ```python
+  # llama_index/core/memory/chat_memory_buffer.py
+  while token_count > self.token_limit and message_count > 1:
+      message_count -= 1
+      ...
+      cur_messages = chat_history[-message_count:]
+      token_count = self._token_count_for_messages(cur_messages)   # again
+  ```
+
+  Every step of the loop counts the tokens of the **whole window
+  again**.  The work is quadratic, and the agent pays it on **every
+  turn**: the buffer is asked for its messages every time a request is
+  built.  The history of the heaviest session of the operator is 15 MB
+  — 6204 messages — and the trimming of it takes **forty seconds**.
+
+- **The buffer of the project trims in one pass.**
+  `chat_manager.memory.TrimmingChatMemoryBuffer` is the buffer of
+  LlamaIndex with a `get()` that walks the tail of the history **once**
+  and stops at the limit: the messages are counted one by one, from the
+  end, and only the tail is ever counted.
+
+  | | the buffer of LlamaIndex | the buffer of the project |
+  |---|---|---|
+  | 6204 messages (15 MB) | **39.467 s** | **0.009 s** |
+
+- **The answer is the answer of the library.**  The same messages, in
+  the same order — including the rule that a window may not open with
+  an assistant or a tool message, and the rule that a message longer
+  than the limit is kept on its own.  The tests compare the two, message
+  by message, for a dozen histories, for the roles, and for a hundred
+  random ones.
+
+  ```python
+  # chat_manager/tests/test_memory.py
+  .venv/bin/python -m pytest chat_manager/tests/test_memory.py -v
+  ```
+
+- **What is left of a turn** is the reading of the whole history from
+  the database — 15 MB for the heaviest session.  That is the design of
+  the message store of LlamaIndex: the history of a session is one row,
+  and the buffer asks for it on every turn.
+
+#### The choice of the chat session froze the TUI, and the digit arrived too late
+
+- **The operator reported it on 2026-11-13:**
+
+  > *ok here is issue with chat session selection, by typing numeber and press
+  > enter the agent hangs about a aouple of second and the digit after session
+  > is loaded*
+
+  > *we have an issue with chat session selection, first of all it takes a couple
+  > of seonds to load session, the agent hangs for this time can we run it in
+  > background as background job*
+
+- **The answer was applied in the loop that paints the layout.**  The
+  terminal is in cbreak mode — the echo of the terminal is off and the
+  TUI draws what the operator types.  A character that is typed is put
+  into the buffer of the state and painted by the **next frame**.  The
+  work of the answer was done in that same loop, so there was no next
+  frame until the work was done: the digit the operator typed showed up
+  together with the confirmation, and it looked as if the answer had
+  come *after* the session was loaded.
+
+- **The answer is taken at once, and the work is a job.**  The answer
+  leaves the command bar the moment the operator presses Enter, and the
+  pane says what is being done:
+
+  ```
+  ╭─ 📄 Markdown Document Viewer ─────────────────────────────╮
+  │                    💬 Select a Chat Session                │
+  │                                                             │
+  │  **Answer:** `2`                                            │
+  │                                                             │
+  │  ⏳ Loading the session…                                    │
+  ╰─────────────────────────────────────────────────────────────╯
+  ```
+
+  The database and the tokenizer are touched in a **thread**
+  (`asyncio.to_thread`), so the event loop keeps painting while they
+  work.  The rules of the answer are not touched: the number, the
+  `new <name>` and the empty answer mean what they meant before — see
+  `chat_manager/session_selector.py`, which both front-ends share.
+
+- **The seconds came from the count of the messages in the header.**
+  The switch of the session takes **16 ms**; the count took **40
+  seconds**.  The memory buffer of LlamaIndex answers that question
+  with a loop that counts the tokens of the **whole window again on
+  every step** — the work is quadratic, and the history of the heaviest
+  session is 15 MB:
+
+  ```python
+  # llama_index/core/memory/chat_memory_buffer.py
+  while token_count > self.token_limit and message_count > 1:
+      message_count -= 1
+      cur_messages = chat_history[-message_count:]
+      token_count = self._token_count_for_messages(cur_messages)   # again
+  ```
+
+  `chat_manager.stats.count_messages_within_limit()` answers the same
+  question by walking the history **once**, from the end, and stopping
+  at the limit.  The answer is the answer of the buffer — the tests
+  compare the two, message by message, for a dozen histories.
+
+  | | the buffer of LlamaIndex | the count of the project |
+  |---|---|---|
+  | 6204 messages (15 MB) | **40.379 s** | **0.568 s** |
+
+- **The measurements, with the probe of the investigation:**
+
+  | | before | after |
+  |---|---|---|
+  | the Enter key cost the loop | 40 364 ms | **0.0 ms** |
+  | the digit is on the screen at once | no | **yes** |
+  | the pane named the session after | 40.36 s | **0.06 s** |
+  | the count of the header arrived after | 40.26 s | **1.59 s** |
+  | the frames painted while it was loaded | 0 | **65** |
+
+  `investigate/tui-session-selection/probe_session_selection_background.py`
+  drives the production `TuiApp` against the database of the operator,
+  picks the session with the longest history, and restores the session
+  that was active before it ran.
+
+- **What the agent sends to the model is not changed.**  The memory
+  buffer is the one of LlamaIndex, and the trimming of the history is
+  the one of the library.  The fast count feeds the **number in the
+  header** — a number for the operator, not a decision.
+
+- **The new tests are in the suite:**
+  `tests/test_tui_session_selection.py` (the answer is on the screen at
+  once, the loop is not blocked while the job works, a second answer is
+  ignored, the chat commands run in the background),
+  `chat_manager/tests/test_stats.py` (the count is the answer of the
+  memory buffer) and `chat_manager/tests/test_manager.py` (the manager
+  counts the messages of the buffer).
+
+#### The TUI loaded the last chat session and never asked which one
+
+- **The operator reported it on 2026-11-13:**
+
+  > *by running TUI agent I cannot chose chat from DB the agent does not
+  > propose select one it just loads the last one*
+
+- **The TUI skipped the menu, and nobody missed it.**  The multi-window
+  orchestrator asked the operator which session to work in with one
+  condition:
+
+  ```python
+  # agent-torvalds-mw.py
+  if not args.no_session_select and not use_tui:
+  ```
+
+  `not use_tui` switched the whole block off.  The agent restored the
+  session that was active at the end of the last run and started
+  working in it — with **27 sessions** in the database and no way to
+  pick one.  The classic orchestrator has no such condition, and it
+  asks.
+
+- **The TUI asks now — inside its own layout.**  The picker of the
+  sessions is in the document pane, and **the agent waits for the
+  answer**:
+
+  ```
+  ╭─ 📄 Markdown Document Viewer ─────────────────────────────╮
+  │                    💬 Select a Chat Session                │
+  │                                                             │
+  │  Sessions: 27  •  the active one is marked ★               │
+  │                                                             │
+  │  How to select:                                             │
+  │                                                             │
+  │   • Type the number of the session and press Enter.         │
+  │   • Press Enter alone to keep the session that is active now.│
+  │   • \chat-select <session_id> also works — the id is in     │
+  │     \chat-sessions.                                         │
+  │                                                             │
+  │    #  Session                      Type     Created         │
+  │    1  objective-control-001        custom   2026-11-09 10:40 │
+  │    2  agent-torvald-ollama-intern…  custom   2026-11-09 08:03 │
+  │    4  ★ agent-torvald-project-002  custom   2026-11-08 12:15 │
+  │    ...                                                        │
+  ╰─────────────────────────────────────────────────────────────╯
+  ```
+
+  A question typed before the choice would run in the session that was
+  active last — the defect the picker came to close.  So the agent is
+  held idle until the operator has answered.
+
+  The classic console asks the same question **in the terminal**,
+  before the REPL starts, exactly as it always did.  The two
+  front-ends share the rules and the numbering:
+  `chat_manager.session_selector.apply_session_answer`.
+
+- **Inside the TUI, a session was chosen by a 36-character id.**
+  `\chat-select` took a session id, and the id had to be read off
+  `\chat-sessions` — a table whose rows are wider than the document
+  pane, so the id was folded in the middle and had to be copied by
+  hand.
+
+  | | before | after |
+  |---|---|---|
+  | choose a session in the TUI | `\chat-select <36-char-uuid>` | `\chat-select 4` |
+  | see the sessions | the table with the ids | `\chat-select` — a numbered picker |
+  | the numbering | — | the number of the session in the list — the same number in the startup menu, in `\chat-sessions` and in the picker |
+
+  The picker leaves the id out on purpose.  A row of `\chat-sessions` is
+  121 characters long in a document pane that is 74 characters wide,
+  and the id in the middle of it is exactly what has to be copied by
+  hand.  A *name* may still wrap — that is a name, and it stays
+  readable.
+
+- **The measurements, with the probe of the investigation:**
+
+  | | before | after |
+  |---|---|---|
+  | the TUI asks the operator | **no** | **yes** |
+  | the answer switches the session | — | **yes** |
+  | the classic console asks the operator | yes | yes |
+  | the answer switches the session | yes | yes |
+
+  `investigate/tui-session-selection/probe_session_selection.py` runs
+  the real `agent-torvalds-mw.py` and the real `agent-torvalds.py` on
+  a pty of their own, waits for the question to appear on the screen,
+  answers it with the number of a session, and looks for the outcome in
+  the byte stream the operator receives.
+
+- **The new tests are in the suite: `tests/test_tui_session_selection.py`**
+  (32).  Among them the one that matters most: the buffer of the agent
+  is rebuilt for the session that was picked, and it is bound to the
+  `chat_key` of that session.
+
+  ```bash
+  .venv/bin/python scripts/ci_test_gate.py
+
+  known failures in the baseline : 40
+  failures in this run            : 40
+  new failures                    : 0
+  fixed since the baseline        : 0
+  ```
+
+  The 40 are the known state of the repository, not a regression.
+
+#### The selection picked up the wrong pane, and the screen blinked
+
+- **The operator reported it on 2026-11-13:**
+
+  > *Please check the copied text from as you can see it is not posible to
+  > select test from main window only, it also selects content from
+  > "Workflow & Tools Progress" window.*
+
+  and, separately:
+
+  > *I have notised that the an entire screen is blinking diring processing
+  > request*
+
+- **Rich believes the terminal is a different size than it is.**  Rich
+  reads `COLUMNS` and `LINES` from the environment *before* it asks the
+  terminal, and the shell exports them as a snapshot of the size the
+  terminal had when the shell started:
+
+  ```python
+  # rich/console.py - Console.size
+          columns = self._environ.get("COLUMNS")
+          if columns is not None and columns.isdigit():
+              width = int(columns)          # ← the environment wins
+          lines = self._environ.get("LINES")
+          if lines is not None and lines.isdigit():
+              height = int(lines)            # ← the environment wins
+  ```
+
+  The TUI therefore laid itself out for a terminal that is not there.
+  The frame was wider than the screen, the terminal folded it, the panes
+  left their columns — and the screen scrolled 26 rows on every one of
+  the 15 frames a second.  A selection is made by *column*, so the
+  border of the progress pane was standing in the answer of the agent,
+  and the operator copied both.
+
+- **The console of the TUI asks the terminal now.**
+  `components/tui/terminal_size.py` builds the console with an
+  environment that carries no `COLUMNS` and no `LINES`, so
+  `Console.size` falls through to `os.get_terminal_size()` — the size
+  that is true *now*, and that follows a resize.
+
+- **The log of the agent landed on the alternate screen.**  The handler
+  of the root logger writes to `stderr`, and the agent logs on every
+  iteration of its loop (`components/hitl_agent.py`, `logger.info("Context:
+  %s", ...)`).  With `Live(screen=True, redirect_stderr=False)` that
+  line was written straight onto the layout and scrolled it — the part
+  of the blink that showed exactly while a request ran.
+
+  The operator decided: *"the log must go into file, not painted
+  over"*.  `components/tui/log_routing.py` takes the terminal handlers
+  of the root logger away for the time of the TUI, and a file handler
+  takes their place: the file the operator configured
+  (`--log-file`), or the default of the project
+  (`~/.torvalds/logs/agent.log`).  It rotates, and it is private
+  (`0600`) — the log carries the prompts, the tool output and the
+  answers of the model.
+
+  | terminal 120×40, 2.5 s of the TUI | before | after |
+  |---|---|---|
+  | the size Rich believes | 229×33 | **120×40** |
+  | the frame overflows the terminal | yes | **no** |
+  | screen scrolls | **988** | **0** |
+  | the pane separator on the screen | column 27 | **column 77** |
+  | rows with the panes misplaced | **14** | **0** |
+  | the log of the agent on the screen | 6 lines | **0 lines** |
+  | the log of the agent in the file | — | **6 lines** |
+
+- **The probe never touches the terminal of the operator.**
+  `investigate/tui-selection-and-flicker/probe_selection_and_flicker.py`
+  runs the TUI four times in a pty of its own and replays the byte
+  stream through a terminal emulator
+  (`investigate/tui-selection-and-flicker/repro/term_emulator.py`).
+  The investigation is in
+  `investigate/tui-selection-and-flicker/investigation_tui_selection_and_flicker.md`.
 
 #### The question of the agent never reached the operator in the TUI
 
@@ -1730,6 +3661,150 @@ All notable changes to this project are documented in this file.
 - **After the fix:** `stty sane` is not needed any more.  It is still
   the answer for a terminal that was left mute by a `kill -9` of the
   agent — SIGKILL cannot be caught, and no program can answer for it.
+
+#### The status lines of two reports were older than the merge
+
+- **The reports of the TUI work still said that the work was not
+  committed.**  Both of them — the terminal size and the session
+  selection — carried *"not committed (Rule 2: awaiting the operator's
+  approval)"*, and so did the README of the first.  The work was
+  merged: PR #95 and PR #96 are in `master`.
+
+  A status line is read by the next person who opens the report, and
+  this one answered *"is this committed?"* with *"no, it waits for an
+  approval that has already been given"*.  The line now says what is
+  true: the operator approved the commit, and the fix is in `master`.
+
+  | | |
+  |---|---|
+  | `investigate/tui-selection-and-flicker/IMPLEMENTATION_REPORT.md` | PR #95, `58f7c26` |
+  | `investigate/tui-selection-and-flicker/README.md` | PR #95, `58f7c26` |
+  | `investigate/tui-session-selection/IMPLEMENTATION_REPORT.md` | PR #96, `a08693c` |
+
+### Tests
+
+#### The keys of the terminal were lost when the reader started late
+
+- **The gate of PR #105 went red on three tests of the command bar.**
+  `test_the_enter_key_is_still_the_enter_key`,
+  `test_the_reader_hands_over_the_paste_in_one_piece` and
+  `test_a_paste_that_never_closes_is_given_up_on` all reported an empty
+  list of keys on the CI runner — and passed on every machine that was
+  not busy.
+
+- **The reason was a race in the test itself, not in the reader.**  The
+  helper types into a pseudo-terminal after a fixed sleep of 1.2 seconds.
+  The reader in the child has to import the whole `components.tui`
+  package before it puts the terminal into cbreak mode, and that import
+  takes longer than 1.2 seconds on a loaded runner.  A byte that is typed
+  before the terminal is in cbreak mode is a line of text for the
+  terminal, and `tty.setcbreak()` throws the pending input away
+  (`TCSAFLUSH`) — so the keys were typed into a terminal that discarded
+  them, and the reader reported nothing at all.
+
+- **The keys are typed when the reader is ready.**  The child says
+  `READY` after `r.start()`, and the parent waits for it before it types.
+  The wait is bounded, so a child that never comes cannot hang the test.
+
+- **The reader itself is not changed.**  A terminal that throws the
+  pending input away when the TUI starts is the right behaviour — the
+  keys that were typed before the TUI came must not fire the commands of
+  the TUI.
+
+- **The evidence:** `tests/test_tui_multiline_input.py` — 45 tests — and
+  the new `test_the_keys_survive_a_reader_that_starts_late`, which makes
+  the reader start two seconds late and asks whether the key still
+  arrives.  The gate of the repository stays green: 40 known failures, 0
+  new, 0 fixed.
+
+### Changed
+
+#### The rule of the privacy is one rule
+
+- **The operator chose on 2026-11-23** between three ways to hold the rule
+  of the privacy: leave the two rules as they are, reword the first one as
+  a sub-clause of the second one, or **merge them into one**.  The choice
+  was the third one.
+
+- **Rule 6 and Rule 8 are one rule now — Rule 7**, *Never expose a user
+  path to anything outside the machine*.  Rule 6 forbade the private
+  folder of the operator; Rule 8 forbade every user path of the machine.
+  They were one contract in two halves, and the halves had drifted: the
+  shapes of a home were written down **twice** — in
+  `tests/test_no_private_paths.py` and in `scripts/check_no_user_paths.py`
+  — and a pattern changed in one of them left the other one behind.  The
+  rule that is left is the **stronger** one, and it carries what Rule 6 had
+  and Rule 8 did not: the **push-time procedure** (the agent reads the
+  staged content, the commit message and the body of the pull request
+  before it pushes, and it reports what it found), the **published form**
+  of the paths of the product itself, and the **first statement** of the
+  operator, from 2026-10-29.
+
+- **The rules are numbered without a gap**: 1 — the working copy, 2 — the
+  approval of a commit, 3 — the diff before a commit, 4 — the confirmation
+  of a destructive operation, 5 — the timeout of a question, 6 — the
+  persistence of these rules, 7 — the privacy of every user path.  The
+  references to the old number were followed: the checker, the test, the
+  workflow and the CI document name Rule 7 now.
+
+- **The old test is gone** — `tests/test_no_private_paths.py`.  The checker
+  of Rule 7 covers it: it reads the same shapes, it accepts the same
+  placeholders and it adds three of its own (`account`, `operator`,
+  `the-operator`), and it finds the home of the machine it runs on.  One
+  check, one place to maintain.
+
+- **The test that holds the rule to itself reads the title of the rule,
+  not its number** — `tests/test_no_user_paths.py`.  A number is the one
+  part of a rule that a renumbering breaks; the title is what a reader
+  needs.
+
+
+### Fixed
+
+#### The document pane did not re-render its content when it grew
+
+- **The operator reported on 2026-11-25** that the *Markdown Document
+  Viewer* did not update its content when its width changed after closing
+  both the workflow and the telemetry window.
+
+- **The content was wrapped to a guess.**  The pane renders its content
+  twice — once as Markdown into a console of its own, and once as the
+  panel that goes into the layout — and the first render was told the
+  width of the **terminal** and not the width of the **pane**:
+
+  ```python
+  estimated_width = max(40, int(self.console.width * 0.62))
+  ```
+
+  The number was 62 % of the width of the terminal, and it knew nothing
+  about the sidebar.  The layout divides the body 65/35, and when the
+  operator closes both panes of the sidebar the sidebar leaves the layout
+  and the document pane takes the whole of the body.  The pane grew; the
+  width the text was wrapped at did not: at a terminal of 120 columns the
+  pane offered 116 cells of content and the answer was wrapped at 74 —
+  **42 cells of the pane stood empty**.  The guess was off by a cell the
+  wrong way as well, at 80 columns: the content was wider than the area
+  it was shown in, and Rich folded the last cell of the line onto the
+  next one.
+
+- **The pane is told how wide it is.**  `document_pane_width()` in
+  `components/tui/layout_manager.py` is the number of cells the document
+  pane has on the screen — computed with the same division Rich uses for
+  the body, and the whole width of the terminal when the sidebar has left
+  the layout.  The rule that the sidebar is on the screen while it has a
+  pane is a rule of its own now (`sidebar_is_visible()`), and the
+  application tells the pane its width the way it tells the progress pane
+  and the telemetry pane theirs.  The scroll follows the content that was
+  re-wrapped: the operator who was at the end of the document is at the
+  end of it again, and not on its last line alone.
+
+- **The evidence:** `tests/test_tui_document_pane_width.py` — 11 tests.
+  They measure the width of the pane against the width its content is
+  wrapped at, with the sidebar and without it: the column of nothing at
+  the right of the pane is gone at every width, from 80 columns to 200.
+  The gate of the repository stays green: 40 known failures, 0 new, 0
+  fixed.
+
 
 ## [1.0.0] - 2026-10-29
 

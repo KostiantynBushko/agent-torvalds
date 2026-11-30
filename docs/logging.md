@@ -295,3 +295,19 @@ the operator has to see the context grow *before* the guard is needed.
 A tokenizer that cannot be loaded is not a reason to lose the line: the
 tokens are then estimated and the line says so.  The bytes are always
 exact.
+
+**The same number is on the screen.**  The multi-window console shows
+the size of the context in its *Agent Telemetry & State* pane, and it is
+the same measurement — the tokens of the prompt, the share of the
+context window, the number of messages and the size of the prompt.  The
+panel and the log never disagree, because there is only one
+measurement.
+
+The row of the panel is called **Prompt**, and it says what the window
+is: `41,834 tok (77.5% of 54K window)`.  The number of the panel and
+the number of the log are the same number — only the way they are
+written differs.
+
+The switches above turn the **log** off.  They do not turn the panel
+off: an operator who does not want the size of the prompt in the log
+file still wants to see it while the agent works.

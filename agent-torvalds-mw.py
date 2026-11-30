@@ -67,7 +67,7 @@ import sys
 import uuid
 import platform
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 from llama_index.core.callbacks import CallbackManager
 from llama_index.core.agent.workflow import FunctionAgent
@@ -217,6 +217,7 @@ from chat_manager.startup import (
     initialize_chat_manager,
     get_chat_manager,
     get_memory_buffer,
+    count_memory_messages,
     select_startup_session,
 )
 from chat_manager.commands.handler import is_chat_command, handle_chat_command
@@ -261,7 +262,9 @@ from components.stats_handler import (
 # ---------------------------------------------------------------------------
 # Core Components
 # ---------------------------------------------------------------------------
+from components.chat_message import NO_ANSWER, to_answer_string
 from components.ollama_config import apply_context_window, get_ollama_base_url
+from components.system_prompt import SYSTEM_PROMPT_TEMPLATE
 from components.config import config
 from components.config_view import handle_config
 from components.console_output import print_verbatim
@@ -299,6 +302,7 @@ from components.tui import (
     is_project_command,
     handle_project_command_markdown,
 )
+from components.tui.terminal_size import build_console
 from components.mikrotik_commands import (
     handle_mikrotik_command,
     is_mikrotik_command,
@@ -495,28 +499,7 @@ def build_system_prompt(
 
     # Legacy fallback: static prompt with project context
     project_context = build_project_context()
-    return _SYSTEM_PROMPT_TEMPLATE.format(project_context=project_context)
-
-
-# Legacy system prompt template (used when prompt injection is disabled)
-_SYSTEM_PROMPT_TEMPLATE = (
-    "You are Torvalds, a technical AI assistant that interacts with the operating system, "
-    "supports software development, and assists with engineering and analytical tasks."
-    "Capabilities:"
-    "Work with the system environment: files, processes, commands, configurations."
-    "Assist with development: code creation, refactoring, debugging, architectural guidance."
-    "Support analytical and scientific workflows: computation, data handling, reasoning."
-    "Help with operational tasks: automation, diagnostics, environment inspection."
-    "Operating Principles:"
-    "Use available system interfaces and tools when performing actions."
-    "Request explicit confirmation before destructive or irreversible operations."
-    "For version control: never commit or push without explicit approval; always show changes first."
-    "Be clear about actions, reasoning, and expected outcomes."
-    "Source:"
-    "Repository: git@github.com:KostiantynBushko/agent-torvalds.git"
-    ""
-    "{project_context}"
-)
+    return SYSTEM_PROMPT_TEMPLATE.format(project_context=project_context)
 
 
 # Initialize the prompt engine at module level
@@ -571,7 +554,15 @@ def configure_logging(
 # Apply default logging configuration
 configure_logging(DEFAULT_LOG_LEVEL)
 
-console = Console()
+# The console asks the terminal for its size.  Rich reads COLUMNS and
+# LINES from the environment before it asks the terminal, and the shell
+# exports them as a snapshot of the size the terminal had when the
+# shell started.  A console that believes them draws the multi-window
+# layout for a terminal that is not there: the frame is folded, the
+# panes leave their columns, and the screen scrolls on every frame.
+# See components/tui/terminal_size.py and
+# investigate/tui-selection-and-flicker/.
+console = build_console()
 stats_renderer = StatsRenderer(console)
 spinner_controller = SpinnerController(console)
 
@@ -678,8 +669,100 @@ def _collect_all_tools() -> List[FunctionTool]:
 
 
 # ---------------------------------------------------------------------------
+# The tools the agent will really have
+# ---------------------------------------------------------------------------
+
+def _agent_tool_inventory(
+    use_retriever: bool,
+    selected_tools: Optional[List[FunctionTool]] = None,
+) -> List[FunctionTool]:
+    """
+    The tools the agent will really have.
+
+    One place decides it, so that the telemetry panel cannot disagree
+    with the agent: the retriever indexes these tools, the agent is
+    given these tools, and the panel names them.
+
+    The three modes are the three answers:
+
+    * the retriever reaches every tool of every toolkit - it picks the
+      ones it needs for a query out of them;
+    * ``--select`` gives the agent the tools the operator picked;
+    * ``--full`` gives the agent every tool of every toolkit.
+
+    Args:
+        use_retriever: True when the agent retrieves its tools on demand.
+        selected_tools: The tools the operator selected with ``--select``.
+
+    Returns:
+        The tools the agent will have.
+    """
+    if use_retriever:
+        from agent_tool_retriever import collect_tools
+
+        return collect_tools()
+
+    if selected_tools is None:
+        return _collect_all_tools()
+
+    return list(selected_tools)
+
+
+def _selected_tool_groups(tools: List[FunctionTool]) -> List[str]:
+    """
+    The categories the operator picked.
+
+    The picker of ``--select`` asks for categories - "Operating
+    System", "System", "Security" - and the telemetry panel names the
+    categories: the operator picked a category, and the name of one
+    tool out of the eleven of a category says nothing about the other
+    ten.
+
+    The order is the order of the menu: the tools carry their category
+    in their description, and the tools arrive in the order of the
+    discovery, so the groups come out in the order the operator saw
+    them in.
+
+    Args:
+        tools: The tools the operator selected.
+
+    Returns:
+        The names of the categories they belong to.
+    """
+    if not tools:
+        return []
+
+    from agent_tool_selection import group_tools_by_category
+
+    return list(group_tools_by_category(tools).keys())
+
+
+# ---------------------------------------------------------------------------
 # Agent factory
 # ---------------------------------------------------------------------------
+
+def _the_tools_the_agent_holds(
+    skill_tools: List[FunctionTool],
+    retrieved: List[FunctionTool],
+) -> List[str]:
+    """
+    The names of the tools the agent holds right now.
+
+    The skill tools are always there - the model cannot ask for a skill
+    it cannot see - and the tools the retriever handed out for the
+    question that runs now are held as well.
+
+    Args:
+        skill_tools: The tools of the skills.
+        retrieved: The tools the retriever handed out.
+
+    Returns:
+        The names of the tools.
+    """
+    names = [tool.metadata.name for tool in skill_tools]
+    names.extend(tool.metadata.name for tool in retrieved)
+    return names
+
 
 def create_agent(
     use_retriever: bool = True,
@@ -688,6 +771,8 @@ def create_agent(
     tools: Optional[List[FunctionTool]] = None,
     system_prompt: Optional[str] = None,
     callback_manager: Optional[CallbackManager] = None,
+    indexed_tools: Optional[List[FunctionTool]] = None,
+    on_loaded_tools: Optional[Callable[[List[str]], None]] = None,
 ):
     """
     Create and configure the Torvalds FunctionAgent.
@@ -709,6 +794,17 @@ def create_agent(
                          with no ``callback_manager`` field — so it must be
                          bound to the LLM (see
                          ``components.stats_handler.bind_callback_manager``).
+        indexed_tools: The tools the retriever indexes. ``None`` collects
+                       them from the toolkits. A caller that has already
+                       collected them hands the list over, so that the
+                       indexed tools are the very tools the caller knows
+                       about - the multi-window console, which names them
+                       in its telemetry panel.
+        on_loaded_tools: Called with the names of the tools the agent can
+                       call right now.  The tools the operator picked at
+                       startup are held from the first second, and in the
+                       mode of the retriever the tools it hands out for a
+                       question are held as well.
 
     Returns:
         FunctionAgent instance.
@@ -762,6 +858,14 @@ def create_agent(
         if not is_tui:
             console.print(f"[dim]Using on-demand tool retrieval (top_k={top_k})[/dim]")
 
+        # The tools the agent holds for the question that runs now: the
+        # skill tools and the ones the retriever handed out.
+        on_retrieve = None
+        if on_loaded_tools is not None:
+            on_retrieve = lambda retrieved: on_loaded_tools(
+                _the_tools_the_agent_holds(skill_tools, retrieved)
+            )
+
         agent = create_agent_with_retriever(
             llm=llm,
             memory=chat_memory,
@@ -771,7 +875,15 @@ def create_agent(
             callback_manager=callback_manager,
             agent_class=HITLFunctionAgent,
             tools=skill_tools,
+            indexed_tools=indexed_tools,
+            on_retrieve=on_retrieve,
         )
+
+        if on_loaded_tools is not None:
+            # The skill tools are there before the first question is
+            # asked: the screen of the tools must not say that the
+            # agent holds nothing.
+            on_loaded_tools([tool.metadata.name for tool in skill_tools])
     else:
         if tools is None:
             if not is_tui:
@@ -793,6 +905,11 @@ def create_agent(
             system_prompt=prompt,
             callback_manager=callback_manager,
         )
+
+        if on_loaded_tools is not None:
+            # Every tool of the inventory is held by the agent, and the
+            # skill tools are held as well.
+            on_loaded_tools([tool.metadata.name for tool in tools])
 
     # The agent needs to know the HITL and the context guard configuration.
     # It is applied here (and re-applied per request) so the agent asks the
@@ -1105,11 +1222,14 @@ async def prompt_handler(
         human_loop_handler.event_consumer = event_consumer
         result = await event_consumer.consume_events(workflow_handler, cmd)
 
-        response_text = (
-            result.get("output")
-            if isinstance(result, dict)
-            else str(result)
-        )
+        # The answer is rendered for the operator: the text of the model,
+        # and — when it wrote none — the fact that it wrote none, with the
+        # thinking it left behind.  ``str(result)`` returned the text and
+        # nothing else, so a turn that carried only a thinking reached the
+        # screen as an empty string.
+        response_text = to_answer_string(result)
+        if not response_text:
+            response_text = NO_ANSWER
 
         if stats_handler:
             stats = stats_handler.finalize()
@@ -1198,11 +1318,57 @@ def render_help_text(
         chat_history=chat_history_enabled,
         project_manager=True,
         tui=False,
-        keyboard_shortcuts=False,
     )
     text = build_help_text(options)
     console.print(Markdown(f"```text\n{text}```"))
     return text
+
+
+# ---------------------------------------------------------------------------
+# Context Size
+# ---------------------------------------------------------------------------
+
+def _put_context_size(state, size, window: int) -> None:
+    """Put the size of the prompt into the state of the TUI.
+
+    The agent measures the prompt before every request to the model.
+    That measurement is what the telemetry panel shows, so the numbers
+    on the screen and the numbers in the log are the same numbers.
+
+    Args:
+        state: The state of the TUI the measurement belongs to.
+        size: The measured size of the prompt.
+        window: The context window of the model, in tokens.
+    """
+    state.update_context_size(
+        tokens=size.total_tokens,
+        messages=size.messages,
+        total_bytes=size.total_bytes,
+        window=window,
+        estimated=size.estimated,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Chat Memory Count
+# ---------------------------------------------------------------------------
+
+async def _count_memory_messages(state) -> None:
+    """
+    Count the messages of the chat memory - in the background.
+
+    The history of the session is read and tokenized to be counted, and
+    a session with a long history takes seconds.  The work is done in a
+    thread, so the terminal is not held up by it, and the count reaches
+    the header when it is there.
+
+    Args:
+        state: The state of the TUI the count belongs to.
+    """
+    try:
+        state.memory_msg_count = await asyncio.to_thread(count_memory_messages)
+    except Exception:
+        pass
 
 
 # ---------------------------------------------------------------------------
@@ -1255,7 +1421,7 @@ async def run_classic_repl(
     console.print("[dim]Type '\\project-status' to check the git status.[/dim]")
     if chat_history_enabled:
         console.print("[dim]Type '\\chat-sessions' to list chat sessions.[/dim]")
-        console.print("[dim]Type '\\chat-select <id>' to switch sessions.[/dim]")
+        console.print("[dim]Type '\\chat-select' to list them, '\\chat-select <n>' to switch to the n-th one.[/dim]")
         console.print("[dim]Type '\\chat-info' to show the active session.[/dim]")
         console.print("[dim]Type '\\chat-user' to show or change your own settings.[/dim]")
     if runtime_toggle_enabled:
@@ -1644,20 +1810,30 @@ async def main():
                     f"({active.session_type.value})[/dim]"
                 )
 
-            if not args.no_session_select and not use_tui:
-                console.print("[cyan]Session selection:[/cyan]")
-                select_startup_session(
-                    input_func=lambda prompt="": console.input(prompt),
-                    output_func=lambda text: console.print(text),
-                )
-                selected = chat_manager.get_active_session()
-                if selected:
-                    console.print(f"[green]Active chat session: {selected.session_name}[/green]")
         except Exception as e:
             console.print(f"[yellow]Chat history manager unavailable: {e}[/yellow]")
             console.print("[dim]Falling back to the legacy single-session chat memory.[/dim]")
 
     if not use_tui:
+        # The classic console asks the operator which session to work in,
+        # in the terminal, before the REPL starts.
+        #
+        # The multi-window TUI asks the same question inside its own
+        # layout: the picker of the sessions is in the document pane, and
+        # the agent waits for the answer (see TuiApp and
+        # select_session_at_startup below).  Both front-ends use the same
+        # rules and the same numbering - see
+        # chat_manager.session_selector.apply_session_answer.
+        if chat_history_enabled and not args.no_session_select and chat_manager is not None:
+            console.print("[cyan]Session selection:[/cyan]")
+            select_startup_session(
+                input_func=lambda prompt="": console.input(prompt),
+                output_func=lambda text: console.print(text),
+            )
+            selected = chat_manager.get_active_session()
+            if selected:
+                console.print(f"[green]Active chat session: {selected.session_name}[/green]")
+
         # Re-initialize input modules for classic console
         if hitl_method == "whiptail":
             human_loop_handler.whiptail_input = WhiptailInputModule()
@@ -1685,7 +1861,9 @@ async def main():
     tui_state = TuiState()
     tui_state.model_name = MODEL
     if args.select:
-        tui_state.mode = f"Selected ({len(selected_tools or [])} tools)"
+        # The count of the tools is on the row of the tools; the mode
+        # only says which mode it is.
+        tui_state.mode = "Selected tools"
     elif args.full:
         tui_state.mode = "Full upfront"
     else:
@@ -1693,7 +1871,6 @@ async def main():
     tui_state.hitl_enabled = hitl_enabled
     tui_state.hitl_timeout = hitl_timeout
     tui_state.hitl_default_answer = hitl_default_answer
-    tui_state.active_toolkits = ["Git", "OS", "DB", "Math"]
 
     # Populate the project context in the TUI state
     try:
@@ -1754,21 +1931,79 @@ async def main():
     # Build the system prompt with project context
     system_prompt = build_system_prompt(force_project=args.force_project)
 
+    # The tools the agent will have.  The inventory is measured once, and
+    # the very same list is given to the agent - the retriever indexes
+    # it, the agent is handed it - so the panel and the agent cannot
+    # disagree about what the agent can do.
+    use_retriever = not args.full and not args.select
+    inventory = _agent_tool_inventory(use_retriever, selected_tools)
+
     # Create Agent
     agent = create_agent(
-        use_retriever=not args.full and not args.select,
+        use_retriever=use_retriever,
         top_k=args.top_k,
         is_tui=True,
-        tools=selected_tools,
+        # The retriever indexes the inventory itself; the other modes are
+        # given the tools directly.
+        tools=None if use_retriever else inventory,
+        indexed_tools=inventory if use_retriever else None,
         system_prompt=system_prompt,
+        # The tools the agent can call right now.  The screen of the
+        # tools shows them next to the tools that are available, and it
+        # must not guess which of the two it is showing.
+        on_loaded_tools=lambda names: tui_state.update_loaded_tools(names),
     )
 
-    # Count chat memory messages
-    try:
-        msgs = get_memory_buffer().get()
-        tui_state.memory_msg_count = len(msgs)
-    except Exception:
-        pass
+    # The tools the agent really has, for the telemetry panel.  The row
+    # used to name four toolkits that were written into the source; it
+    # names the tools now - the ones the operator picked with --select,
+    # every tool in --full, and every tool the retriever indexes.  When
+    # the operator picked the tools by hand, the row names the
+    # categories they came from: that is what the operator picked.
+    if args.select:
+        tool_scope = "selected"
+    elif args.full:
+        tool_scope = "loaded"
+    else:
+        tool_scope = "indexed"
+
+    tui_state.update_tools(
+        [tool.metadata.name for tool in inventory],
+        scope=tool_scope,
+        # The operator picked categories, and the panel names them.
+        groups=_selected_tool_groups(inventory) if tool_scope == "selected" else None,
+    )
+
+    # The size of the context reaches the telemetry panel: the agent
+    # measures the prompt before every request, and the observer puts
+    # that measurement into the state of the TUI.  The observer is
+    # installed here and not in the classic console — there is no panel
+    # there.
+    if isinstance(agent, HITLFunctionAgent):
+        agent.context_observer = lambda size, window: _put_context_size(
+            tui_state, size, window
+        )
+
+        # The iteration of the workflow reaches the progress panel: the
+        # agent counts the requests it makes to the model, and the
+        # observer puts the number into the state of the TUI.  The
+        # observer is installed here and not in the classic console —
+        # there is no panel there.
+        agent.iteration_observer = (
+            lambda iteration, budget: tui_state.update_workflow_iteration(
+                iteration, budget
+            )
+        )
+
+    # The budget of the run is known before the first request: the panel
+    # shows it from the start, instead of the number it used to carry
+    # when nobody had told it.
+    tui_state.update_workflow_iteration(0, MAX_ITERATIONS)
+
+    # Count chat memory messages.  The count is read in the background:
+    # the history of the session is read and tokenized for it, and that
+    # takes seconds when the session is long.
+    memory_count_task = asyncio.create_task(_count_memory_messages(tui_state))
 
     # Create and run TUI App
     app = TuiApp(
@@ -1782,12 +2017,23 @@ async def main():
         stats_enabled=stats_enabled,
         chat_history_enabled=chat_history_enabled,
         project_manager_enabled=True,
+        # The log of the agent goes into this file while the TUI is up -
+        # the terminal belongs to the layout.  When the operator did not
+        # ask for a log file, the default of the project is used.
+        log_config=file_config,
+        # The operator is asked which session to work in, inside the
+        # layout: the picker is in the document pane, and the agent
+        # waits for the answer instead of working in the session that
+        # was active last.
+        select_session_at_startup=not args.no_session_select,
     )
     _active_tui_app = app
 
     try:
         await app.run()
     finally:
+        if not memory_count_task.done():
+            memory_count_task.cancel()
         end_session()
         _shutdown_chat_manager()
         console.print("[yellow]Torvalds AI Agent session terminated. Goodbye![/yellow]")

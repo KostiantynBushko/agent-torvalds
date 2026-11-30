@@ -7,6 +7,8 @@ Coordinates:
 - Background async query execution while keeping UI responsive
 - Seamless Human-in-the-Loop (HITL) prompt dialogs
 - Terminal screen restoration on shutdown or signal interruption
+- The log of the agent in the file, not on the screen: while the TUI is
+  up the terminal belongs to the layout
 """
 import asyncio
 import logging
@@ -22,23 +24,42 @@ from rich.live import Live
 from components.command_registry import HelpOptions, build_help_markdown, is_help_command
 from components.config import config
 from components.config_view import handle_config_markdown
+from components.file_logging import LogFileConfig
 from components.tui.layout_manager import (
+    apply_pane_visibility,
     build_torvalds_layout,
+    document_pane_width,
     fit_footer,
+    fit_header,
+    input_text_width,
+    pane_content_height,
+    progress_pane_width,
     render_header,
     render_footer,
+    sidebar_is_visible,
     check_terminal_size,
 )
 from components.tui.state_bridge import TuiState, TuiEventAdapter, TuiInputModule
-from components.tui.input_reader import NonBlockingInputReader
+from components.tui import hotkeys
+from components.tui.input_reader import NonBlockingInputReader, PastedText
+from components.tui.input_text import (
+    cursor_line,
+    line_count,
+    move_cursor_down,
+    move_cursor_up,
+    normalize_paste,
+    visible_line_count,
+)
 from components.hitl_timeout import describe_timeout
 from components.hitl_question_command import (
     is_question_command,
     run_question_command,
 )
+from components.tui.log_routing import log_to_file
 from components.tui.markdown_view import MarkdownView
 from components.tui.progress_view import ProgressView
 from components.tui.telemetry_view import TelemetryView
+from components.tui.terminal_size import build_console
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +74,6 @@ HELP_TEXT = build_help_markdown(
         chat_history=True,
         project_manager=True,
         tui=True,
-        keyboard_shortcuts=True,
     )
 )
 
@@ -75,8 +95,19 @@ class TuiApp:
         stats_enabled: bool = True,
         chat_history_enabled: bool = True,
         project_manager_enabled: bool = True,
+        log_config: Optional[LogFileConfig] = None,
+        select_session_at_startup: bool = False,
     ):
-        self.console = console or Console()
+        # The console asks the terminal for its size: the LINES and the
+        # COLUMNS of the environment are a snapshot the shell exported,
+        # and a layout drawn for a terminal that is not there is folded
+        # by the terminal - the panes leave their columns and the
+        # screen scrolls on every frame.
+        # See components/tui/terminal_size.py.
+        self.console = console or build_console()
+        # The log file the agent writes into while the TUI is up.  When
+        # it is None the default of the project is used.
+        self.log_config = log_config
         self.state = state or TuiState()
         self.agent = agent
         self.prompt_handler_fn = prompt_handler_fn
@@ -93,9 +124,30 @@ class TuiApp:
         self.progress_view = ProgressView()
         self.telemetry_view = TelemetryView()
 
+        # The bindings of the hot-keys.  They come from the file the
+        # operator already has: the "[hotkeys]" section of it.  A chord
+        # the operating system takes, a chord that cannot be read and a
+        # chord that two actions ask for are refused -- with a warning,
+        # and the default stands.  A refusal never stops the TUI.
+        self.hotkeys = hotkeys.resolve(config)
+
         self._active_query_task: Optional[asyncio.Task] = None
         self._is_paused: bool = False
         self._live: Optional[Live] = None
+
+        # The jobs that work in the background.  The choice of the session
+        # and the chat commands touch the database and the tokenizer, and
+        # a session with a long history takes seconds to read: done in
+        # the loop that paints the layout, they would freeze it.
+        self._session_task: Optional[asyncio.Task] = None
+        self._chat_command_task: Optional[asyncio.Task] = None
+        self._state_refresh_task: Optional[asyncio.Task] = None
+
+        # The operator has not chosen the session yet.  The picker is in
+        # the document pane, and the agent waits: a question typed before
+        # the choice would run in the session that was active last, which
+        # is the defect the picker came to close.
+        self._awaiting_session: bool = select_session_at_startup
 
     @contextmanager
     def pause_screen(self):
@@ -128,61 +180,134 @@ class TuiApp:
             )
             await asyncio.sleep(1.0)
 
+        # The operator is asked which session to work in, inside the
+        # layout: the picker is in the document pane, and the agent waits
+        # for the answer.  The classic console asks the same question in
+        # the terminal, before the REPL starts.
+        if self._awaiting_session:
+            self._show_session_picker()
+
         # Initialize input reader
         self.input_reader.start()
 
-        # Create Live display with screen=True (full terminal takeover)
-        with Live(
-            self.layout,
-            console=self.console,
-            screen=True,
-            auto_refresh=False,
-            redirect_stdout=False,
-            redirect_stderr=False,
-        ) as live:
-            self._live = live
-            tick_interval = 1.0 / self.target_fps
+        # The operator is told what the file of the configuration said:
+        # the chords that were refused, and the file that was created.
+        # The notice is in the header, and not in a pane: a notice that
+        # lives in a pane is silenced by the pane that hides it.
+        self._report_startup_notices()
 
-            try:
-                while not self.state.exit_requested:
-                    start_tick = time.monotonic()
+        # The terminal belongs to the layout while the TUI is up, so the
+        # log of the agent goes into the file.  The operator decided on
+        # 2026-11-13: the log must go into the file, not be painted over.
+        # See components/tui/log_routing.py.
+        with log_to_file(self.log_config):
+            # Create Live display with screen=True (full terminal takeover)
+            with Live(
+                self.layout,
+                console=self.console,
+                screen=True,
+                auto_refresh=False,
+                redirect_stdout=False,
+                redirect_stderr=False,
+            ) as live:
+                self._live = live
+                tick_interval = 1.0 / self.target_fps
 
-                    # 1. Process keyboard inputs
-                    self._process_keyboard_input()
+                try:
+                    while not self.state.exit_requested:
+                        start_tick = time.monotonic()
 
-                    # 2. Render frame components
-                    self._update_layout_panes()
+                        # 1. Process keyboard inputs
+                        self._process_keyboard_input()
 
-                    # 3. Refresh display
-                    if not self._is_paused:
-                        live.update(self.layout, refresh=True)
+                        # 2. Render frame components
+                        self._update_layout_panes()
 
-                    # 4. Sleep remainder of frame tick
-                    elapsed = time.monotonic() - start_tick
-                    sleep_time = max(0.005, tick_interval - elapsed)
-                    await asyncio.sleep(sleep_time)
+                        # 3. Refresh display
+                        if not self._is_paused:
+                            live.update(self.layout, refresh=True)
 
-            except (KeyboardInterrupt, asyncio.CancelledError):
-                logger.info("TUI loop interrupted")
-            finally:
-                self.input_reader.stop()
-                if self._active_query_task and not self._active_query_task.done():
-                    self._active_query_task.cancel()
+                        # 4. Sleep remainder of frame tick
+                        elapsed = time.monotonic() - start_tick
+                        sleep_time = max(0.005, tick_interval - elapsed)
+                        await asyncio.sleep(sleep_time)
+
+                except (KeyboardInterrupt, asyncio.CancelledError):
+                    logger.info("TUI loop interrupted")
+                finally:
+                    self.input_reader.stop()
+                    for task in (
+                        self._active_query_task,
+                        self._session_task,
+                        self._chat_command_task,
+                        self._state_refresh_task,
+                    ):
+                        if task and not task.done():
+                            task.cancel()
 
     def _process_keyboard_input(self) -> None:
-        """Read and handle pending keys from the non-blocking input reader."""
-        # Read all available keys this tick
-        while self.input_reader.is_available():
-            key = self.input_reader.poll_key()
-            if not key:
-                break
+        """Read and handle pending keys from the non-blocking input reader.
+
+        The keys that are waiting are read in one piece: the keys that
+        arrive while they are handled are read by the next tick.
+
+        The reader is not asked for one key after the other until the
+        terminal goes quiet.  A terminal repeats a key that is held --
+        the arrow keys are the ones the operator holds -- and a reader
+        that waits for the quiet would keep the screen for as long as
+        the key was held: the cursor of the operator would stand still,
+        and would jump to the place it belongs to when the key was
+        released.
+        """
+        for key in self.input_reader.poll_keys():
             self._handle_key(key)
+
+    def _input_width(self) -> int:
+        """The number of cells the command bar gives the text of the operator.
+
+        The text of the operator is wrapped at this width: a text that
+        reaches the end of the view moves to the next line, the way the
+        question of the agent moves to the next line in the
+        agent-question mode.
+
+        Returns:
+            The number of cells of the text on one line.
+        """
+        return input_text_width(
+            self.console.width,
+            hitl_active=self.state.hitl_active,
+            is_busy=self.state.is_busy,
+            hitl_input_type=self.state.hitl_input_type,
+        )
 
     def _handle_key(self, key: str) -> None:
         """Process a single normalized keystroke."""
         with self.state._lock:
             buf = self.state.input_buffer
             pos = self.state.cursor_pos
+
+            # A paste: the text of the clipboard, in one piece.  It is
+            # read before the named keys, because the text of a paste
+            # may be anything -- the name of a key among them.  A paste
+            # is never taken by a hot-key.
+            if isinstance(key, PastedText):
+                self._insert_text(key)
+                # The text of a paste goes into the input, and it takes
+                # the focus back with it -- the way a printable
+                # character does, and the way an Alt chord does.  The
+                # paste was the one path into the input that did not:
+                # the operator pasted a question of several lines, and
+                # the arrow keys scrolled the document instead of
+                # walking his cursor.
+                self.state.set_focus(hotkeys.FOCUS_INPUT)
+                return
+
+            # The hot-keys.  They are read before the keys of the
+            # command bar, and a key that no binding claims falls
+            # through to it untouched: a hot-key must never eat what
+            # the operator is typing.
+            if self._apply_hot_key(key):
+                return
 
             # Enter Key: Submit command or HITL response
             if key == "ENTER":
@@ -218,6 +343,15 @@ class TuiApp:
 
             # History Navigation
             if key == "UP":
+                # The input of more than one line has lines of its own
+                # to walk through.  The history is reached at the first
+                # line of the input -- and the input the operator was
+                # writing is kept, and comes back when he walks down
+                # again.
+                width = self._input_width()
+                if line_count(buf, width) > 1 and cursor_line(buf, pos, width) > 0:
+                    self.state.cursor_pos = move_cursor_up(buf, pos, width)
+                    return
                 if self.state.command_history:
                     if self.state.history_index == -1:
                         self.state._saved_input = buf
@@ -231,6 +365,14 @@ class TuiApp:
                 return
 
             if key == "DOWN":
+                # The history is reached at the last line of the input.
+                width = self._input_width()
+                if (
+                    line_count(buf, width) > 1
+                    and cursor_line(buf, pos, width) < line_count(buf, width) - 1
+                ):
+                    self.state.cursor_pos = move_cursor_down(buf, pos, width)
+                    return
                 if self.state.history_index != -1:
                     if self.state.history_index < len(self.state.command_history) - 1:
                         self.state.history_index += 1
@@ -261,14 +403,241 @@ class TuiApp:
                     self.state.exit_requested = True
                 return
 
+            # An Alt chord: the terminal sends the ESC, and then the
+            # key itself.  No Alt chord may be bound -- the desktop
+            # owns them -- so the character goes into the input, the
+            # way it goes into the input of every editor.
+            if key.startswith("ALT_"):
+                character = " " if key == "ALT_SPACE" else key[4:]
+                if len(character) == 1 and character.isprintable():
+                    self.state.input_buffer = buf[:pos] + character + buf[pos:]
+                    self.state.cursor_pos = pos + 1
+                    self.state.set_focus(hotkeys.FOCUS_INPUT)
+                return
+
             # Printable Character
             if len(key) == 1 and key.isprintable():
                 self.state.input_buffer = buf[:pos] + key + buf[pos:]
                 self.state.cursor_pos = pos + 1
+                # **A printable character always goes into the input,
+                # and it takes the focus back.**  The operator is never
+                # trapped in a pane: he scrolls the progress pane, he
+                # types a character, and he is at the command bar again,
+                # with the character in the buffer.
+                self.state.set_focus(hotkeys.FOCUS_INPUT)
+
+    # ------------------------------------------------------------------
+    # The hot-keys
+    # ------------------------------------------------------------------
+
+    def _apply_hot_key(self, key: str) -> bool:
+        """Apply the hot-key of a key, when one claims it.
+
+        The chords are global: they are live whatever the operator is
+        doing, because a chord carries no text and cannot eat what is
+        being written.  The keys of a pane are live only while that
+        pane has the focus.
+
+        Args:
+            key: The name of the key, the way the reader names it.
+
+        Returns:
+            True when the key was claimed, and the application must not
+            handle it again.
+        """
+        binding = hotkeys.match(key, self.hotkeys)
+        if binding is None:
+            return False
+
+        if not self._hot_key_is_live(binding):
+            return False
+
+        # Every action is a method of the application, and the name of
+        # the method is the name of the action: "toggle.telemetry" is
+        # "_hotkey_toggle_telemetry".  A new hot-key is a row in the
+        # registry and a method -- and nothing else.
+        method = getattr(self, f"_hotkey_{binding.action.replace('.', '_')}", None)
+        if method is None:
+            return False
+
+        method()
+        return True
+
+    def _hot_key_is_live(self, binding: hotkeys.HotKey) -> bool:
+        """Whether the binding may be applied right now.
+
+        Args:
+            binding: The binding of the key.
+
+        Returns:
+            True when the binding may be applied.
+        """
+        if binding.scope == hotkeys.SCOPE_GLOBAL:
+            # The chords are always live -- also while the answer of
+            # the agent is being typed: a chord carries no text.
+            return True
+
+        if binding.scope != hotkeys.SCOPE_PANE:
+            return False
+
+        if self.state.hitl_active or self._awaiting_session:
+            # The answer of the operator is being typed: every key that
+            # is not a chord is his.
+            return False
+
+        return hotkeys.is_live(binding, self.state.focus)
+
+    def _hotkey_toggle_telemetry(self) -> None:
+        """Show or hide the *Agent Telemetry & State* pane."""
+        self._toggle_pane("telemetry_pane", "Agent Telemetry & State")
+
+    def _hotkey_toggle_progress(self) -> None:
+        """Show or hide the *Workflow & Tool Progress* pane."""
+        self._toggle_pane("progress_pane", "Workflow & Tool Progress")
+
+    def _toggle_pane(self, pane: str, name: str) -> None:
+        """Show or hide a pane, and say what happened.
+
+        The space of a hidden pane goes to its sibling: the sidebar
+        carries one pane instead of two, and the pane that is left
+        takes the whole of it.
+
+        Args:
+            pane: The name of the pane in the layout.
+            name: The name of the pane, for the operator.
+        """
+        visible = self.state.toggle_pane(pane)
+        self.state.show_notification(
+            f"The {name} pane is {'shown' if visible else 'hidden'}.",
+            duration=2.5,
+        )
+
+    def _hotkey_focus_next(self) -> None:
+        """Give the focus to the next pane."""
+        self.state.move_focus(1)
+
+    def _hotkey_focus_previous(self) -> None:
+        """Give the focus to the previous pane."""
+        self.state.move_focus(-1)
+
+    def _hotkey_focus_input(self) -> None:
+        """Give the focus back to the command bar."""
+        self.state.set_focus(hotkeys.FOCUS_INPUT)
+
+    def _hotkey_scroll_up(self) -> None:
+        """Scroll the focused pane by one line."""
+        self._scroll_focused_pane(-1)
+
+    def _hotkey_scroll_down(self) -> None:
+        """Scroll the focused pane by one line."""
+        self._scroll_focused_pane(1)
+
+    def _hotkey_scroll_page_up(self) -> None:
+        """Scroll the focused pane by one page."""
+        self._scroll_focused_pane(-self._page_height())
+
+    def _hotkey_scroll_page_down(self) -> None:
+        """Scroll the focused pane by one page."""
+        self._scroll_focused_pane(self._page_height())
+
+    def _hotkey_scroll_home(self) -> None:
+        """Go to the top of the focused pane."""
+        focus = self.state.focus
+        if focus == hotkeys.FOCUS_DOCUMENT:
+            self.state.scroll_home()
+            return
+        self.state.scroll_of(focus).scroll_home()
+
+    def _hotkey_scroll_end(self) -> None:
+        """Go to the bottom of the focused pane."""
+        focus = self.state.focus
+        if focus == hotkeys.FOCUS_DOCUMENT:
+            self.state.scroll_end()
+            return
+        self.state.scroll_of(focus).scroll_end()
+
+    def _scroll_focused_pane(self, lines: int) -> None:
+        """Scroll the pane that has the focus.
+
+        Args:
+            lines: How many lines -- and the sign says which way.
+        """
+        focus = self.state.focus
+        if focus == hotkeys.FOCUS_DOCUMENT:
+            if lines < 0:
+                self.state.scroll_up(lines=-lines)
+            else:
+                self.state.scroll_down(lines=lines)
+            return
+
+        scroll = self.state.scroll_of(focus)
+        if lines < 0:
+            scroll.scroll_up(-lines)
+        else:
+            scroll.scroll_down(lines)
+
+    def _page_height(self) -> int:
+        """The number of lines a page of the focused pane is."""
+        focus = self.state.focus
+        if focus == hotkeys.FOCUS_DOCUMENT:
+            return max(1, self.state.document_height)
+        return max(1, self.state.scroll_of(focus).height)
+
+    def _report_startup_notices(self) -> None:
+        """Tell the operator what the file of the configuration said.
+
+        A chord that was refused is a warning, not a failed boot: the
+        default stands, and the operator is told which setting of which
+        file was refused and why.
+        """
+        for problem in self.hotkeys.problems:
+            logger.warning("The hot-key was refused: %s", problem)
+
+        if self.hotkeys.problems:
+            self.state.show_notification(
+                "  ".join(self.hotkeys.problems), duration=12.0
+            )
+            return
+
+        if config.created is not None:
+            # The TUI creates the file silently -- the message would be
+            # lost in the screen the TUI takes over.  It is shown in
+            # the header instead.
+            self.state.show_notification(
+                f"The configuration template was created at {config.created} "
+                f"— every setting in it is commented out, so the defaults "
+                f"are used",
+                duration=12.0,
+            )
+
+    def _insert_text(self, text: str) -> None:
+        """Put text into the input, at the cursor.
+
+        The line endings of a paste are turned into the line break of
+        the input: the text of the clipboard arrives with the line
+        endings of the system it was copied on.
+
+        Args:
+            text: The text to insert.
+        """
+        text = normalize_paste(text)
+        pos = self.state.cursor_pos
+        buffer = self.state.input_buffer
+        self.state.input_buffer = buffer[:pos] + text + buffer[pos:]
+        self.state.cursor_pos = pos + len(text)
 
     def _handle_enter_pressed(self) -> None:
         """Handle Enter key press (submission)."""
-        cmd = self.state.input_buffer.strip()
+        # The text as the operator wrote it.  The line break at the end
+        # of the text is the end of the message, and it is not a part of
+        # it; the line breaks inside the text, and the indentation of a
+        # pasted block, are.
+        text = self.state.input_buffer.rstrip("\n")
+
+        # The command that is matched is the text without the spaces
+        # around it: "\exit " is the "\exit" command, and a text of
+        # spaces is not a command at all.
+        cmd = text.strip()
 
         # If HITL mode is active, submit input to waiting future
         if self.state.hitl_active:
@@ -278,12 +647,18 @@ class TuiApp:
             self.state.cursor_pos = 0
             return
 
+        # The session has not been chosen yet: what was typed is the
+        # answer to the picker, and the agent waits for it.
+        if self._awaiting_session:
+            self._handle_session_selection(cmd)
+            return
+
         # Empty command
         if not cmd:
             return
 
         # Record in history
-        self.state.command_history.append(cmd)
+        self.state.command_history.append(text)
         self.state.history_index = -1
         self.state.input_buffer = ""
         self.state.cursor_pos = 0
@@ -301,6 +676,14 @@ class TuiApp:
 
         if is_help_command(cmd):
             self.state.set_markdown_content(self._build_help_markdown())
+            return
+
+        if cmd_lower == "\\keys":
+            # The keys of the TUI, from the one table that owns them:
+            # the keys of the command bar and the hot-keys of the panes.
+            self.state.set_markdown_content(
+                hotkeys.keys_markdown(self.hotkeys)
+            )
             return
 
         if cmd_lower == "\\stats":
@@ -365,24 +748,26 @@ class TuiApp:
                 return
 
         # ---- Chat history commands ----
-        if self.chat_history_enabled:
-            from components.tui.chat_history_view import handle_chat_command_markdown
-
-            try:
-                chat_md = handle_chat_command_markdown(cmd)
-            except Exception as e:
-                chat_md = f"# Chat Command\n\n**Error:** {e}"
-            if chat_md:
-                self.state.set_markdown_content(chat_md)
-                self._refresh_chat_session_state()
-                return
+        #
+        # The commands read the database and the history of the session,
+        # and a session with a long history takes seconds to read.  They
+        # run in the background, like the picker of the sessions: in the
+        # loop that paints the layout, they would freeze it.
+        if self.chat_history_enabled and self._is_chat_command(cmd):
+            self._chat_command_task = asyncio.create_task(
+                self._run_chat_command(cmd)
+            )
+            return
 
         # Standard agent query: Launch async task
         if self.state.is_busy:
             self.state.show_notification("Agent is busy processing. Please wait.", duration=2.5)
             return
 
-        self._active_query_task = asyncio.create_task(self._execute_agent_query(cmd))
+        # The agent gets the text as the operator wrote it.
+        self._active_query_task = asyncio.create_task(
+            self._execute_agent_query(text)
+        )
 
     async def _execute_agent_query(self, query: str) -> None:
         """Execute agent workflow in background without freezing UI loop."""
@@ -401,7 +786,11 @@ class TuiApp:
             if not response:
                 response = "*No output returned from agent.*"
 
-            self.state.set_markdown_content(response)
+            # The answer of the run is the document that was already
+            # on the screen: it was written while the operator watched
+            # it.  The answer is complete, and the window of the pane
+            # goes to the end of it.
+            self.state.set_markdown_content(response, answer_is_complete=True)
 
             if stats:
                 self.state.update_telemetry_stats(stats)
@@ -423,7 +812,8 @@ class TuiApp:
             log_failure(e)
             provider = provider_of_the_llm(getattr(self.agent, "llm", None))
             self.state.set_markdown_content(
-                f"# Error during execution\n\n{describe(e, provider)}"
+                f"# Error during execution\n\n{describe(e, provider)}",
+                answer_is_complete=True,
             )
             logger.error("Agent execution failed: %s", e)
         finally:
@@ -446,8 +836,7 @@ class TuiApp:
             chat_history=self.chat_history_enabled,
             project_manager=self.project_manager_enabled,
             tui=True,
-            keyboard_shortcuts=True,
-        )
+            )
         return build_help_markdown(options)
 
     def _render_stats_to_markdown(self) -> None:
@@ -501,10 +890,16 @@ class TuiApp:
     # ------------------------------------------------------------------
 
     def _render_tool_selection_menu(self) -> None:
-        """Render the interactive tool category selection menu."""
+        """Render the tool category menu, with the loaded tools named.
+
+        The menu is the picker of the categories - but the operator
+        wants to know what the agent holds *now*, and the names of the
+        tools that were picked at startup are under the menu.
+        """
         from components.tui.tool_selection_view import (
             discover_all_tools,
             render_categories_markdown,
+            render_loaded_tools_markdown,
         )
 
         try:
@@ -518,8 +913,16 @@ class TuiApp:
         from agent_tool_selection import group_tools_by_category
 
         groups = group_tools_by_category(tools)
+        loaded = list(self.state.loaded_tools)
+        scope = self.state.active_tool_scope
+
+        menu = render_categories_markdown(
+            groups, len(tools), loaded=loaded, scope=scope
+        )
         self.state.set_markdown_content(
-            render_categories_markdown(groups, len(tools))
+            menu
+            + "\n"
+            + render_loaded_tools_markdown(loaded, tools, scope=scope)
         )
         self.state.show_notification(
             "Type your selection in the command bar (e.g. 1,3,5 or 1-4) and press Enter.",
@@ -527,9 +930,10 @@ class TuiApp:
         )
 
     def _render_tool_list(self) -> None:
-        """Render the flat list of every available tool."""
+        """Render every available tool, with the loaded ones marked."""
         from components.tui.tool_selection_view import (
             discover_all_tools,
+            render_loaded_tools_markdown,
             render_tool_list_markdown,
         )
 
@@ -541,7 +945,14 @@ class TuiApp:
             )
             return
 
-        self.state.set_markdown_content(render_tool_list_markdown(tools))
+        loaded = list(self.state.loaded_tools)
+        scope = self.state.active_tool_scope
+
+        self.state.set_markdown_content(
+            render_tool_list_markdown(tools, loaded=loaded, scope=scope)
+            + "\n"
+            + render_loaded_tools_markdown(loaded, tools, scope=scope)
+        )
 
     def _handle_tool_select_command(self, cmd: str) -> None:
         """
@@ -613,33 +1024,302 @@ class TuiApp:
     # Chat session state
     # ------------------------------------------------------------------
 
+    def _show_session_picker(self, note: str = "") -> None:
+        """Put the picker of the sessions into the document pane.
+
+        Args:
+            note: A line under the header — what went wrong with the
+                answer of the operator, for instance.
+        """
+        self.state.set_markdown_content(self._render_session_picker(note))
+
+    def _render_session_picker(self, note: str = "") -> str:
+        """Render the picker of the sessions.
+
+        The sessions are read from the database, so this is the part of
+        the picker that has to run in a thread when the answer of the
+        operator is applied in the background.
+
+        Args:
+            note: A line under the header — what went wrong with the
+                answer of the operator, for instance.
+
+        Returns:
+            The Markdown document of the picker.
+        """
+        from components.tui.chat_history_view import (
+            PICKER_CONTEXT_STARTUP,
+            render_session_picker_markdown,
+        )
+
+        try:
+            from chat_manager.startup import get_chat_manager
+
+            manager = get_chat_manager()
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.warning("The chat manager could not be reached: %s", exc)
+            manager = None
+
+        # At the startup of the TUI the operator types the number alone -
+        # there is no command to repeat.
+        context = (
+            PICKER_CONTEXT_STARTUP
+            if self._awaiting_session
+            else PICKER_CONTEXT_COMMAND
+        )
+
+        return render_session_picker_markdown(manager, note=note, context=context)
+
+    def _handle_session_selection(self, answer: str) -> None:
+        """Take the answer of the operator and apply it in the background.
+
+        The rules are the rules of the classic console: a number picks
+        the session at that position, ``new <name>`` creates one, and an
+        empty answer keeps the session that is already active.
+
+        The work is done by a background job.  It touches the database
+        and the tokenizer, and a session with a long history takes
+        seconds: done in the loop that paints the layout, it would
+        freeze it — and the digit the operator typed would only appear
+        when the freeze was over, as if the answer had come *after* the
+        session was loaded.
+
+        Args:
+            answer: What the operator typed into the command bar.
+        """
+        from components.tui.chat_history_view import render_session_loading_markdown
+
+        # A job that is still running owns the picker: a second answer
+        # would be applied on top of the first one.
+        if self._session_task is not None and not self._session_task.done():
+            self.state.show_notification(
+                "The session is still being loaded.", duration=3.0
+            )
+            return
+
+        # The answer leaves the command bar at once and is shown in the
+        # document pane: the operator sees that his answer was taken,
+        # and the command bar is empty for the next thing he types.
+        self.state.input_buffer = ""
+        self.state.cursor_pos = 0
+        self.state.set_markdown_content(render_session_loading_markdown(answer))
+
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            # No event loop: the caller is not the TUI (a script, a
+            # test).  The work is done here and now, and it is finished
+            # when this returns.
+            asyncio.run(self._apply_session_selection(answer, wait=True))
+            return
+
+        self._session_task = asyncio.create_task(self._apply_session_selection(answer))
+
+    async def _apply_session_selection(
+        self,
+        answer: str,
+        wait: bool = False,
+    ) -> None:
+        """Apply the answer of the operator to the picker of the sessions.
+
+        The database and the tokenizer do their work in a thread, so the
+        layout keeps painting while they are busy.
+
+        Args:
+            answer: What the operator typed into the command bar.
+            wait: Whether the refresh of the header is awaited instead of
+                being left to a background job.  The headless caller
+                wants everything finished when it returns.
+        """
+        from chat_manager.session_selector import apply_session_answer
+
+        try:
+            from chat_manager.startup import get_chat_manager
+
+            manager = get_chat_manager()
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.warning("The chat manager could not be reached: %s", exc)
+            manager = None
+
+        if manager is None or not manager.is_initialized:
+            # There is nothing to choose from - the agent works in the
+            # session it has, and the operator is not asked again.
+            self._awaiting_session = False
+            self.state.set_markdown_content(
+                "# 💬 Select a Chat Session\n\n"
+                "ChatHistoryManager is not initialized."
+            )
+            return
+
+        # The database is read in a thread: the event loop keeps
+        # painting the layout while the work is done.
+        session, message = await asyncio.to_thread(
+            apply_session_answer, manager, answer
+        )
+
+        if session is None:
+            # The answer was not understood - the picker stays, and says
+            # what it wants.
+            picker = await asyncio.to_thread(self._render_session_picker, message)
+            self.state.set_markdown_content(picker)
+            self.state.show_notification(
+                message or self._session_hint(), duration=8.0
+            )
+            return
+
+        self._awaiting_session = False
+
+        from components.tui.chat_history_view import render_session_chosen_markdown
+
+        self.state.set_markdown_content(render_session_chosen_markdown(session))
+        self.state.show_notification(
+            message or f"Working in session '{session.session_name}'.",
+            duration=6.0,
+        )
+
+        # The header follows the session that was picked: its name and
+        # the number of the messages it holds.  Reading the history of a
+        # long session takes seconds, so the count is read in the
+        # background too - the operator does not wait for it.
+        refresh = self._refresh_chat_session_state_async()
+        if wait:
+            await refresh
+        else:
+            self._state_refresh_task = asyncio.create_task(refresh)
+
+    @staticmethod
+    def _session_hint() -> str:
+        """The line that tells the operator what the picker wants."""
+        return (
+            "Type the number of a session, 'new <name>' to create one, "
+            "or press Enter to keep the current one."
+        )
+
     def _refresh_chat_session_state(self) -> None:
         """Refresh the active chat session information in the TUI state."""
+        info = self._collect_chat_session_state()
+        if info is not None:
+            self._apply_chat_session_state(info)
+
+    async def _refresh_chat_session_state_async(self) -> None:
+        """Refresh the state of the session - in the background.
+
+        Reading the history of a session and counting its messages takes
+        seconds when the session is long, so the work belongs in a
+        thread and not in the loop that paints the layout.
+        """
+        info = await asyncio.to_thread(self._collect_chat_session_state)
+        if info is not None:
+            self._apply_chat_session_state(info)
+
+    def _collect_chat_session_state(
+        self,
+    ) -> Optional[tuple[str, str, str, Optional[int]]]:
+        """Read the state of the active session - the slow part.
+
+        Returns:
+            The name, the type and the id of the active session and the
+            number of the messages it holds, or None when there is no
+            active session.
+        """
         try:
             from chat_manager.startup import get_chat_manager
 
             manager = get_chat_manager()
             if manager is None or not manager.is_initialized:
-                return
+                return None
 
             session = manager.get_active_session()
             if session is None:
-                return
+                return None
 
-            self.state.update_chat_session(
-                session_name=session.session_name,
-                session_type=session.session_type.value,
-                session_id=session.session_id,
+            # The number of the messages the model sees.  The history of
+            # the session is read for it, and that is the expensive part
+            # of the whole refresh.
+            message_count: Optional[int] = None
+            try:
+                message_count = manager.count_buffered_messages()
+            except Exception:
+                message_count = None
+
+            return (
+                session.session_name,
+                session.session_type.value,
+                session.session_id,
+                message_count,
+            )
+        except Exception:
+            return None
+
+    def _apply_chat_session_state(
+        self,
+        info: tuple[str, str, str, Optional[int]],
+    ) -> None:
+        """Put the state of the active session into the TUI state.
+
+        Args:
+            info: The name, the type and the id of the active session and
+                the number of the messages it holds.
+        """
+        session_name, session_type, session_id, message_count = info
+
+        self.state.update_chat_session(
+            session_name=session_name,
+            session_type=session_type,
+            session_id=session_id,
+        )
+
+        if message_count is not None:
+            self.state.memory_msg_count = message_count
+
+    @staticmethod
+    def _is_chat_command(cmd: str) -> bool:
+        """Whether the command is a command of the chat history.
+
+        Args:
+            cmd: The command line the operator typed.
+
+        Returns:
+            True when the command belongs to the chat history.
+        """
+        from chat_manager.commands.handler import is_chat_command
+
+        return is_chat_command(cmd)
+
+    async def _run_chat_command(self, cmd: str) -> None:
+        """Run a command of the chat history - in the background.
+
+        The command reads the database and the history of the session,
+        and a session with a long history takes seconds to read.  The
+        work is done in a thread, so the layout keeps painting.
+
+        Args:
+            cmd: The command line the operator typed.
+        """
+        from components.tui.chat_history_view import handle_chat_command_markdown
+
+        try:
+            chat_md = await asyncio.to_thread(handle_chat_command_markdown, cmd)
+        except Exception as e:
+            chat_md = f"# Chat Command\n\n**Error:** {e}"
+
+        if not chat_md:
+            return
+
+        self.state.set_markdown_content(chat_md)
+
+        if cmd.strip().lower() == "\\chat-select":
+            # The picker is open: the operator has to be told where the
+            # answer goes.  The command bar is the only place he can
+            # type it.  The notification comes before the refresh of the
+            # header, so it is not waited for.
+            self.state.show_notification(
+                "Type \\chat-select <number> in the command bar "
+                "and press Enter.",
+                duration=8.0,
             )
 
-            # Refresh the message count for the (possibly new) session
-            try:
-                msgs = manager.get_messages()
-                self.state.memory_msg_count = len(msgs)
-            except Exception:
-                pass
-        except Exception:
-            pass
+        await self._refresh_chat_session_state_async()
 
     async def _run_question_command(self, cmd: str) -> None:
         """Ask a predefined HITL question and show the outcome.
@@ -712,32 +1392,105 @@ class TuiApp:
         except Exception:
             pass
 
+    def _apply_visibility(self) -> None:
+        """Hide the panes the operator has hidden.
+
+        A hidden pane leaves the layout, and the space goes to its
+        sibling: the whole sidebar to the pane that is left.  The
+        sidebar itself leaves the layout when it has no pane left, and
+        the document pane takes the whole of the body -- a Rich
+        partition whose children are all invisible is drawn as itself,
+        and that is an endless recursion.
+        """
+        apply_pane_visibility(self.layout, self.state.hidden_panes)
+
     def _update_layout_panes(self) -> None:
         """Render and attach panels to the layout partitions."""
+        # The panes the operator has hidden leave the layout, and their
+        # space goes to their sibling.
+        self._apply_visibility()
+
         # 1. Header
+        #
+        # The notice of the TUI is in the header, and not in a pane: a
+        # notice that lives in a pane is silenced by the pane that
+        # hides it.  The header grows by one line while a notice is
+        # up.
+        notice = self.state.get_notification() or ""
         header_panel = render_header(
             model_name=self.state.model_name,
             memory_count=self.state.memory_msg_count,
             hitl_enabled=self.state.hitl_enabled,
             session_start_time=self.state.session_start_time,
             is_busy=self.state.is_busy,
+            notice=notice,
         )
+        fit_header(self.layout, self.console, header_panel, bool(notice))
         self.layout["header"].update(header_panel)
 
         # 2. Markdown View (Main Body Left)
-        markdown_panel = self.markdown_view.render(self.state)
+        #
+        # The pane is told how many lines it has: the number is the
+        # one the layout really uses, and it is the same number the
+        # scroll of the pane is clamped to.
+        self.state.document_height = pane_content_height(
+            self.layout,
+            "markdown_pane",
+            default=max(10, self.console.height - 10),
+        )
+        # The pane is told how wide it is: the content is wrapped to
+        # the width of the pane, and the pane is two thirds of the body
+        # while the sidebar is on the screen -- and the whole of the
+        # body when the operator has closed both of its panes.  A pane
+        # that grows is a pane whose content is re-wrapped.
+        markdown_panel = self.markdown_view.render(
+            self.state,
+            max_height=self.state.document_height,
+            focused=self.state.focus == hotkeys.FOCUS_DOCUMENT,
+            width=document_pane_width(
+                self.console.width,
+                sidebar_is_visible(self.state.hidden_panes),
+            ),
+        )
         self.layout["markdown_pane"].update(markdown_panel)
 
         # 3. Progress View (Sidebar Top)
-        progress_panel = self.progress_view.render(self.state)
+        #
+        # The pane is told how wide it is: the detail of a tool is
+        # split to the width the pane really has, so that the whole
+        # command is shown - in as many lines as it needs.
+        #
+        # The pane is told how tall it is as well: the content that
+        # does not fit is reached with the keys of the pane, and the
+        # number of lines that fit is the one the layout really uses.
+        progress_scroll = self.state.scroll_of(hotkeys.FOCUS_PROGRESS)
+        progress_scroll.height = pane_content_height(
+            self.layout, "progress_pane"
+        )
+        progress_panel = self.progress_view.render(
+            self.state,
+            width=progress_pane_width(self.console.width),
+            scroll=progress_scroll,
+            focused=self.state.focus == hotkeys.FOCUS_PROGRESS,
+        )
         self.layout["progress_pane"].update(progress_panel)
 
         # 4. Telemetry View (Sidebar Bottom)
-        telemetry_panel = self.telemetry_view.render(self.state)
+        telemetry_scroll = self.state.scroll_of(hotkeys.FOCUS_TELEMETRY)
+        telemetry_scroll.height = pane_content_height(
+            self.layout, "telemetry_pane"
+        )
+        telemetry_panel = self.telemetry_view.render(
+            self.state,
+            width=progress_pane_width(self.console.width),
+            scroll=telemetry_scroll,
+            focused=self.state.focus == hotkeys.FOCUS_TELEMETRY,
+        )
         self.layout["telemetry_pane"].update(telemetry_panel)
 
         # 5. Footer Input Bar / HITL Modal
         remaining = self.state.get_hitl_time_remaining()
+        width = self._input_width()
         footer_panel = render_footer(
             input_buffer=self.state.input_buffer,
             cursor_pos=self.state.cursor_pos,
@@ -747,10 +1500,17 @@ class TuiApp:
             hitl_default_answer=self.state.hitl_default_answer,
             is_busy=self.state.is_busy,
             hitl_input_type=self.state.hitl_input_type,
+            width=width,
         )
         # The HITL panel is taller than the command bar -- it carries the
         # question *and* the line the answer is typed on.  The partition
         # is given the room the panel needs, or the answer is cropped
         # away and the operator types into the void.
-        fit_footer(self.layout, self.console, footer_panel, self.state.hitl_active)
+        fit_footer(
+            self.layout,
+            self.console,
+            footer_panel,
+            self.state.hitl_active,
+            input_lines=visible_line_count(self.state.input_buffer, width),
+        )
         self.layout["footer"].update(footer_panel)

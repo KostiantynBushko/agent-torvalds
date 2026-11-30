@@ -9,24 +9,209 @@ import logging
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 from components.hitl_timeout import NO_TIMEOUT, is_no_timeout, normalize_timeout
+from components.tui.hotkeys import (
+    FOCUS_DOCUMENT,
+    FOCUS_INPUT,
+    FOCUS_PROGRESS,
+    FOCUS_TELEMETRY,
+    PANE_OF_FOCUS,
+    PANES,
+)
+from components.tui.pane_scroll import PaneScroll
 
 logger = logging.getLogger(__name__)
+
+#: How many tasks the stack of the run keeps.  The oldest one falls
+#: off the bottom of the stack when the stack is full: the pane shows
+#: six of them, and the rest of the stack is the history the operator
+#: scrolls.
+MAX_TOOL_TASKS = 15
 
 
 @dataclass
 class ToolExecutionRecord:
-    """Record of a tool execution for progress monitoring."""
+    """Record of a tool execution for progress monitoring.
+
+    The **id of the call** is kept with the record: the workflow runs
+    the calls of a turn concurrently, and two calls of the same tool
+    carry the same name.  The id tells the two apart -- without it the
+    result of one call closes the record of the other one, and the
+    operator is shown a command that is still running as finished.
+    """
     id: str
     name: str
     status: str  # "running", "completed", "error"
     start_time: float
     end_time: float = 0.0
     duration_ms: float = 0.0
-    details: str = ""
+    #: The **arguments** of the call, as they were given.  The state
+    #: keeps them whole: the pane decides how much of them is shown,
+    #: and how -- the way it decides where the home of the operator is
+    #: hidden.  The arguments of every tool are kept, and not only the
+    #: command of the shell: the operator asked on 2026-11-23 for the
+    #: arguments of every tool call to be on the screen.
+    arguments: Dict[str, Any] = field(default_factory=dict)
     error_message: str = ""
+    tool_id: str = ""
+
+
+class TaskStack:
+    """
+    The stack of the tasks of the run.
+
+    The stack is the structure that shows the **recent tool tasks**.
+    The newest task is on the top, and a task that is done is pushed
+    on the top of it: the task that ran before it is below it now, and
+    the one before that is below that.
+
+    The operator asked for the stack on 2026-11-22 -- the recent tool
+    tasks are shown **upside down**:
+
+    > the Recent Tool Task must be shown in the upside-down, so
+    > data structure that shows recent tool task must be stack and the
+    > current executed command must be on top of the window the previous
+    > task must be below currently runned task and so on
+
+    The stack grows **down** on the screen: a task that is done is
+    pushed on the top of the list, and the tasks that were done before
+    it go down -- one line further down for every line the new task
+    takes.  The list never grows up.
+
+    Args:
+        limit: The number of the tasks the stack keeps.  The oldest one
+            falls off the bottom of the stack when it is full.
+    """
+
+    def __init__(self, limit: int = MAX_TOOL_TASKS) -> None:
+        self._tasks: List[ToolExecutionRecord] = []
+        self._limit = max(1, int(limit))
+
+    # -- the stack ----------------------------------------------------
+
+    def push(self, record: ToolExecutionRecord) -> None:
+        """A task starts: it goes on the top of the stack.
+
+        Args:
+            record: The record of the task.
+        """
+        self._tasks.insert(0, record)
+        self._drop_the_oldest()
+
+    def complete(self, record: ToolExecutionRecord) -> None:
+        """A task is done: it is pushed on the top of the stack.
+
+        The task is the newest one of the log -- the task that ran
+        before it is below it now.
+
+        Args:
+            record: The record of the task.
+        """
+        if not self._remove(record):
+            return
+        self._tasks.insert(0, record)
+        self._drop_the_oldest()
+
+    def _remove(self, record: ToolExecutionRecord) -> bool:
+        """Take a record out of the stack.
+
+        The record is found by its **identity** and not by its value:
+        two records of two calls of the same tool carry the same values
+        as long as the id is not read, and the wrong one would go.
+
+        Args:
+            record: The record to take out.
+
+        Returns:
+            True when the record was on the stack.
+        """
+        for index, other in enumerate(self._tasks):
+            if other is record:
+                del self._tasks[index]
+                return True
+        return False
+
+    def _drop_the_oldest(self) -> None:
+        """The oldest tasks fall off the bottom of the stack."""
+        while len(self._tasks) > self._limit:
+            self._tasks.pop()
+
+    # -- the reading --------------------------------------------------
+
+    @property
+    def tasks(self) -> List[ToolExecutionRecord]:
+        """The whole stack, the newest task first."""
+        return list(self._tasks)
+
+    def running(self) -> List[ToolExecutionRecord]:
+        """The tasks that run now."""
+        return [task for task in self._tasks if task.status == "running"]
+
+    def done(self) -> List[ToolExecutionRecord]:
+        """The tasks that are done, the newest completion first."""
+        return [task for task in self._tasks if task.status != "running"]
+
+    def find_running(
+        self,
+        tool_name: str,
+        tool_id: str = "",
+    ) -> Optional[ToolExecutionRecord]:
+        """The record of the call that runs.
+
+        The id of the call is the truth: the workflow runs the calls of
+        a turn concurrently, and two calls of the same tool carry the
+        same name.  The name is the fallback, for the events that carry
+        no id.
+
+        The stack is walked from the top: the call that started last is
+        the one on the top of it.
+
+        Args:
+            tool_name: The name of the tool.
+            tool_id: The id of the call in the workflow.
+
+        Returns:
+            The record of the call, or ``None`` when the call is not on
+            the screen any more.
+        """
+        if tool_id:
+            for record in self._tasks:
+                if record.tool_id == tool_id and record.status == "running":
+                    return record
+        for record in self._tasks:
+            if record.name == tool_name and record.status == "running":
+                return record
+        return None
+
+    def close_the_running(self) -> None:
+        """Close the tasks that still run when the run is over.
+
+        A task that never reported is closed, and it is pushed on the
+        top of the stack: it is the newest completion of the run, and
+        the stack keeps the newest one on the top.
+        """
+        now = time.time()
+        running = [
+            record for record in self._tasks if record.status == "running"
+        ]
+        # The oldest task first, so that the newest of them ends on the
+        # top of the stack.
+        for record in sorted(running, key=lambda item: item.start_time):
+            record.status = "error"
+            record.end_time = now
+            record.duration_ms = (now - record.start_time) * 1000
+            record.error_message = "the run was over before it reported"
+            self.complete(record)
+
+    def __len__(self) -> int:
+        """The number of the tasks on the stack."""
+        return len(self._tasks)
+
+    def __iter__(self):
+        """The tasks of the stack, the newest first."""
+        return iter(list(self._tasks))
 
 
 class TuiState:
@@ -46,16 +231,44 @@ class TuiState:
         self.active_tool: Optional[str] = None
         self.active_tool_args: Dict[str, Any] = {}
 
+        # The scroll of the document pane.  The pane is a **log that
+        # grows downwards** -- the answer of the agent is written while
+        # the operator watches it -- and the window of the pane is the
+        # scroll of the pane.  The scroll is the one of
+        # ``pane_scroll.py``: the machinery the panes of the sidebar
+        # carry, and the one that knows whether the operator is at the
+        # end of the document or away from it.
+        self.document_scroll: PaneScroll = PaneScroll()
+        # The pane opens at the **beginning** of the document: the
+        # operator has never seen it.
+        self.document_scroll.hold_the_place()
+        #: Whether the answer of the agent is being **written** right
+        #: now.  While it is, the window of the pane follows the end
+        #: of the answer: every line that is written appears at the
+        #: bottom of the frame, and the operator watches the answer as
+        #: it is written.
+        self.answer_is_writing: bool = False
+
         # Markdown Document Viewer state
         self.markdown_content: str = ""
-        self.scroll_offset: int = 0
-        self.total_rendered_lines: int = 0
         self.spinner_frame: int = 0
+        #: The number of lines the document pane shows.  The
+        #: application sets it from the layout: the number is the one
+        #: the layout really uses, and not the one the source guesses.
+        self.document_height: int = 10
 
         # Background workflow & progress state
         self.workflow_iteration: int = 0
-        self.max_iterations: int = 10
-        self.tool_tasks: List[ToolExecutionRecord] = []
+        #: The budget of the run — how many iterations the agent may take.
+        #: Zero means "not known yet": the console tells the state the
+        #: budget when the agent is built, and it tells it again with
+        #: every iteration of the run.
+        self.max_iterations: int = 0
+        #: The **stack** of the tasks of the run.  The newest task is
+        #: on the top of it: the recent tool tasks are shown upside
+        #: down, and the command that runs now is on top of the window
+        #: with the task that ran before it right below it.
+        self.task_stack: TaskStack = TaskStack()
         self._tool_counter: int = 0
 
         # Telemetry & metrics state
@@ -70,9 +283,48 @@ class TuiState:
         self.cache_total: int = 0
         self.model_name: str = ""
         self.mode: str = "On-Demand Retriever"
-        self.active_toolkits: List[str] = []
+        # The tools the agent really has, by name, and how it got them:
+        # "selected" - the operator picked them with ``--select``;
+        # "loaded" - every tool of every toolkit, loaded upfront;
+        # "indexed" - every tool of every toolkit, indexed by the
+        # retriever.  The telemetry panel shows them - and an empty list
+        # means "not known", not "no tools".
+        self.active_tools: List[str] = []
+        self.active_tool_scope: str = ""
+        # The groups the operator picked with ``--select``: the
+        # categories of the menu - "Operating System", "System",
+        # "Security".  The panel names the groups and not the tools:
+        # the operator picked a category, and the name of one tool out
+        # of its eleven says nothing about the other ten.
+        self.active_tool_groups: List[str] = []
+        # The tools the agent can call **right now**.  The inventory
+        # above is what the agent can *reach*; this is what it *holds*.
+        #
+        # The two are the same when the operator picked the tools at
+        # startup with ``--select``: the agent holds exactly what was
+        # picked.  They are the same when every tool was loaded
+        # upfront.  They are not the same in the mode of the retriever:
+        # every tool is indexed there, and the agent holds the ones it
+        # pulled in for the question it is answering - plus the skill
+        # tools, which are always there.
+        #
+        # The orchestrator measures it, and the tool screens of the
+        # console show the tools that are loaded next to the tools that
+        # are available: a screen that guesses which of the two it is
+        # showing is a screen that lies.
+        self.loaded_tools: List[str] = []
         self.memory_msg_count: int = 0
         self.last_stats: Optional[Any] = None
+
+        # The size of the prompt that goes to the model — the context.
+        # The agent measures it before every request and hands the
+        # measurement over; the telemetry panel renders it.
+        self.context_measured: bool = False
+        self.context_tokens: int = 0
+        self.context_messages: int = 0
+        self.context_bytes: int = 0
+        self.context_window: int = 0
+        self.context_estimated: bool = False
 
         # Project management state (active project / workspace)
         self.active_project: str = ""
@@ -109,6 +361,43 @@ class TuiState:
         self.notification_message: Optional[str] = None
         self.notification_expire: float = 0.0
 
+        # -- the hot-keys ------------------------------------------------
+        #
+        # The focus is the **document pane** by default.  The operator
+        # asked on 2026-11-22:
+        #
+        #     I see that focus mark apears only when I hit Tab so it
+        #     does not have default selected window, the default one
+        #     must be markdown document window and the focus mark must
+        #     apears on start up on this window
+        #
+        # Before that, the focus was the command bar and **no pane was
+        # marked at all** until the operator pressed Tab: the TUI did
+        # not say which pane was the selected one, and the mark that
+        # was meant to answer the question appeared only after the
+        # operator had found it himself.
+        #
+        # The price of the mark: the keys of a pane are live while that
+        # pane has the focus.  `Up` and `Down` scroll the document
+        # therefore, and not the history of the command bar.  `Esc`
+        # gives the focus back to the command bar, and the history is
+        # there again.
+        self.focus: str = FOCUS_DOCUMENT
+        # The panes that are hidden.  A hidden pane is not in the focus
+        # cycle, and the space it took goes to its sibling.
+        self.hidden_panes: Set[str] = set()
+        # The scroll of every pane that can be scrolled.  Every pane
+        # carries its own: the operator reads the document pane and the
+        # progress pane at the same time, and one window does not move
+        # the other.  The document pane carries one too -- the answer
+        # of the agent is written while the operator watches it, and
+        # the window of the pane follows its end.
+        self.pane_scrolls: Dict[str, PaneScroll] = {
+            FOCUS_DOCUMENT: self.document_scroll,
+            FOCUS_PROGRESS: PaneScroll(),
+            FOCUS_TELEMETRY: PaneScroll(),
+        }
+
     # ----------------------------------------------------------------------
     # Thread-Safe State Mutators
     # ----------------------------------------------------------------------
@@ -121,52 +410,118 @@ class TuiState:
                 self.current_query = query
                 self.status_message = "Analyzing request..."
                 self.scroll_offset = 0
+                # A run starts: the answer is written while the
+                # operator watches it, and the window of the pane
+                # **follows the end of it** -- every line that is
+                # written appears at the bottom of the frame, and the
+                # operator watches the answer as it is written.
+                self.answer_is_writing = True
+                self.document_scroll.follow_the_end()
+                # A new request is a new run: the iteration starts at
+                # zero again, so the panel counts the run that is
+                # running and not the one that ran before it.
+                self.workflow_iteration = 0
             else:
                 self.status_message = "Ready"
                 self.active_tool = None
+                # The run is over, so nothing runs any more.  A tool
+                # that never reported is closed here: the pane shows
+                # the task that runs now on top, and a task that spins
+                # there for ever is a lie the operator reads.
+                self._close_the_tasks_that_run()
 
-    def update_tool_start(self, tool_name: str, tool_kwargs: Dict[str, Any]) -> None:
-        """Record the start of a tool execution."""
+    def _close_the_tasks_that_run(self) -> None:
+        """Close the tasks that still run when the run is over."""
+        self.task_stack.close_the_running()
+
+    def update_tool_start(
+        self,
+        tool_name: str,
+        tool_kwargs: Dict[str, Any],
+        tool_id: str = "",
+    ) -> None:
+        """Record the start of a tool execution.
+
+        Args:
+            tool_name: The name of the tool.
+            tool_kwargs: The arguments of the call.
+            tool_id: The id of the call in the workflow.  The calls of
+                a turn run concurrently, and the id is what tells two
+                calls of the same tool apart.
+        """
         with self._lock:
             self.status_message = f"Calling tool `{tool_name}`..."
             self.active_tool = tool_name
             self.active_tool_args = tool_kwargs
             self._tool_counter += 1
 
-            details = ""
-            if tool_name == "execute_shell_command":
-                details = tool_kwargs.get("command", "")[:40]
-            elif "file_path" in tool_kwargs:
-                details = tool_kwargs.get("file_path", "")[:40]
+            # The arguments of the call are kept as they were given:
+            # the **whole** of them, and not a cut.  The view decides
+            # how much of them fits on the screen, and the screen hides
+            # the home of the operator before it cuts.  A cut here
+            # would leave half a home on the screen.
+            #
+            # The arguments of **every** tool are kept -- the command
+            # of the shell, the path of the file, and everything else
+            # the agent calls a tool with.  The operator asked on
+            # 2026-11-23 for the arguments of every tool call to be
+            # shown in the pane, and not only the ones of the shell.
+            arguments = (
+                dict(tool_kwargs)
+                if isinstance(tool_kwargs, dict)
+                else {}
+            )
 
             record = ToolExecutionRecord(
                 id=f"tool-{self._tool_counter}",
                 name=tool_name,
                 status="running",
                 start_time=time.time(),
-                details=details,
+                arguments=arguments,
+                tool_id=str(tool_id or ""),
             )
-            self.tool_tasks.append(record)
-            # Keep history bounded to last 15 tool executions
-            if len(self.tool_tasks) > 15:
-                self.tool_tasks.pop(0)
+            # The task goes on the top of the stack: the newest task is
+            # the first one, and the oldest one falls off the bottom of
+            # the stack when it is full.
+            self.task_stack.push(record)
 
-    def update_tool_end(self, tool_name: str, result: str, is_error: bool = False) -> None:
-        """Record the completion of a tool execution."""
+    def update_tool_end(
+        self,
+        tool_name: str,
+        result: str,
+        is_error: bool = False,
+        tool_id: str = "",
+    ) -> None:
+        """Record the completion of a tool execution.
+
+        The **id of the call** finds the record: the workflow runs the
+        calls of a turn concurrently, and the name of a tool is not
+        enough to tell two calls of the same tool apart.  The name is
+        the fallback, for the events that carry no id.
+
+        Args:
+            tool_name: The name of the tool.
+            result: The result of the call.
+            is_error: Whether the call failed.
+            tool_id: The id of the call in the workflow.
+        """
         with self._lock:
             self.status_message = f"Tool `{tool_name}` completed"
             if self.active_tool == tool_name:
                 self.active_tool = None
 
             now = time.time()
-            for record in reversed(self.tool_tasks):
-                if record.name == tool_name and record.status == "running":
-                    record.status = "error" if is_error else "completed"
-                    record.end_time = now
-                    record.duration_ms = (now - record.start_time) * 1000
-                    if is_error:
-                        record.error_message = result[:60]
-                    break
+            record = self.task_stack.find_running(tool_name, tool_id)
+            if record is not None:
+                record.status = "error" if is_error else "completed"
+                record.end_time = now
+                record.duration_ms = (now - record.start_time) * 1000
+                if is_error:
+                    record.error_message = result[:60]
+                # The task that is done is the newest one of the log:
+                # it is pushed on the top of the stack, and the tasks
+                # that were done before it go down.
+                self.task_stack.complete(record)
 
             self.total_tool_calls += 1
 
@@ -175,34 +530,174 @@ class TuiState:
         with self._lock:
             self.markdown_content += token
 
-    def set_markdown_content(self, content: str) -> None:
-        """Set the complete markdown content."""
+    def set_markdown_content(
+        self,
+        content: str,
+        answer_is_complete: bool = False,
+    ) -> None:
+        """Set the complete markdown content.
+
+        Args:
+            content: The document the pane shows.
+            answer_is_complete: Whether the content is the **answer of
+                a run**, and the answer is complete.  The window of the
+                pane followed the end of the answer while it was
+                written, and it is at the end of it now.  The operator
+                who scrolled away from the end keeps his place -- he
+                is reading a paragraph, and the answer does not take
+                him away from it.
+
+                A **new** document -- the output of a command -- opens
+                at its beginning: the operator has never seen it, and
+                it is read from its first line.
+        """
         with self._lock:
             self.markdown_content = content
+            self.answer_is_writing = False
+            if answer_is_complete:
+                self._go_to_the_end_of_the_answer()
+                return
             self.scroll_offset = 0
+            self.document_scroll.hold_the_place()
+
+    def _go_to_the_end_of_the_answer(self) -> None:
+        """The answer is complete.
+
+        The window followed the end of the answer while it was written,
+        and it is at the end of it now.  The operator who scrolled away
+        from the end -- who is reading a paragraph of the answer --
+        keeps his place: the answer does not take him away from it.
+        """
+        if not self.document_scroll.stuck:
+            self.document_scroll.hold_the_place()
+            return
+        self.document_scroll.follow_the_end()
 
     def clear_markdown(self) -> None:
         """Clear document pane content."""
         with self._lock:
             self.markdown_content = ""
             self.scroll_offset = 0
+            self.document_scroll.hold_the_place()
+
+    # ----------------------------------------------------------------------
+    # The scroll of the document pane
+    # ----------------------------------------------------------------------
+
+    @property
+    def scroll_offset(self) -> int:
+        """The first line of the window of the document pane.
+
+        The number is the offset of the scroll of the pane: the window
+        of the document starts there.
+        """
+        return self.document_scroll.offset
+
+    @scroll_offset.setter
+    def scroll_offset(self, value: int) -> None:
+        self.document_scroll.offset = max(0, int(value))
+
+    @property
+    def total_rendered_lines(self) -> int:
+        """The number of lines the document of the pane has."""
+        return self.document_scroll.total_lines
+
+    @total_rendered_lines.setter
+    def total_rendered_lines(self, value: int) -> None:
+        self.document_scroll.total_lines = max(0, int(value))
+
+    @property
+    def document_height(self) -> int:
+        """The number of lines the document pane shows.
+
+        The number is the height of the scroll of the pane: the window
+        stops where the last line of the content is on the screen.
+        """
+        return self._document_height
+
+    @document_height.setter
+    def document_height(self, value: int) -> None:
+        self._document_height = max(0, int(value))
+        self.document_scroll.height = self._document_height
 
     def scroll_up(self, lines: int = 5) -> None:
-        """Scroll document viewer upwards."""
+        """Scroll document viewer upwards.
+
+        The operator leaves the end of the document, and the window
+        holds his place: the answer that grows does not move it, and
+        the text he reads does not slide away under him.  The follow of
+        the end is armed again by ``End``.
+        """
         with self._lock:
-            self.scroll_offset = max(0, self.scroll_offset - lines)
+            self.document_scroll.scroll_up(lines)
 
     def scroll_down(self, lines: int = 5) -> None:
-        """Scroll document viewer downwards."""
+        """Scroll document viewer downwards.
+
+        The operator who walks back to the end of the document follows
+        it again: every line of the answer that is written after that
+        appears at the bottom of the frame.
+        """
         with self._lock:
-            max_scroll = max(0, self.total_rendered_lines - 10)
-            self.scroll_offset = min(max_scroll, self.scroll_offset + lines)
+            self.document_scroll.scroll_down(lines)
+
+    def scroll_home(self) -> None:
+        """Go to the top of the document.
+
+        The operator leaves the end of the document, and the window
+        holds his place there: the answer that grows does not move it.
+        """
+        with self._lock:
+            self.document_scroll.scroll_home()
+
+    def scroll_end(self) -> None:
+        """Go to the bottom of the document.
+
+        The operator asks for the end of the answer, and the window
+        follows it from then on: every line of the answer that is
+        written after that appears at the bottom of the frame.
+        """
+        with self._lock:
+            self.document_scroll.scroll_end()
+
+    def max_scroll(self) -> int:
+        """The largest offset the document may have.
+
+        The number of lines the pane shows is the one the layout really
+        uses: the scroll stops where the last line of the content is on
+        the screen.
+        """
+        return self.document_scroll.maximum_offset
 
     def update_workflow_iteration(self, iteration: int, max_iterations: int) -> None:
-        """Update workflow iteration progress."""
+        """Update the progress of the workflow.
+
+        The agent tells the panel which iteration of the run this is, and
+        the budget the run was started with.
+
+        A budget of zero is the *absence* of a budget, not a budget of
+        zero: it does not replace a budget that is already known.
+
+        The iteration is published *before* the request goes out, so the
+        status of the pane says what the workflow is doing: the model is
+        being called.  Without this the status kept the last thing that
+        happened -- "Tool `x` completed" -- while the workflow was
+        already running the next step.
+
+        Args:
+            iteration: The number of the iteration of the run.
+            max_iterations: The budget of the run.
+        """
         with self._lock:
-            self.workflow_iteration = iteration
-            self.max_iterations = max_iterations
+            self.workflow_iteration = max(0, int(iteration))
+            if int(max_iterations) > 0:
+                self.max_iterations = int(max_iterations)
+            # The model is being called: the status says so, and not the
+            # tool that ran before it.  The call that sets the budget at
+            # the start of the session carries zero, and it is not a
+            # step of a run; a run that is over is not a step either.
+            if self.workflow_iteration >= 1 and self.is_busy:
+                self.status_message = "Thinking..."
 
     def update_telemetry_stats(self, stats: Any) -> None:
         """Update telemetry counts from finalized RequestStats."""
@@ -221,6 +716,80 @@ class TuiState:
         with self._lock:
             self.cache_hits = hits
             self.cache_total = total
+
+    def update_context_size(
+        self,
+        tokens: int = 0,
+        messages: int = 0,
+        total_bytes: int = 0,
+        window: int = 0,
+        estimated: bool = False,
+    ) -> None:
+        """Update the size of the prompt that goes to the model.
+
+        The agent measures the prompt in the workflow thread and the
+        panel is painted in the render loop: the numbers are written
+        under the lock, so the panel never sees half of a measurement.
+
+        Args:
+            tokens: The tokens of the prompt.
+            messages: The messages of the prompt.
+            total_bytes: The size of the prompt, in bytes.
+            window: The context window of the model, in tokens.
+            estimated: True when the tokens were estimated instead of
+                counted with the tokenizer of the agent.
+        """
+        with self._lock:
+            self.context_measured = True
+            self.context_tokens = max(0, int(tokens))
+            self.context_messages = max(0, int(messages))
+            self.context_bytes = max(0, int(total_bytes))
+            self.context_window = max(0, int(window))
+            self.context_estimated = bool(estimated)
+
+    def update_tools(
+        self,
+        tools: Optional[List[str]] = None,
+        scope: str = "",
+        groups: Optional[List[str]] = None,
+    ) -> None:
+        """Update the tools the agent really has.
+
+        The orchestrator measures them: the names of the tools the agent
+        was given, how it got them, and - when the operator picked the
+        tools by hand - the groups the tools belong to.  The panel
+        renders the measurement - it never guesses.
+
+        Args:
+            tools: The names of the tools.
+            scope: How the agent got them: "selected" (the operator
+                picked them), "loaded" (every tool, loaded upfront) or
+                "indexed" (every tool, indexed by the retriever).
+            groups: The groups the operator picked - the categories of
+                the menu.  The panel names them; the tools are the
+                detail behind them.
+        """
+        with self._lock:
+            self.active_tools = list(tools or [])
+            self.active_tool_scope = str(scope or "")
+            self.active_tool_groups = list(groups or [])
+
+    def update_loaded_tools(self, tools: Optional[List[str]] = None) -> None:
+        """Update the tools the agent can call right now.
+
+        The orchestrator measures them: the tools the operator picked
+        at startup are held by the agent from the first second, and in
+        the mode of the retriever the tools the retriever handed out
+        for the question that runs now are held as well.
+
+        An empty list means "nothing is known" - not "the agent has no
+        tool".  The screen that shows them says so.
+
+        Args:
+            tools: The names of the tools the agent holds.
+        """
+        with self._lock:
+            self.loaded_tools = list(tools or [])
 
     def update_project_context(
         self,
@@ -247,6 +816,105 @@ class TuiState:
             self.chat_session_name = session_name
             self.chat_session_type = session_type
             self.chat_session_id = session_id
+
+    # ----------------------------------------------------------------------
+    # The hot-keys
+    # ----------------------------------------------------------------------
+
+    def set_focus(self, focus: str) -> None:
+        """Give the focus to a pane.
+
+        Args:
+            focus: The focus — "input", "document", "progress" or
+                "telemetry".
+        """
+        with self._lock:
+            self.focus = focus or FOCUS_INPUT
+
+    def is_pane_visible(self, focus: str) -> bool:
+        """Whether the pane of a focus is on the screen.
+
+        Args:
+            focus: The focus of the pane.
+
+        Returns:
+            True when the pane is visible.
+        """
+        with self._lock:
+            pane = PANE_OF_FOCUS.get(focus, focus)
+            return pane not in self.hidden_panes
+
+    def focus_cycle(self) -> List[str]:
+        """The focus cycle, in the order the operator walks through it.
+
+        A hidden pane is not in the cycle: the operator cannot focus
+        what is not on the screen.
+        """
+        with self._lock:
+            cycle = [FOCUS_INPUT]
+            for pane in PANES:
+                layout_pane = PANE_OF_FOCUS.get(pane, pane)
+                if layout_pane not in self.hidden_panes:
+                    cycle.append(pane)
+            return cycle
+
+    def move_focus(self, step: int = 1) -> str:
+        """Move the focus by a number of panes, and wrap around.
+
+        Args:
+            step: How many panes to move — one forward, one backward.
+
+        Returns:
+            The new focus.
+        """
+        with self._lock:
+            cycle = self.focus_cycle()
+            if not cycle:
+                return self.focus
+            try:
+                index = cycle.index(self.focus)
+            except ValueError:
+                index = 0
+            self.focus = cycle[(index + int(step)) % len(cycle)]
+            return self.focus
+
+    def toggle_pane(self, pane: str) -> bool:
+        """Show or hide a pane.
+
+        The space of a hidden pane goes to its sibling: the sidebar
+        carries one pane instead of two, and the pane that is left
+        takes the whole of it.
+
+        Args:
+            pane: The name of the pane in the layout — "progress_pane"
+                or "telemetry_pane".
+
+        Returns:
+            True when the pane is visible after the change.
+        """
+        with self._lock:
+            if pane in self.hidden_panes:
+                self.hidden_panes.discard(pane)
+            else:
+                self.hidden_panes.add(pane)
+            return pane not in self.hidden_panes
+
+    def scroll_of(self, focus: str) -> PaneScroll:
+        """The scroll of a pane.
+
+        Args:
+            focus: The focus of the pane.
+
+        Returns:
+            The scroll of the pane — a new one when the pane is not
+            known, so that the caller never gets None.
+        """
+        with self._lock:
+            scroll = self.pane_scrolls.get(focus)
+            if scroll is None:
+                scroll = PaneScroll()
+                self.pane_scrolls[focus] = scroll
+            return scroll
 
     def show_notification(self, message: str, duration: float = 3.0) -> None:
         """Display a temporary notification in the status bar."""
@@ -297,20 +965,28 @@ class TuiEventAdapter:
         if input_type:
             self._input_type = input_type
 
-    def on_tool_call_start(self, tool_name: str, tool_kwargs: Dict[str, Any]) -> None:
-        self.state.update_tool_start(tool_name, tool_kwargs)
+    def on_tool_call_start(
+        self,
+        tool_name: str,
+        tool_kwargs: Dict[str, Any],
+        tool_id: str = "",
+    ) -> None:
+        self.state.update_tool_start(tool_name, tool_kwargs, tool_id=tool_id)
 
-    def on_tool_call_end(self, tool_name: str, result: str, is_error: bool = False) -> None:
-        self.state.update_tool_end(tool_name, result, is_error)
+    def on_tool_call_end(
+        self,
+        tool_name: str,
+        result: str,
+        is_error: bool = False,
+        tool_id: str = "",
+    ) -> None:
+        self.state.update_tool_end(tool_name, result, is_error, tool_id=tool_id)
 
     def on_stream_token(self, token: str) -> None:
         self.state.append_stream_token(token)
 
     def on_agent_output(self, output: str) -> None:
         self.state.set_markdown_content(output)
-
-    def on_workflow_iteration(self, iteration: int, max_iter: int) -> None:
-        self.state.update_workflow_iteration(iteration, max_iter)
 
     def register_with_event_consumer(self, consumer: Any) -> None:
         """Hook into EventConsumer callbacks."""
@@ -322,7 +998,11 @@ class TuiEventAdapter:
     async def _handle_tool_call(self, event: Any) -> None:
         tool_name = getattr(event, "tool_name", "")
         tool_kwargs = getattr(event, "tool_kwargs", {}) or {}
-        self.on_tool_call_start(tool_name, tool_kwargs)
+        # The id of the call: the workflow runs the calls of a turn
+        # concurrently, and it is what tells two calls of the same
+        # tool apart.
+        tool_id = getattr(event, "tool_id", "") or ""
+        self.on_tool_call_start(tool_name, tool_kwargs, tool_id=tool_id)
 
     async def _handle_tool_call_result(self, event: Any) -> None:
         tool_name = getattr(event, "tool_name", "")
@@ -333,7 +1013,8 @@ class TuiEventAdapter:
         elif hasattr(output, "content"):
             content = str(output.content)
             is_error = content.startswith("Error:") or content.startswith("Traceback")
-        self.on_tool_call_end(tool_name, str(output), is_error)
+        tool_id = getattr(event, "tool_id", "") or ""
+        self.on_tool_call_end(tool_name, str(output), is_error, tool_id=tool_id)
 
     async def _handle_stream(self, event: Any) -> None:
         delta = getattr(event, "delta", "")

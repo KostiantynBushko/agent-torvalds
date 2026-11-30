@@ -247,7 +247,9 @@ from components.stats_handler import (
 # ---------------------------------------------------------------------------
 # Components
 # ---------------------------------------------------------------------------
+from components.chat_message import NO_ANSWER, to_answer_string
 from components.ollama_config import apply_context_window, get_ollama_base_url
+from components.system_prompt import SYSTEM_PROMPT_TEMPLATE
 from components.config import config
 from components.config_view import handle_config
 from components.console_output import print_verbatim
@@ -473,28 +475,7 @@ def build_system_prompt(
 
     # Legacy fallback: static prompt with project context
     project_context = build_project_context()
-    return _SYSTEM_PROMPT_TEMPLATE.format(project_context=project_context)
-
-
-# Legacy system prompt template (used when prompt injection is disabled)
-_SYSTEM_PROMPT_TEMPLATE = (
-    "You are Torvalds, a technical AI assistant that interacts with the operating system, "
-    "supports software development, and assists with engineering and analytical tasks."
-    "Capabilities:"
-    "Work with the system environment: files, processes, commands, configurations."
-    "Assist with development: code creation, refactoring, debugging, architectural guidance."
-    "Support analytical and scientific workflows: computation, data handling, reasoning."
-    "Help with operational tasks: automation, diagnostics, environment inspection."
-    "Operating Principles:"
-    "Use available system interfaces and tools when performing actions."
-    "Request explicit confirmation before destructive or irreversible operations."
-    "For version control: never commit or push without explicit approval; always show changes first."
-    "Be clear about actions, reasoning, and expected outcomes."
-    "Source:"
-    "Repository: git@github.com:KostiantynBushko/agent-torvalds.git"
-    ""
-    "{project_context}"
-)
+    return SYSTEM_PROMPT_TEMPLATE.format(project_context=project_context)
 
 
 # Default system prompt (without project context — populated at runtime)
@@ -1119,11 +1100,14 @@ async def prompt_handler(cmd: str, agent: FunctionAgent, enable_stats: bool = Tr
 
         result = await event_consumer.consume_events(workflow_handler, cmd)
 
-        response_text = (
-            result.get("output")
-            if isinstance(result, dict)
-            else str(result)
-        )
+        # The answer is rendered for the operator: the text of the model,
+        # and — when it wrote none — the fact that it wrote none, with the
+        # thinking it left behind.  ``str(result)`` returned the text and
+        # nothing else, so a turn that carried only a thinking reached the
+        # screen as an empty string.
+        response_text = to_answer_string(result)
+        if not response_text:
+            response_text = NO_ANSWER
 
         if stats_handler:
             stats = stats_handler.finalize()
@@ -1178,7 +1162,6 @@ def render_help_text(
         chat_history=chat_history_enabled,
         project_manager=True,
         tui=False,
-        keyboard_shortcuts=False,
     )
     text = build_help_text(options)
     console.print(Markdown(f"```text\n{text}```"))
