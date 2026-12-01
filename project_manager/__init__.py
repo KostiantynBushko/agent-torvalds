@@ -30,6 +30,7 @@ from .manager import ProjectManager
 from .executor import ActionExecutor, ActionResult
 from .recommender import ToolRecommender
 from .git_status import GitStatusChecker, GitStatusResult, GitFileStatus
+from .skills_dir import SkillsDirResult, ensure_project_skills_dir
 from .agent_project_manager_toolkit import get_all_tools
 
 # Public API
@@ -48,6 +49,9 @@ __all__ = [
     # Config utilities
     "validate_config",
     "migrate_config",
+    # The skills folder of the project
+    "SkillsDirResult",
+    "ensure_project_skills_dir",
     # Toolkit integration
     "get_all_tools",
 ]

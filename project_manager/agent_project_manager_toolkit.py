@@ -23,6 +23,7 @@ from llama_index.core.tools import FunctionTool
 
 from project_manager import ProjectManager, ProjectScanner, WorkspaceConfig
 from project_manager.git_status import GitStatusChecker
+from project_manager.skills_dir import ensure_project_skills_dir
 
 from components.hitl_timeout import describe_timeout
 
@@ -1290,6 +1291,33 @@ if __name__ == "__main__":
 # =============================================================================
 # Project Context & Initialization Helpers
 # =============================================================================
+
+def ensure_project_skills_folder(path: str = ".") -> str:
+    """
+    Create the ``.torvalds/skills`` folder under the root of the project.
+
+    The folder holds the procedures of the project — the skills that the
+    agent loads on demand — and it is local: it is created at the
+    start-up of the agent and kept out of git.
+
+    The folder is named after the agent: a third-party repository may
+    carry a ``skills`` folder of its own, and the agent never writes
+    into it.
+
+    Args:
+        path: Path to the project root (default: current directory)
+
+    Returns:
+        str: What was done, or the reason it was not done
+    """
+    try:
+        resolved_path = _resolve_path(path)
+        result = ensure_project_skills_dir(resolved_path)
+        return result.message
+    except Exception as e:
+        logger.error(f"ensure_project_skills_folder failed: {e}")
+        return f"The skills folder of the project was not created: {e}"
+
 
 def build_project_context(path: str = ".") -> str:
     """

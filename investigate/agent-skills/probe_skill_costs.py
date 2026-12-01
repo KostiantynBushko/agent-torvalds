@@ -119,14 +119,18 @@ def _implemented_cost(count: int, tokenizer) -> tuple[int, int, int]:
     """Return the cost of the feature **as it is implemented**.
 
     The three numbers are the text the prompt carries, the schemas of the
-    two tools, and the sum of the two.
+    three tools, and the sum of the two.
+
+    The **project** is given to the tools: the third tool — the one that
+    copies a skill into the project — is only there when there is a
+    project to copy it into, and it is part of the cost of the feature.
     """
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         _write_skills(root, count)
 
         skills = discover_skills([root])
-        tools = get_skill_tools(skills=skills)
+        tools = get_skill_tools(skills=skills, project_root=root)
 
         section = _tokens(render_prompt_section(skills), tokenizer)
         schemas = _tokens(
@@ -219,7 +223,7 @@ def main() -> int:
         print(f"{count:>8}  {section:>7}  {schemas:>8}  {total:>7}")
     print()
     print("The fixed cost is the same for every number of skills: it is the")
-    print("cost of two tool schemas and of one line in the prompt.")
+    print("cost of three tool schemas and of one line in the prompt.")
     print()
 
     section, schemas, total = implemented[3]  # the row of twenty skills

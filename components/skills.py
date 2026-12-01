@@ -34,15 +34,63 @@ whether the skill is worth loading at all.
 
 Where the skills live
 ---------------------
-Two roots, in this order:
+The roots are read in the order of their **priority** — a root that comes
+later wins over a root that comes earlier, when both hold a skill of the
+same name:
 
-1. ``~/.config/torvalds/skills`` — the skills of the operator, next to the
+1. ``<agent>/assets/skills`` — the skills that **ship with the agent**:
+   the procedures it brings with it;
+2. ``~/.config/torvalds/skills`` — the skills of the operator, next to the
    configuration file;
-2. ``<project>/skills`` — the skills of the project the agent works in.
+3. the roots of the ``skills.dirs`` setting — packs of skills that come
+   from elsewhere: a third-party repository, a shared folder;
+4. ``<project>/skills`` — the skills of the **project itself**: a
+   third-party repository may ship procedures of its own under that name;
+5. ``<project>/.torvalds/skills`` — the **local** skills of the project:
+   what the operator writes on this machine, and what the agent copies
+   into it.
 
-A skill of the project **overrides** a skill of the operator with the same
-name: the project is the more specific context, and a procedure that is
-part of the project is the one that describes the project.
+The local folder of the project comes **last**, and it therefore wins.
+The procedure of the project the agent works in is the one that describes
+it — and this holds for a project that is not this repository: the
+procedures a third-party repository ships under its own ``skills`` folder
+are found the same way, and they override the skills of the operator that
+carry the same name.
+
+The two folders of a project are **separate on purpose**.  The ``skills``
+folder at the root of a project belongs to the project — it is the
+repository's own, and it may well be tracked — and the agent never writes
+into it.  The ``.torvalds`` folder belongs to the agent: it is named
+after it, so that the two never stand in each other's way.
+
+The setting **adds** roots; it never removes one.  A project that carries
+no ``skills`` folder contributes nothing, and the roots of the operator
+keep their place.
+
+The assets and the project
+--------------------------
+The skills that ship with the agent live under ``assets/skills/``, and the
+local skills of a project live under ``<project>/.torvalds/skills/``.  The
+two are **separate on purpose**: the folder of the project holds what the
+project adds, and the folder of the assets holds what the agent brings.
+
+The folder of the project is **local**: it is written under the root of
+the project, and it is kept out of git — the procedures of a project are
+the work of the machine that works in it, and they are never published.
+The agent creates that folder at start-up, and a skill is copied into it
+when the operator asks for it: a skill of the assets, or a skill of a
+third party that was dropped into it.
+
+The split is what lets the agent be developed with itself: the folder of
+the project of this repository is gitignored, and the skills that ship
+with the agent are tracked under ``assets/skills/``, so the two never
+stand in each other's way.
+
+The folder is named after the agent — ``.torvalds/skills`` — and not
+``skills``: a third-party repository may carry a ``skills`` folder of its
+own, and a folder of the agent under the same name would take the
+procedures of the repository for its own — and would keep them out of git
+while the repository owns them.
 
 The cost — and why the catalog is *not* in the prompt
 ------------------------------------------------------
@@ -82,6 +130,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -97,8 +146,32 @@ SKILL_FILENAME = "SKILL.md"
 #: configuration file.
 USER_SKILLS_DIRNAME = "skills"
 
-#: The directory the skills of a project live in.
+#: The directory the skills of the **project itself** live in — the
+#: folder a third-party repository ships its own procedures under.
 PROJECT_SKILLS_DIRNAME = "skills"
+
+#: The folder the agent keeps under the root of a project.
+#:
+#: It is named after the agent, and not after the skills: a project of
+#: its own may carry a ``skills`` folder — a third-party repository
+#: ships procedures of its own under that name — and the folder of the
+#: agent must never stand in its way.
+AGENT_PROJECT_DIRNAME = ".torvalds"
+
+#: The directory the **local** skills of a project live in, under the
+#: folder of the agent.
+LOCAL_SKILLS_DIRNAME = "skills"
+
+#: The path of the local skills of a project, relative to its root.
+LOCAL_SKILLS_RELATIVE = f"{AGENT_PROJECT_DIRNAME}/{LOCAL_SKILLS_DIRNAME}"
+
+#: The directory the assets of the agent live in — the skills that ship
+#: with it, next to the source.
+ASSETS_DIRNAME = "assets"
+
+#: The directory the skills that ship with the agent live in, under the
+#: assets.
+AGENT_SKILLS_DIRNAME = "skills"
 
 #: How many tokens the body of a skill may take when it is loaded.
 DEFAULT_BODY_TOKEN_LIMIT = 2000
@@ -207,12 +280,50 @@ def parse_frontmatter(text: str) -> Tuple[Dict[str, str], str]:
 # ---------------------------------------------------------------------------
 
 
+def agent_skills_root() -> Path:
+    """Return the folder the skills that ship with the agent live in.
+
+    The skills of the agent are **assets**: they are a part of the
+    product, and they are found through the directory of the file that
+    reads them — not through the working directory, and not through the
+    path of the project.  The agent is therefore developed with itself:
+    the folder of the project holds what the project adds, and the assets
+    hold what the agent brings.
+
+    Returns:
+        The folder of the skills that ship with the agent.  It does not
+        have to exist — an installation without assets is not an error.
+    """
+    return (
+        Path(__file__).resolve().parent.parent
+        / ASSETS_DIRNAME
+        / AGENT_SKILLS_DIRNAME
+    )
+
+
+def project_skills_root(project_root: Path | str) -> Path:
+    """Return the folder the local skills of a project live in.
+
+    The folder is named after the agent — ``.torvalds/skills`` — and not
+    ``skills``: a third-party repository may carry a ``skills`` folder of
+    its own, and the agent must never take it for its own.
+
+    Args:
+        project_root: The root of the project.
+
+    Returns:
+        The folder.  It does not have to exist.
+    """
+    return Path(project_root) / AGENT_PROJECT_DIRNAME / LOCAL_SKILLS_DIRNAME
+
+
 def default_skill_roots(project_root: Optional[Path] = None) -> List[Path]:
     """Return the roots the skills are looked for in.
 
-    The skills of the operator come first, the skills of the project
-    second — and the project wins, because a procedure that belongs to the
-    project is the one that describes it.
+    The skills that ship with the agent come first, the skills of the
+    operator second, the skills of the **project itself** third, and the
+    **local** folder of the project last — and it wins, because a
+    procedure that belongs to the project is the one that describes it.
 
     Args:
         project_root: The directory of the project.  Defaults to the
@@ -222,25 +333,83 @@ def default_skill_roots(project_root: Optional[Path] = None) -> List[Path]:
         The roots, in the order they are read.
     """
     home = Path(os.path.expanduser("~"))
-    roots = [home / ".config" / "torvalds" / USER_SKILLS_DIRNAME]
+    roots = [agent_skills_root()]
+
+    roots.append(home / ".config" / "torvalds" / USER_SKILLS_DIRNAME)
 
     base = Path(project_root) if project_root is not None else Path.cwd()
+
+    # The folder the project owns: a third-party repository may ship
+    # procedures of its own under that name.
     roots.append(base / PROJECT_SKILLS_DIRNAME)
+
+    # The local folder of the agent: it comes last, and it wins.
+    roots.append(project_skills_root(base))
 
     return roots
 
 
+def skill_roots(
+    project_root: Optional[Path] = None,
+    dirs: Optional[str] = None,
+) -> List[Path]:
+    """Return the roots the skills are read from, in priority order.
+
+    The order **is** the priority: a root that comes later replaces a skill
+    of an earlier root that carries the same name.  The roots are:
+
+    1. the skills that ship with the agent — ``<agent>/assets/skills``;
+    2. the skills of the operator — ``~/.config/torvalds/skills``;
+    3. the roots of the ``skills.dirs`` setting — packs of skills that
+       come from elsewhere: a third-party repository, a shared folder;
+    4. the skills of the project itself — ``<project>/skills``;
+    5. the local skills of the project — ``<project>/.torvalds/skills``.
+
+    The local folder of the project comes last, and it therefore wins.
+    This is what makes a third-party repository work like this one: the
+    ``skills`` folder under the path of the project is found at start-up,
+    and the procedures it holds override the ones of the operator with the
+    same name — and the copy of one of them in the local folder of the
+    agent overrides them in turn.
+
+    The setting adds roots and never removes one: the folders of the
+    project are looked for whatever the setting says.
+
+    Args:
+        project_root: The path of the project the agent works in.
+            Defaults to the directory the agent runs in.
+        dirs: The value of the ``skills.dirs`` setting.
+
+    Returns:
+        The roots, in the order they are read.
+    """
+    assets, user_root, project_own, project_local = default_skill_roots(
+        project_root
+    )
+    return [assets, user_root, *parse_skill_dirs(dirs), project_own, project_local]
+
+
 def root_scope(root: Path) -> str:
-    """Return the scope of a root: ``"user"`` or ``"project"``.
+    """Return the scope of a root: ``"agent"``, ``"user"`` or ``"project"``.
 
     The roots of the operator are the ones under the configuration
-    directory of the home folder; every other root belongs to a project.
-    The scope is a label — it says where a skill came from, and the skill
-    of the project is the one that wins.
+    directory of the home folder; the assets of the agent are the ones
+    under the assets folder of the agent; every other root belongs to a
+    project.  The scope is a label — it says where a skill came from, and
+    the skill of the project is the one that wins.
     """
+    root = Path(root)
+
+    try:
+        root.relative_to(agent_skills_root())
+    except ValueError:
+        pass
+    else:
+        return "agent"
+
     home = Path(os.path.expanduser("~"))
     try:
-        Path(root).relative_to(home / ".config" / "torvalds")
+        root.relative_to(home / ".config" / "torvalds")
     except ValueError:
         return "project"
     return "user"
@@ -251,13 +420,15 @@ def parse_skill_dirs(value: Optional[str]) -> List[Path]:
 
     The setting is a list of directories separated by the separator of the
     platform (``;`` on Windows, ``:`` everywhere else).  An empty value
-    means "the defaults".
+    means "no extra roots": the roots of the operator and the roots of
+    the project are there whatever the setting says.
 
     Args:
         value: The value of the setting.
 
     Returns:
-        The roots, in the order they are read.  The last one wins.
+        The roots, in the order they are read.  Among these packs the last
+        one wins; the skills of the project win over all of them.
     """
     if not value or not value.strip():
         return []
@@ -359,6 +530,207 @@ def find_skill(skills: Sequence[Skill], name: str) -> Optional[Skill]:
             return skill
 
     return None
+
+
+def find_skill_in_roots(
+    roots: Sequence[Path],
+    name: str,
+    exclude: Optional[Path] = None,
+) -> Optional[Skill]:
+    """Return the skill called *name* that is read from the roots.
+
+    The roots are read in the order of their priority, and the first
+    skill of that name is the one that is returned.  A root that is
+    *excluded* is not read at all.
+
+    The exclusion is what the installation of a skill needs: the copy
+    that is written into the project wins over the one it was copied
+    from, so the source of a copy is looked for **outside** the project
+    — in the assets of the agent, in the skills of the operator, or in a
+    pack that comes from elsewhere.
+
+    Args:
+        roots: The roots, in the order they are read.
+        name: The name of the skill.
+        exclude: The root that is not read.
+
+    Returns:
+        The skill, or ``None`` when there is none of that name.
+    """
+    wanted = (name or "").strip().lower()
+    if not wanted:
+        return None
+
+    excluded: Optional[Path] = None
+    if exclude is not None:
+        try:
+            excluded = Path(exclude).resolve()
+        except OSError:
+            excluded = Path(exclude)
+
+    for root in roots:
+        root = Path(root)
+
+        if excluded is not None:
+            try:
+                root.resolve().relative_to(excluded)
+            except (OSError, ValueError):
+                pass
+            else:
+                continue
+
+        if not root.is_dir():
+            continue
+
+        for entry in sorted(root.iterdir()):
+            if not entry.is_dir():
+                continue
+
+            path = entry / SKILL_FILENAME
+            if not path.is_file():
+                continue
+
+            skill = _read_skill_file(path, scope=root_scope(root))
+            if skill is None:
+                continue
+
+            if skill.name.lower() == wanted:
+                return skill
+
+    return None
+
+
+# ---------------------------------------------------------------------------
+# The installation of a skill
+# ---------------------------------------------------------------------------
+
+
+#: The name of a folder that is safe to write: letters, digits, a dot, a
+#: dash and an underscore, and nothing else.  A name that is not safe
+#: keeps the name of the folder it was copied from.
+SAFE_FOLDER_NAME = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]*\Z")
+
+
+@dataclass(frozen=True)
+class InstallResult:
+    """The outcome of copying a skill into the local skills folder.
+
+    Attributes:
+        installed: Whether the skill was copied.
+        path: The folder the skill was copied into.
+        message: The line that is shown to the operator.
+    """
+
+    installed: bool
+    path: Optional[Path]
+    message: str
+
+
+def install_skill(
+    skill: Skill,
+    project_root: Optional[Path] = None,
+    overwrite: bool = False,
+) -> InstallResult:
+    """Copy a skill into the skills folder of a project.
+
+    The skills that ship with the agent live under the assets, and the
+    skills of a project live under the project.  This is the move from
+    the one to the other: the procedure is copied, and the copy is the
+    one that wins — the project folder is read after the assets.
+
+    The whole folder of the skill is copied, and not only the
+    ``SKILL.md``: a procedure may carry files of its own, and a copy that
+    drops them is a broken copy.
+
+    Args:
+        skill: The skill to copy.
+        project_root: The path of the project the skill is copied into.
+            Its ``.torvalds/skills`` folder is created when it is not there.
+        overwrite: Whether a skill of the same name is replaced.  Off by
+            default: the copy of a procedure that is already in the
+            project is a decision, and it is not taken by accident.
+
+    Returns:
+        The outcome.  The message says what was done, and it is the
+        line the operator reads.
+    """
+    if project_root is None:
+        return InstallResult(
+            installed=False,
+            path=None,
+            message=(
+                f"There is no project to install the skill '{skill.name}' "
+                f"into — the agent does not know the path of the project."
+            ),
+        )
+
+    source = skill.path.parent
+    if not source.is_dir():
+        return InstallResult(
+            installed=False,
+            path=None,
+            message=f"The skill '{skill.name}' has no folder to copy from.",
+        )
+
+    # The folder of the copy carries the name of the skill, so that the
+    # name the model asks for and the name on the disk are the same.
+    name = skill.name if SAFE_FOLDER_NAME.match(skill.name or "") else source.name
+    target_root = project_skills_root(project_root)
+    target = target_root / name
+
+    # The copy of a skill onto itself is not a copy.  It happens when
+    # the skill is already in the project: the project wins, and the
+    # source of the call is the copy of the project.
+    try:
+        onto_itself = source.resolve() == target.resolve()
+    except OSError:
+        onto_itself = False
+
+    if onto_itself:
+        return InstallResult(
+            installed=False,
+            path=target,
+            message=(
+                f"The skill '{skill.name}' is already in the project, under "
+                f"'{LOCAL_SKILLS_RELATIVE}/{name}'.  Nothing was copied."
+            ),
+        )
+
+    if target.exists() and not overwrite:
+        return InstallResult(
+            installed=False,
+            path=target,
+            message=(
+                f"The skill '{skill.name}' is already in the project, under "
+                f"'{LOCAL_SKILLS_RELATIVE}/{name}'.  Nothing was copied — "
+                f"ask for the copy again with overwrite to replace it."
+            ),
+        )
+
+    try:
+        target_root.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(source, target, dirs_exist_ok=overwrite)
+    except (OSError, shutil.Error) as exc:
+        logger.warning("Could not install the skill %s: %s", skill.name, exc)
+        reason = getattr(exc, "strerror", None) or str(exc)
+        return InstallResult(
+            installed=False,
+            path=target,
+            message=f"The skill '{skill.name}' was not copied: {reason}",
+        )
+
+    logger.info(
+        "The skill %s was copied into the project: %s", skill.name, target
+    )
+    return InstallResult(
+        installed=True,
+        path=target,
+        message=(
+            f"The skill '{skill.name}' was copied into the project, under "
+            f"'{LOCAL_SKILLS_RELATIVE}/{name}'.  It wins over the one it "
+            f"was copied from."
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------

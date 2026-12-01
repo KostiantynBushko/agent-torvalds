@@ -239,6 +239,7 @@ from project_manager.agent_project_manager_toolkit import (
     load_project,
     build_project_context,
     initialize_project_management,
+    ensure_project_skills_folder,
 )
 
 # ---------------------------------------------------------------------------
@@ -773,6 +774,7 @@ def create_agent(
     callback_manager: Optional[CallbackManager] = None,
     indexed_tools: Optional[List[FunctionTool]] = None,
     on_loaded_tools: Optional[Callable[[List[str]], None]] = None,
+    project_root: Optional[Path] = None,
 ):
     """
     Create and configure the Torvalds FunctionAgent.
@@ -844,6 +846,7 @@ def create_agent(
         dirs=SKILLS_DIRS,
         catalog_in_prompt=SKILLS_CATALOG_IN_PROMPT,
         body_token_limit=SKILLS_BODY_TOKEN_LIMIT,
+        project_root=project_root,
     )
     if skills and not is_tui:
         console.print(
@@ -1386,6 +1389,7 @@ async def run_classic_repl(
     chat_history_enabled: bool = True,
     selected_tools: Optional[List[FunctionTool]] = None,
     file_config: Optional[LogFileConfig] = None,
+    project_root: Optional[Path] = None,
 ):
     """Run classic linear REPL loop matching agent-torvalds.py."""
     console.print("[cyan]Torvalds AI Agent (Classic Linear REPL)[/cyan]")
@@ -1435,6 +1439,7 @@ async def run_classic_repl(
         top_k=args.top_k,
         is_tui=False,
         tools=selected_tools,
+        project_root=project_root,
     )
 
     state_handler = StateHandler()
@@ -1696,8 +1701,19 @@ async def main():
     # ------------------------------------------------------------------
     # Project Path handling - Load a specific project
     # ------------------------------------------------------------------
+    # The path of the project the agent works in.  The skills of the
+    # project are the ones under the ``.torvalds/skills`` folder of that
+    # path, and they win over the skills of the operator — the rule is
+    # the same for a third-party repository, and it does not depend on
+    # what the repository is.  A repository that carries a ``skills``
+    # folder of its own is read as well, and the folder of the agent
+    # does not stand in its way.
+    project_root = (
+        Path(args.project_path).resolve() if args.project_path else Path.cwd()
+    )
+
     if args.project_path:
-        project_path = Path(args.project_path).resolve()
+        project_path = project_root
 
         if not project_path.exists():
             console.print(f"[red]Error: Project path does not exist: {project_path}[/red]")
@@ -1757,6 +1773,12 @@ async def main():
             console.print(f"[dim]Project context: {ctx.strip()}[/dim]")
         else:
             console.print("[dim]No projects configured in workspace[/dim]")
+
+    # The folder of the local skills of the project is created here, and
+    # it is kept out of git: the procedures of a project are local, and
+    # the folder has to be there when a skill is copied into it.  The
+    # project manager does it.
+    console.print(f"[dim]{ensure_project_skills_folder(str(project_root))}[/dim]")
 
     # Show active projects if prompt injection is enabled
     if prompt_injection_enabled and prompt_engine:
@@ -1851,6 +1873,7 @@ async def main():
             chat_history_enabled=chat_history_enabled,
             selected_tools=selected_tools,
             file_config=file_config,
+            project_root=project_root,
         )
         return
 
@@ -1952,6 +1975,7 @@ async def main():
         # tools shows them next to the tools that are available, and it
         # must not guess which of the two it is showing.
         on_loaded_tools=lambda names: tui_state.update_loaded_tools(names),
+        project_root=project_root,
     )
 
     # The tools the agent really has, for the telemetry panel.  The row

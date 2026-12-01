@@ -535,7 +535,7 @@ describe.  A plain `git clone` leaves the directory empty;
 | **Persistent Cache** | Operational context storage across sessions (directory, DBs, repos, errors) |
 | **Per-Request Statistics** | Token usage, timing, tool invocations, error tracking with Rich rendering |
 | **On-Demand Tool Loading** | Semantic tool retrieval to reduce context window pollution |
-| **Agent Skills** | Procedures the agent loads from disk when the task calls for it - the catalog is fetched on demand, so the prompt does not grow with the number of skills |
+| **Agent Skills** | Procedures the agent loads from disk when the task calls for it - the catalog is fetched on demand, so the prompt does not grow with the number of skills.  The procedures that ship with the agent live under `assets/skills/`, and the local procedures of a project live in the `.torvalds/skills/` folder under its root - a folder that is local, and that the project manager creates and keeps out of git at start-up.  A third-party repository that ships procedures of its own under a `skills/` folder is read as well, and the two folders never stand in each other's way |
 | **Optional Context Guard** | `--context-guard-on` trims the prompt to the model's context window, keeping the user request; **off by default** |
 | **Local-First LLM** | Chat and embedding models served by a local Ollama instance - no cloud API, nothing leaves the machine |
 | **Project Path Loading** | `--project-path` flag to load, scan, and register a specific project on startup |

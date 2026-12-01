@@ -308,8 +308,11 @@ them into the catalog and the body the agent hands to the model.
 **Features:**
 - A skill is a directory with a `SKILL.md` in it: a frontmatter block
   (`name`, `description`) and the procedure in the body
-- Two roots: `~/.config/torvalds/skills` and `<project>/skills` — the skill
-  of the project overrides the skill of the operator with the same name
+- The roots carry the priority: the assets of the agent, the skills of the
+  operator, the packs of the `skills.dirs` setting, the folder the **project**
+  owns (`<project>/skills`), and the **local** folder of the agent
+  (`<project>/.torvalds/skills`).  The last one wins, so the skill of the
+  project overrides the skill of the operator with the same name
 - The catalog is **one line per skill** — the XML shape of the
   specification costs ten tokens per skill in tags alone
 - The body is cut to a token limit, and the cut is marked.  The limit
@@ -331,10 +334,10 @@ print(render_prompt_section(skills))
 ---
 
 ### `skills_tools.py`
-The two tools that load a skill — the agent-facing half.
+The three tools that load a skill — the agent-facing half.
 
-**Purpose:** Turns the skills into `list_skills` and `activate_skill`, the
-tools the model calls.
+**Purpose:** Turns the skills into `list_skills`, `activate_skill` and
+`install_skill`, the tools the model calls.
 
 **Features:**
 - The **catalog is a tool result**, not prompt text: it costs the runs
@@ -343,6 +346,9 @@ tools the model calls.
   on every request and grows with every skill
 - A machine **without skills gets no tools at all**: the feature costs
   nothing when it is not used
+- The third tool **copies a skill into the project**: the procedures of a
+  project live in the `.torvalds/skills` folder under its root, and that
+  folder is local — it is created at the start-up and kept out of git
 - The body that comes back is cut to `skills.body_token_limit` tokens
 
 **Usage:**
@@ -352,7 +358,7 @@ from components.skills_tools import build_skills
 tools, section, skills = build_skills(dirs="~/.config/torvalds/skills")
 ```
 
-The cost of the feature is 220 tokens on every request, whatever the number
+The cost of the feature is 385 tokens on every request, whatever the number
 of skills — see
 [`investigate/agent-skills/`](../investigate/agent-skills/INVESTIGATION_REPORT.md).
 

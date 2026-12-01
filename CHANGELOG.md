@@ -1254,8 +1254,8 @@ All notable changes to this project are documented in this file.
 #### The project carries skills of its own
 
 - **A feature that ships with nothing to load is a feature that cannot be
-  tried out.**  The skills of this project now live in `skills/`, next to
-  the code they describe:
+  tried out.**  The skills of this project now live in `assets/skills/`,
+  next to the code they describe:
 
   | skill | what it is for |
   |---|---|
@@ -1264,8 +1264,8 @@ All notable changes to this project are documented in this file.
   | `investigate` | the shape of an investigation folder, and the rule that the probe is read-only |
   | `add-toolkit` | the layout of a toolkit, and the four steps nobody skips |
 
-  They are found by the second default root, so they are loaded whenever the
-  agent works in this repository.
+  They are found by the **assets** of the agent — the lowest priority of
+  the roots — so they are loaded wherever the agent works.
 
 - **Each of them carries a fact that is easy to get wrong.**  The suite of
   this project does not pass — it carries 40 known failures — and a run that
@@ -1331,6 +1331,215 @@ All notable changes to this project are documented in this file.
   and the catalog of the five skills takes **209**.
 
 ### Changed
+
+#### The skills of the agent are assets, and the folder of the project is local
+
+- **The operator said on 2026-12-01** that the folder of the skills of a
+  project and the folder of the skills of this repository were in each
+  other's way:
+
+  > *we agree that the project may have a skils folder where agent can found
+  > a user added skils, this folder is probably must be added under gitignor,
+  > but to develop an agent-torvald project we cannot use this rool since the
+  > agnet-torvald has skills folder under it's root directory, so my proposal
+  > is to move skils/ folder under some different path, let say assets or
+  > something like this.  […]  The agent must be able to copy skill from its
+  > assets folder into project skills folder on demand or user can copy any
+  > third-party skill into this folder.  THe agnet on start-up must create this
+  > folder under ptroject root path, this must be dome by project-manager.*
+
+- **The conflict was real.**  The procedures of a project live in the
+  `skills` folder under the root of the project, and that folder is
+  **local** — it holds what the operator and the agent write on this
+  machine, and it is never published.  The rule that keeps it out of git
+  cannot hold for a repository that **tracks** that folder, and this
+  repository tracked it: the skills that ship with the agent were the
+  ones that could not be local.
+
+- **The two folders are separate now.**
+
+  | folder | what it holds | tracked? |
+  |---|---|---|
+  | `assets/skills/` | the procedures that **ship with the agent** — `develop`, `run-tests`, `release`, `investigate`, `add-toolkit` | **yes** — they are a part of the product |
+  | `<project>/skills/` | the procedures of **this** project | **no** — the folder is local |
+
+  The agent is therefore developed with itself: the folder of the project
+  of this repository is gitignored, and the skills that ship with the
+  agent are read from the assets.
+
+- **The roots carry the priority, and the assets come first.**
+
+  | root | what it holds |
+  |---|---|
+  | `<agent>/assets/skills` | the skills that ship with the agent |
+  | `~/.config/torvalds/skills` | the skills of the operator |
+  | the roots of `skills.dirs` | packs of skills from elsewhere |
+  | `<project>/skills` | the skills of the project — **they win** |
+
+- **The agent copies a skill into the project.**  The third tool of the
+  feature — `install_skill` — writes a skill into the `skills` folder of
+  the project, and the copy wins over the one it was copied from:
+
+  ```
+  >>> install_skill(name="develop")
+  The skill 'develop' was copied into the project, under 'skills/develop'.
+  It wins over the one it was copied from.
+  ```
+
+  The **source** of the copy is looked for outside the project — in the
+  assets, in the skills of the operator, or in a pack that comes from
+  elsewhere — because the copy that is in the project wins, and the copy
+  of a copy is no copy at all.  A skill that is already in the project is
+  not written again, unless the copy is asked for with `overwrite`.
+
+- **The project manager creates the folder, and keeps it local.**  The
+  `skills` folder of the project is created at the start-up of the agent,
+  and the rule that keeps it out of git is written into the `.gitignore`
+  of the project — unless the repository **tracks** that folder, which is
+  the case of a third-party repository that ships procedures of its own.
+  A repository that owns the folder keeps it.
+
+- **The cost of the feature grew, and it is measured.**  The third tool
+  is a schema that is sent with every request: the fixed cost of the
+  feature is **385 tokens** instead of 220 — 5.9% of the budget of an
+  8192-token window, and it does not grow with the number of skills.
+  The probe that prints the number is
+  `investigate/agent-skills/probe_skill_costs.py`.
+
+- **The tests guard it.**  `tests/test_skills.py` covers the roots, the
+  finder that looks outside the project, the copy, and the tool that
+  makes it; `tests/test_project_skills_dir.py` covers the folder of the
+  project, the rule that keeps it out of git, and the repository that
+  keeps its own folder; `tests/test_project_skills.py` follows the
+  skills to their new place under the assets.
+
+#### The skills of the project travel
+
+- **The operator said on 2026-11-30** that the skills of the project are
+  too coupled to the project, and that they have to travel:
+
+  > *ok let's keep current skils jst make them less coupled and less
+  > related to the agent torvald project but I need you to remenmber and
+  > take it into consideration that skils maybe loaded from third party
+  > repo and the agnet on start-up must look for skils/ folder under
+  > project path and use it as a priority for the particular project*
+
+  The direction came from the idea that a skill belongs to a **kind** of
+  project rather than to one project: the skills are kept, and they are
+  made to hold for every project of their kind.
+
+- **The skills of this repository named the files of this repository.**
+  The gate script, the baseline of the suite and the nine files the
+  failures sat in, the two files that declare the version, the layout of
+  a toolkit, the script that checks for user paths — thirty-five names
+  that do not exist in the next project.  An agent that loaded such a
+  skill there was left with a name it could not resolve.
+
+- **What a skill names now is a convention, or a place to look.**  A
+  `CHANGELOG.md` is a convention and it is named; the gate of a project
+  is not, and the skill says *where to look* — the workflow files, the
+  task file, the scripts folder — and the agent reads the name from the
+  project it works in.  The order of the work, the shape of a release,
+  the four obligations of a toolkit: all of it holds in the next project,
+  because none of it assumed this one.
+
+- **The check is a script, and it can fail.**  `scripts/check_skill_portability.py`
+  reads the tracked files of the repository and reports every skill that
+  names one of them.  It found thirty-five findings in the skills as they
+  were, and none in the skills as they are now.  A third-party
+  repository can run the same script on the skills it ships:
+
+  ```bash
+  python scripts/check_skill_portability.py /path/to/other/project
+  ```
+
+- **The tests are the eyes.**  `tests/test_project_skills.py` runs the
+  check over `skills/`, and it checks that the check can fail: a skill
+  that names a file of the repository has to be caught, or the rule is a
+  sentence in a document.
+
+#### The skills of the project win over the skills of the operator
+
+- **The folder of the project is looked for at start-up, and it wins.**
+  The agent looks for a `skills` folder **under the path of the project it
+  works in**, and the procedures it holds override the ones of the
+  operator that carry the same name.  The rule is the same for every
+  project, so a **third-party** repository brings its own procedures and
+  they are found.
+
+- **The option `skills.dirs` adds roots; it never removes one.**  Before
+  this change it *replaced* the roots, so a setting written for a pack of
+  skills from elsewhere silently dropped the folder of the project.  The
+  roots are now read in the order of their priority: the skills of the
+  operator, then the packs, then **the project**.
+
+- **The path of the project is an input, not a coincidence.**  The
+  orchestrators take the path of the project they work in and hand it to
+  the skills, instead of relying on the directory the agent happens to
+  run in.
+
+- **The multi-window TUI holds the same rule, and it needed nothing of
+  its own.**  The TUI is the second way the agent is started, and a TUI
+  that did not hand the path over would have loaded the skills of the
+  directory it happens to run in.  It hands the path over — and the
+  discovery, the priority of the roots and the source of a loaded skill
+  all live in the shared library, which the two orchestrators call the
+  same way.  There was no screen to add, no pane and no hotkey: the
+  rule is a rule of the **agent**, and the TUI is an agent.
+
+- **The documentation says what the option does.**  `docs/skills.md` —
+  the option **adds** roots and never removes one, so the recipe that
+  said *look in my own folder only* was a lie and is gone.  Among the
+  packs the last one wins; the skills of the project win over every
+  pack.
+
+- **The tests:** `tests/test_skills.py` — the order of the roots, the
+  setting that adds and the one that never removes, and the skills of a
+  third-party project overriding the ones of the operator.
+  `tests/test_multi_window_parity.py` — both orchestrators hand the path
+  of the project to the skills, and the TUI is the one that is watched:
+  the check names the TUI when it drops the path.
+
+#### The develop skill names no other skill
+
+- **The operator said on 2026-11-30** that the skills of the project are
+  coupled to the project in the wrong direction, and that the coupling must
+  run the other way round:
+
+  > *in develop skill I see a couple evidence it is coupled with the current
+  > project, first of all in this skill I see mantioned another skils like
+  > add-toolkit or investigate, from my opinion this should not be a case,
+  > maximum allowed couplinh can be following: we can mention develop skil
+  > in the add-toolkit or investigate but not vice-versa*
+
+- **The coupling was one-way, and it was the wrong way round.**  `develop`
+  named the four other skills of the project — `investigate`, `run-tests`,
+  `add-toolkit` and `release` — in three places, and not one of the four
+  named `develop`.  The one skill that was written to travel was the one
+  that pointed at the skills of this repository.
+
+- **A skill that names a skill of the project cannot leave that project.**
+  `develop` is the order of a change in *any* software project — its own
+  text says so — and the procedures it pointed at were the facts of this
+  repository: the forty known failures of the suite, the two files that
+  declare the version, the layout of a toolkit.  In another project the
+  skill told the agent to load a procedure that was not there.
+
+- **The names are gone, and the order of the work is not.**  The three
+  places that named another skill name the **tools** now — `list_skills`
+  and `activate_skill` — and the skill that covers the task: the catalog
+  is fetched on demand, and the agent reads the description of a skill
+  before it loads it.  The step says what the procedure is for; the skill
+  that carries it says how it is done.
+
+- **The rule is checked by a test.**  `tests/test_project_skills.py` holds
+  every name that a skill of the project carries to a **portable** one —
+  the coupling runs from the specific to the general.  The test failed
+  before the change: the body of `develop` named four skills of the
+  project, and the failure named every one of them.
+
+- **The documentation says the rule.**  `docs/skills.md` names the two
+  kinds of skill of the project, and the direction of the coupling.
 
 #### The rules file carries no history of itself
 
@@ -3774,6 +3983,59 @@ All notable changes to this project are documented in this file.
   not its number** — `tests/test_no_user_paths.py`.  A number is the one
   part of a rule that a renumbering breaks; the title is what a reader
   needs.
+
+
+#### The local skills of a project live under a folder of the agent
+
+- **The operator said on 2026-12-01** that a third-party project may
+  carry a `skills` folder of its own, and that the folder of the agent
+  should therefore live under a path of its own:
+
+  > *based on this assumption "that the third-party project may have a
+  > skills folder" it make sence to utilyse some different path for
+  > agent-torvalds local skils folder, for example .torvalds/skils
+  > instead just a skils/*
+
+- **The two folders were the same folder.**  The procedures of a project
+  lived in `<project>/skills`, and that folder was **local** — it is
+  kept out of git, and the rule that keeps it out of git cannot hold for
+  a repository that **tracks** the folder.  A third-party repository
+  that ships procedures of its own keeps them under that name, and the
+  agent was therefore reading the procedures of the repository as if
+  they were its own, and writing its own copies into the folder the
+  repository owns.
+
+- **The folder of the agent is named after the agent.**  The local
+  procedures of a project live in `<project>/.torvalds/skills` — the
+  name the agent already uses for its own folder on the machine of the
+  operator (`~/.torvalds/`).  The two folders of a project are apart:
+
+  | folder | what it holds | tracked? |
+  |---|---|---|
+  | `<project>/skills/` | the procedures the **repository** ships | **it belongs to the repository** — the agent never writes into it |
+  | `<project>/.torvalds/skills/` | the procedures of **this** machine | **no** — the folder is local, and it is kept out of git |
+
+- **Both are read, and the local one wins.**  The roots carry the
+  priority, and there are five of them now: the assets of the agent, the
+  skills of the operator, the packs of the `skills.dirs` setting, the
+  folder the project owns, and the local folder of the project.  The
+  procedures of a third-party repository are found as before — and the
+  copy of the agent overrides them.
+
+- **The folder of the older layout is moved.**  A project that was
+  worked in carries the procedures of its operator in `<project>/skills`,
+  and the repository **ignored** that folder — the mark of the folder of
+  the agent.  The start-up moves it into `.torvalds/skills`, and says
+  so.  A folder that the repository **tracks** is left alone: it belongs
+  to the repository.  So is a folder that the repository does not ignore:
+  that one was never the folder of the agent.
+
+- **The evidence:** `tests/test_project_skills_dir.py` — the folder of the
+  agent, the rule that keeps it local, the folder the project owns, and
+  the move of the older layout; and `tests/test_skills.py` — the five
+  roots, the priority between them, and the copy that is written into
+  `.torvalds/skills`.  The gate of the repository stays green: 40 known
+  failures, 0 new, 0 fixed.
 
 
 ### Fixed
