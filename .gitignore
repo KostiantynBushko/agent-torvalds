@@ -5,94 +5,32 @@ __pycache__/
 
 # C extensions
 *.so
+
+# Editor leftovers
 .*.swp
 *~
+.idea/
+.vscode/
 
 # Distribution / packaging
 .Python
 build/
-develop-eggs/
 dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
 parts/
 sdist/
-var/
 wheels/
 *.egg-info/
 .installed.cfg
 *.egg
 
-# PyInstaller
-  #  > https://pyinstaller.readthedocs.io/en/latest/usage.html#cmdoption-onefile
-#  a one-file app is created in the build directory, not the source directory
-#  and should be ignored
-#  but you can also ignore the build directory itself
-build/
-*.spec
-
 # Installer logs
 pip-log.txt
 pip-delete-this-directory.txt
 
-# Unit test / coverage reports
-htmlcov/
-.tox/
-.nox/
-.coverage
-.coverage.*
-.cache
-nosetests.xml
-coverage.xml
-*.cover
-*.log
-.mypy_cache/
-.pytest_cache/
-.coverage
-
-# Django stuff:
-*.log
-
-# Flask stuff:
-instance/
-.webassets-cache
-
-# Scrapy stuff:
-.scrapy
-
-# Sphinx documentation
-docs/_build/
-
-# PyBuilder
-target/
-
-# Jupyter Notebook
-.ipynb_checkpoints
-
-# IPython
-profile_default/
-ipython_config.py
-
-# pyenv
-.python-version
-
-# pipenv
-Pipfile.lock
-
-# PEP 582
-__pypackages__/
-
-# Celery stuff
-celerybeat-schedule
-*.celerybeat-schedule
-
-# SageMath parsed files
-*.sage.py
-
-# Environments
+# Virtual environments and local secrets
 .env
 .venv
 env/
@@ -101,45 +39,41 @@ ENV/
 env.bak/
 venv.bak/
 
-# Spyder project settings
-.spyproject/
-
-# Rope project settings
-.ropeproject/
-
-# mkdocs documentation
-/site
-
-# mypy
+# Test, lint and coverage reports
+htmlcov/
+.tox/
+.nox/
+.cache
+.coverage
+.coverage.*
+coverage.xml
+nosetests.xml
+*.cover
+*.log
+.pytest_cache/
+.ruff_cache/
 .mypy_cache/
 .dmypy.json
 dmypy.json
 
-# Pyre type checker
-.pyre/
-
-# VS Code
-.vscode/
-
-# IntelliJ
-.idea/
-
-# Mac
+# Operating system files
 .DS_Store
-
-# Windows
 Thumbs.db
+
+# ---------------------------------------------------------------------------
+# The rules of this repository
+# ---------------------------------------------------------------------------
 
 # The GitHub wiki is a **submodule**, not a vendored copy.
 # It is its own repository, with its own remote (agent-torvalds.wiki.git)
-# and its own history - the wiki pages are published from there.  It is
+# and its own history — the wiki pages are published from there.  It is
 # recorded here as a gitlink, which a clone resolves with
 #     git clone --recurse-submodules
 # The submodule URL is public, so every clone can resolve it.  A plain
 # `git clone` leaves the directory empty, which is why
 # `git submodule update --init` is the fallback.
 
-# MikroTik RouterOS target configuration - it holds real credentials.
+# MikroTik RouterOS target configuration — it holds real credentials.
 # Only the annotated example (mikrotik_targets.yaml.example) is tracked.
 mikrotik_targets.yaml
 mikrotik_targets.local.yaml
@@ -178,3 +112,19 @@ pr-body-backup-2026-10-27/
 # same name somewhere else — `docs/.torvalds/` — is not the folder of
 # the agent.
 /.torvalds/
+
+# The skills of the project — the procedures the agent loads on demand.
+# They are local to this machine, and they are never published.
+#
+# The rule is named separately from the one above, so the intent is
+# visible in one place: the procedures of a project are never part of
+# the repository — neither the folder of the agent nor the skills it
+# carries.
+#
+# Unlike the rule above it is **not** anchored to the root of the
+# repository: the agent writes the skills of a project into
+# `<project>/.torvalds/skills/`, and a project may be a subfolder of
+# this repository.  The leading `**/` matches the root as well, so one
+# rule covers the folder of this repository and the folder of every
+# project inside it.
+**/.torvalds/skills/
