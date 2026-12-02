@@ -766,5 +766,212 @@ class TestChatManagerShutdown(unittest.TestCase):
             mw._shutdown_chat_manager()  # must not raise
 
 
+# ---------------------------------------------------------------------------
+# The path of the project, and the skills
+# ---------------------------------------------------------------------------
+
+def _the_function(file_path, function_name):
+    """Return the node of a function of a file, or ``None``.
+
+    The orchestrators are scripts: they are started, they build a model and
+    they open a window, and a test cannot start one of them.  What the test
+    needs to know is narrow, and the answer is in the source of the file.
+
+    Args:
+        file_path: The file of the orchestrator.
+        function_name: The name of the function.
+
+    Returns:
+        The node of the function, or ``None`` when the file does not hold
+        one.
+    """
+    import ast
+
+    source = Path(file_path).read_text(encoding="utf-8")
+    tree = ast.parse(source)
+
+    return next(
+        (
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name == function_name
+        ),
+        None,
+    )
+
+
+def _the_keywords_of_a_call(file_path, function_name, call_name):
+    """Return the keyword arguments of a call inside a function.
+
+    Args:
+        file_path: The file of the orchestrator.
+        function_name: The function that holds the call.
+        call_name: The name of the function that is called.
+
+    Returns:
+        The names of the keyword arguments of the call.  A call that is not
+        there carries none.
+    """
+    import ast
+
+    function = _the_function(file_path, function_name)
+    if function is None:
+        return set()
+
+    for node in ast.walk(function):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = getattr(func, "id", None) or getattr(func, "attr", None)
+        if name == call_name:
+            return {keyword.arg for keyword in node.keywords if keyword.arg}
+
+    return set()
+
+
+def _the_arguments_of_a_function(file_path, function_name):
+    """Return the arguments a function takes.
+
+    Args:
+        file_path: The file of the orchestrator.
+        function_name: The name of the function.
+
+    Returns:
+        The names of the arguments, the ones with a default included.
+    """
+    function = _the_function(file_path, function_name)
+    if function is None:
+        return set()
+
+    arguments = function.args
+    names = [argument.arg for argument in arguments.args]
+    names += [argument.arg for argument in arguments.kwonlyargs]
+    return set(names)
+
+
+def _the_project_root_of_the_start_up(file_path):
+    """True when the start-up takes the path of the project from the argument.
+
+    The path of the project is read in the start-up of the agent, and it
+    is held in one name — ``project_root`` — that is handed to the factory
+    of the agent.
+
+    Args:
+        file_path: The file of the orchestrator.
+
+    Returns:
+        True when the start-up reads ``args.project_path`` into
+        ``project_root``.
+    """
+    import ast
+
+    start_up = _the_function(file_path, "main")
+    if start_up is None:
+        return False
+
+    for node in ast.walk(start_up):
+        if not isinstance(node, ast.Assign):
+            continue
+        targets = [
+            target.id
+            for target in node.targets
+            if isinstance(target, ast.Name)
+        ]
+        if "project_root" not in targets:
+            continue
+        if "project_path" in ast.unparse(node.value):
+            return True
+
+    return False
+
+
+class TestSkillsProjectPathParity(unittest.TestCase):
+    """Both orchestrators hand the path of the project to the skills.
+
+    The rule — the ``skills`` folder under the path of the project the
+    agent works in is found at start-up, and it wins over the skills of the
+    operator — is the rule of the **agent**, and the agent is started by
+    two orchestrators: the classic one and the multi-window TUI.
+
+    An orchestrator that did not hand the path over would load the skills
+    of the directory it happens to run in, and the rule would hold in one
+    place only.  The TUI is the one that needs the check: it is the second
+    way the agent is started, and it was written after the rule.
+
+    The TUI needs **nothing else** for this rule: the discovery, the
+    priority of the roots and the source of a loaded skill are all in the
+    shared library, and both orchestrators call it the same way.  What the
+    TUI needs is the path — and that is what is checked here.
+    """
+
+    CLASSIC = ROOT / "agent-torvalds.py"
+    MULTI_WINDOW = ROOT / "agent-torvalds-mw.py"
+
+    def _orchestrators(self):
+        return (
+            ("the classic orchestrator", self.CLASSIC),
+            ("the multi-window TUI", self.MULTI_WINDOW),
+        )
+
+    def test_the_orchestrator_hands_the_project_path_to_the_skills(self):
+        """The skills are built with the path of the project."""
+        for name, path in self._orchestrators():
+            with self.subTest(orchestrator=name):
+                keywords = _the_keywords_of_a_call(
+                    path, "create_agent", "build_skills"
+                )
+                self.assertIn(
+                    "project_root",
+                    keywords,
+                    f"{name} does not hand the path of the project to "
+                    f"the skills",
+                )
+
+    def test_the_orchestrator_takes_the_project_path(self):
+        """The factory of the agent takes the path of the project."""
+        for name, path in self._orchestrators():
+            with self.subTest(orchestrator=name):
+                arguments = _the_arguments_of_a_function(
+                    path, "create_agent"
+                )
+                self.assertIn(
+                    "project_root",
+                    arguments,
+                    f"{name} does not take the path of the project",
+                )
+
+    def test_the_start_up_hands_the_project_path_to_the_factory(self):
+        """The start-up of the agent hands the path of the project over."""
+        for name, path in self._orchestrators():
+            with self.subTest(orchestrator=name):
+                keywords = _the_keywords_of_a_call(
+                    path, "main", "create_agent"
+                )
+                self.assertIn(
+                    "project_root",
+                    keywords,
+                    f"{name} does not hand the path of the project to "
+                    f"the agent",
+                )
+
+    def test_the_start_up_reads_the_path_of_the_project(self):
+        """The start-up takes the path of the project from the argument.
+
+        The path of the project is an **input** of the agent: it comes
+        from ``--project-path``, and the directory the agent runs in is
+        the fallback.  The skills are found under that path, and not under
+        the directory the shell happens to be in.
+        """
+        for name, path in self._orchestrators():
+            with self.subTest(orchestrator=name):
+                reading = _the_project_root_of_the_start_up(path)
+                self.assertTrue(
+                    reading,
+                    f"{name} does not read the path of the project from "
+                    f"the argument",
+                )
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 
 from .scanner import ProjectScanner
 from .config import WorkspaceConfig
+from .skills_dir import SkillsDirResult, ensure_project_skills_dir
 from .types import (
     ConfigDict,
     ProjectDict,
@@ -387,6 +388,33 @@ class ProjectManager:
                 "metadata": project.get("metadata", {}),
             },
         }
+
+    # ------------------------------------------------------------------
+    # The skills folder of the project
+    # ------------------------------------------------------------------
+
+    def ensure_skills_dir(self, path: Optional[str] = None) -> SkillsDirResult:
+        """
+        Create the ``.torvalds/skills`` folder under the root of the project.
+
+        The folder holds the procedures of the project, and it is local:
+        it is kept out of git, and it is created at the start-up of the
+        agent so that a skill can be copied into it.
+
+        The folder is named after the agent: a third-party repository may
+        carry a ``skills`` folder of its own, and the agent never writes
+        into it.
+
+        Args:
+            path: The root of the project.  Defaults to the root of the
+                workspace.
+
+        Returns:
+            What was done: the folder, whether it was created, and
+            whether the rule that keeps it out of git was written.
+        """
+        target = Path(path) if path else self.workspace_path
+        return ensure_project_skills_dir(target)
 
     # ------------------------------------------------------------------
     # Project Management

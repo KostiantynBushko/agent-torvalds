@@ -154,3 +154,27 @@ pr-body-backup-2026-10-27/
 # The project manager's workspace registration — it carries the
 # home directory of the operator, and it is never published.
 .agentworkspace.json
+
+# The local folder of the agent — the folder the agent writes the
+# procedures of the project into.  It is **local**: the procedures of a
+# project are the work of the machine that works in it, and they are
+# never published.
+#
+# The folder is named after the agent — `.torvalds/` — and not
+# `skills`: a third-party repository may carry a `skills` folder of its
+# own, and the agent must never take it for its own.
+#
+# The **whole** folder is ignored, not only its `skills` subfolder: it
+# is the private working directory of the agent on this machine, and
+# nothing that lives in it belongs to the repository.
+#
+# The skills that ship with the agent live under `assets/skills/` — they
+# are a part of the product, and they are tracked.  This rule is about
+# the folder of the *project*, and it holds for this repository as well:
+# the agent is developed with itself, and the folder of the project is
+# never in the way.
+#
+# The rule is anchored to the root of the repository: a folder of the
+# same name somewhere else — `docs/.torvalds/` — is not the folder of
+# the agent.
+/.torvalds/

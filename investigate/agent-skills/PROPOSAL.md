@@ -24,8 +24,8 @@ The catalog is **fetched on demand**.  The prompt carries **one line** — and
 only when there is at least one skill — the activation tool takes a **free
 string** instead of an enum of the names, and the catalog comes back as a
 *tool result* when the model calls `list_skills`.  The fixed cost of the
-feature is therefore **220 tokens, whatever the number of skills** (3.4% of the
-budget), and the conversation gets 3123 tokens instead of 2260.  The body of a
+feature is therefore **385 tokens, whatever the number of skills** (5.9% of the
+budget), and the conversation gets 2958 tokens instead of 2260.  The body of a
 skill is cut to a token limit, so that one long procedure cannot fill the
 window on its own.
 

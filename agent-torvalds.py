@@ -284,6 +284,7 @@ from project_manager.agent_project_manager_toolkit import (
     load_project,
     build_project_context,
     initialize_project_management,
+    ensure_project_skills_folder,
 )
 
 # ---------------------------------------------------------------------------
@@ -682,6 +683,7 @@ def create_agent(
     tools: Optional[List[FunctionTool]] = None,
     system_prompt: Optional[str] = None,
     callback_manager: Optional[CallbackManager] = None,
+    project_root: Optional[Path] = None,
 ):
     """
     Create and configure the Torvalds agent.
@@ -701,6 +703,10 @@ def create_agent(
                          with no ``callback_manager`` field — so it must be
                          bound to the LLM (see
                          ``components.stats_handler.bind_callback_manager``).
+        project_root: The path of the project the agent works in.  Its
+                      ``.torvalds/skills`` folder holds the local skills
+                      of the project, and they win over the ones of the
+                      operator.
 
     Returns:
         FunctionAgent instance
@@ -739,6 +745,7 @@ def create_agent(
         dirs=SKILLS_DIRS,
         catalog_in_prompt=SKILLS_CATALOG_IN_PROMPT,
         body_token_limit=SKILLS_BODY_TOKEN_LIMIT,
+        project_root=project_root,
     )
     if skills:
         console.print(
@@ -1376,8 +1383,19 @@ async def main():
     # ------------------------------------------------------------------
     # Project Path handling (Step 07) - Load a specific project
     # ------------------------------------------------------------------
+    # The path of the project the agent works in.  The skills of the
+    # project are the ones under the ``.torvalds/skills`` folder of that
+    # path, and they win over the skills of the operator — the rule is
+    # the same for a third-party repository, and it does not depend on
+    # what the repository is.  A repository that carries a ``skills``
+    # folder of its own is read as well, and the folder of the agent
+    # does not stand in its way.
+    project_root = (
+        Path(args.project_path).resolve() if args.project_path else Path.cwd()
+    )
+
     if args.project_path:
-        project_path = Path(args.project_path).resolve()
+        project_path = project_root
 
         if not project_path.exists():
             console.print(f"[red]Error: Project path does not exist: {project_path}[/red]")
@@ -1444,6 +1462,12 @@ async def main():
             console.print(f"[dim]Project context: {ctx.strip()}[/dim]")
         else:
             console.print("[dim]No projects configured in workspace[/dim]")
+
+    # The folder of the local skills of the project is created here, and
+    # it is kept out of git: the procedures of a project are local, and
+    # the folder has to be there when a skill is copied into it.  The
+    # project manager does it.
+    console.print(f"[dim]{ensure_project_skills_folder(str(project_root))}[/dim]")
 
     # Show active project if prompt injection is enabled
     if prompt_injection_enabled and prompt_engine:
@@ -1532,6 +1556,7 @@ async def main():
         top_k=args.top_k,
         system_prompt=system_prompt,
         tools=selected_tools,
+        project_root=project_root,
     )
 
     # Create shared EventConsumer instance

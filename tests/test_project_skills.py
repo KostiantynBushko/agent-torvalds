@@ -1,5 +1,6 @@
 """
-Tests for the skills **of this project** — the ones under ``skills/``.
+Tests for the skills **of this project** — the ones under
+``assets/skills/``.
 
 The feature is forgiving on purpose: a skill that cannot be read is
 skipped, and a skill without a name is skipped, so that a broken skill
@@ -13,11 +14,20 @@ with the project: that they are found, that each one has a name and a
 description, that the description says *when* the skill is worth loading,
 and that the body fits into the limit the feature cuts it to.
 
+They check the two rules that make a skill **travel**:
+
+* a skill names **no file of the repository it ships in** — the procedure
+  says where to look, and the agent reads the name from the project it
+  works in;
+* a skill names **no skill but a portable one** — the coupling between the
+  skills runs from the specific to the general.
+
 The tests of the feature itself are in ``tests/test_skills.py``.
 
 Category: Infrastructure
 """
 
+import re
 import unittest
 from pathlib import Path
 from typing import List
@@ -30,9 +40,20 @@ from components.skills import (
 )
 from components.tokens import count_tokens_of, get_tokenizer
 
-#: The root of the repository, and the skills of the project under it.
+#: The root of the repository, and the skills that ship with the agent
+#: under it.  They live under the **assets** and not under the root of
+#: the repository: the folder of the root holds the procedures of the
+#: project, and that folder is kept out of git.
 ROOT = Path(__file__).resolve().parent.parent
-PROJECT_SKILLS = ROOT / "skills"
+PROJECT_SKILLS = ROOT / "assets" / "skills"
+
+#: The skills that **travel** — the ones that describe a procedure of any
+#: software project, and not of a project of a kind.
+#:
+#: A skill may name one of these.  A skill that travels names none of the
+#: others: the coupling runs from the specific to the general, and a skill
+#: that names a skill of a project cannot leave that project.
+PORTABLE_SKILLS = {"develop"}
 
 
 def project_skills() -> List:
@@ -41,7 +62,7 @@ def project_skills() -> List:
 
 
 class TestTheSkillsOfTheProject(unittest.TestCase):
-    """The skills that ship with the repository, under ``skills/``."""
+    """The skills that ship with the repository, under ``assets/skills/``."""
 
     def setUp(self) -> None:
         self.skills = project_skills()
@@ -50,12 +71,12 @@ class TestTheSkillsOfTheProject(unittest.TestCase):
         """The repository holds at least one skill — the feature has material."""
         self.assertTrue(
             self.skills,
-            "There is no skill under skills/ — the project has nothing to "
-            "load, and the feature cannot be tried out.",
+            "There is no skill under assets/skills/ — the project has "
+            "nothing to load, and the feature cannot be tried out.",
         )
 
     def test_every_skill_is_found(self) -> None:
-        """Every folder under ``skills/`` is found by the discovery."""
+        """Every folder under ``assets/skills/`` is found by the discovery."""
         folders = sorted(
             entry.name
             for entry in PROJECT_SKILLS.iterdir()
@@ -147,12 +168,111 @@ class TestTheSkillsOfTheProject(unittest.TestCase):
                     f"The skill {skill.name} carries a user path: {findings}",
                 )
 
-    def test_the_skills_are_reachable_through_the_project_root(self) -> None:
-        """The default roots find the skills of the project, and the project wins.
+    def test_a_skill_names_only_a_portable_skill(self) -> None:
+        """The coupling between the skills runs from the specific to the general.
 
-        The agent runs in the working copy, so the second default root — the
-        ``skills`` folder of the directory the agent runs in — has to be the
-        one that carries the skills of the project.
+        A **portable** skill describes a procedure of *any* software
+        project.  Every other skill describes a procedure of a project of
+        a **kind** — a project with a gate, a project with a release, a
+        project that gives the agent toolkits — and it holds for every
+        project of that kind.
+
+        So a skill may name a portable one, and a portable one names
+        **none** of them: a skill that points at a skill of a project
+        cannot leave that project, because the procedure it points at is
+        not there.
+
+        A name of a skill is the name of its own — the path of a folder
+        (``investigate/<topic>/``) is a name of the project, and not the
+        name of the skill that works in it.
+        """
+        for skill in self.skills:
+            for other in self.skills:
+                if other.name == skill.name:
+                    continue
+                pattern = re.compile(
+                    rf"(?<![\w/]){re.escape(other.name)}(?![\w/-])"
+                )
+                self.assertNotRegex(
+                    skill.body,
+                    pattern,
+                    f"The skill {skill.name} names the skill {other.name}. "
+                    f"A skill may name only a portable one "
+                    f"({', '.join(sorted(PORTABLE_SKILLS))}) — the coupling "
+                    f"runs from the specific to the general, and not the "
+                    f"other way round.",
+                )
+
+    def test_every_skill_travels(self) -> None:
+        """A skill names no file of the repository it ships in.
+
+        A procedure that names a file of one repository cannot be used in
+        another one: the agent that loads it is left with a name it
+        cannot resolve.  So a skill names a **convention** — a
+        ``CHANGELOG.md``, a ``pyproject.toml`` — and says **where to
+        look** for the rest.
+
+        The check is a script, so that a third-party repository can run
+        it on the skills it ships: ``scripts/check_skill_portability.py``.
+        """
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "check_skill_portability",
+            ROOT / "scripts" / "check_skill_portability.py",
+        )
+        checker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(checker)
+
+        findings = checker.check(PROJECT_SKILLS, ROOT)
+        self.assertEqual(
+            [],
+            [str(finding) for finding in findings],
+            "A skill names a file of the repository, and does not travel.",
+        )
+
+    def test_the_portability_check_catches_a_coupling(self) -> None:
+        """The check must be able to fail — a gate that cannot fail is no gate.
+
+        A skill that names a file of the repository has to be caught, or
+        the rule is a sentence in a document and not a rule.
+        """
+        import importlib.util
+        import tempfile
+
+        spec = importlib.util.spec_from_file_location(
+            "check_skill_portability",
+            ROOT / "scripts" / "check_skill_portability.py",
+        )
+        checker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(checker)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            skills_root = Path(tmp) / "skills"
+            folder = skills_root / "coupled"
+            folder.mkdir(parents=True)
+            (folder / "SKILL.md").write_text(
+                "---\nname: coupled\ndescription: It names a file.\n---\n\n"
+                "Run `scripts/ci_test_gate.py` before the commit.\n",
+                encoding="utf-8",
+            )
+
+            findings = checker.check(skills_root, ROOT)
+
+        self.assertTrue(
+            findings,
+            "The portability check found nothing in a skill that names a "
+            "file of the repository — the check cannot fail, and it is no "
+            "check at all.",
+        )
+        self.assertIn("ci_test_gate.py", str(findings[0]))
+
+    def test_the_skills_are_reachable_through_the_project_root(self) -> None:
+        """The default roots find the skills that ship with the agent.
+
+        The skills live under the **assets** — they are a part of the
+        product — and the default roots carry them, so that the agent
+        has its procedures whatever the project it works in is.
         """
         from components.skills import default_skill_roots
 

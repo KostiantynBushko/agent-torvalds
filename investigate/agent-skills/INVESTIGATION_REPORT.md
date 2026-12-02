@@ -121,7 +121,7 @@ procedure.
 | the prompt | the whole catalog | one line (50 tokens) |
 | the activation tool | an enum of the names | a free string |
 | the catalog | in the prompt | a tool *result* |
-| the fixed cost | 45 tokens **per skill** | 220 tokens, **whatever the number** |
+| the fixed cost | 45 tokens **per skill** | 385 tokens, **whatever the number** |
 
 Three parts:
 
@@ -143,21 +143,26 @@ The measured result:
 
 ```
   skills   prompt   schemas    fixed
-       1       50       170      220
-       5       50       170      220
-      10       50       170      220
-      20       50       170      220
-      50       50       170      220
+       1       50       335      385
+       5       50       335      385
+      10       50       335      385
+      20       50       335      385
+      50       50       335      385
 
-the fixed cost, 20 skills      : 220
+the fixed cost, 20 skills      : 385
 the fixed cost before the fix  : 1083
-what the fix saves             : 863
-share of the budget            : 3.4%
-left for the conversation      : 3123
+what the fix saves             : 698
+share of the budget            : 5.9%
+left for the conversation      : 2958
 ```
 
-The conversation gets **3123 tokens instead of 2260** — 38% more room — and
+The conversation gets **2958 tokens instead of 2260** — 31% more room — and
 the number does not change when the operator writes another skill.
+
+The schemas are the three tools of the feature — `list_skills`,
+`activate_skill` and `install_skill`, the one that copies a skill into the
+project.  The third one is the price of the folder of the project: it is
+what fills it, and it costs what a tool schema costs.
 
 ### 4.1 The three defects that are fixed with it
 
@@ -200,15 +205,21 @@ description: Deploy this project to the remote host over SSH.
 2. Build the image.
 ```
 
-Two roots, in this order:
+Three roots, in this order:
 
-1. `~/.config/torvalds/skills` — the skills of the operator, next to the
+1. `<agent>/assets/skills` — the skills that **ship with the agent**;
+2. `~/.config/torvalds/skills` — the skills of the operator, next to the
    configuration file;
-2. `<project>/skills` — the skills of the project.
+3. `<project>/skills` — the skills of the project.
 
 A skill of the project **overrides** a skill of the operator with the same name:
 the project is the more specific context, and a procedure that is part of the
 project is the one that describes the project.
+
+The folder of the project is **local**: it is created at the start-up by the
+project manager, and it is kept out of git.  The skills that ship with the
+agent live under the **assets**, and they are tracked — the two are separate,
+so that the agent can be developed with itself.
 
 ---
 
@@ -216,11 +227,11 @@ project is the one that describes the project.
 
 ```console
 $ .venv/bin/python -m pytest tests/test_skills.py -q
-40 passed
+61 passed
 
 $ .venv/bin/python investigate/agent-skills/probe_skill_costs.py
 ...
-the fixed cost, 20 skills      : 220
+the fixed cost, 20 skills      : 385
 the fixed cost before the fix  : 1083
 ```
 

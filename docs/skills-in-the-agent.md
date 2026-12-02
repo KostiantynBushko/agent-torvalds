@@ -11,12 +11,13 @@ Everything here was measured, not assumed.  The probe is
 
 ---
 
-## The two tools are always there
+## The three tools are always there
 
 The agent of this project has a **tool retriever**: the tools are picked on
 demand, by the meaning of the question — eight of them, out of twenty-seven.
-The skill tools (`list_skills` and `activate_skill`) are **not** picked that
-way.  They are always there, and the two lists are merged.
+The skill tools (`list_skills`, `activate_skill` and `install_skill`) are
+**not** picked that way.  They are always there, and the two lists are
+merged.
 
 That is not a preference.  The retriever is asked **twice** per turn, with two
 different questions:
@@ -38,7 +39,7 @@ orchestrators, and `create_agent_with_retriever(..., tools=skill_tools)` on
 the retriever path, where the skill tools are the ones that are always there
 and the retriever adds its own on top.
 
-The cost of that is small and constant: the two schemas are sent with every
+The cost of that is small and constant: the three schemas are sent with every
 request, and the context guard counts them with the other tools.
 
 ---
@@ -121,6 +122,6 @@ has to be told again what the procedure was if it is asked again.
 * [`docs/skills.md`](skills.md) — how to write a skill, and the four settings
 * [`investigate/skills-in-function-agent/INVESTIGATION_REPORT.md`](../investigate/skills-in-function-agent/INVESTIGATION_REPORT.md) —
   the investigation, with the probe output
-* [`components/skills_tools.py`](../components/skills_tools.py) — the two tools
+* [`components/skills_tools.py`](../components/skills_tools.py) — the three tools
 * [`components/hitl_agent.py`](../components/hitl_agent.py) — the agent that
   assembles the prompt and trims the scratchpad

@@ -6,8 +6,10 @@ release*, *the way this database is migrated*.  The agent reads the skill when
 the task calls for it, and does not carry it in the prompt the rest of the
 time.
 
-The agent starts with no skill at all.  The feature costs **nothing** until
-you write one.
+The agent ships with **five** skills of its own — the procedures that any
+software project needs — and the feature costs a **constant**: the schemas
+of three tools and one line in the prompt, whether there are two skills or
+two hundred.
 
 ---
 
@@ -47,51 +49,175 @@ as a document for a human.
 
 ## Where the skills live
 
-Two roots, in this order:
+The roots are read in the order of their **priority** — a root that comes
+later replaces a skill of an earlier root that carries the same name:
 
 | root | what it holds |
 |---|---|
+| `<agent>/assets/skills` | the skills that **ship with the agent** |
 | `~/.config/torvalds/skills` | your own skills, next to the configuration file |
-| `<project>/skills` | the skills of the project the agent works in |
+| the roots of the `skills.dirs` option | packs of skills that come from elsewhere: a third-party repository, a shared folder |
+| `<project>/skills` | the skills of the **project itself** — a third-party repository may ship procedures of its own under that name |
+| `<project>/.torvalds/skills` | the **local** skills of the project — what you write on this machine, and what the agent copies into it |
 
 A skill of the project **overrides** a skill of yours with the same name: the
 project is the more specific context, and a procedure that is part of the
 project is the one that describes it.
 
-The roots can be changed with the **option** `skills.dirs` of the
-`[skills]` section of the configuration file — a list of directories
-separated by a colon:
+The agent looks for the folders **under the path of the project it works in**,
+at start-up, and the local folder of the project wins over everything else.
+The rule is the same for every project: a **third-party** repository brings
+its own procedures under its own `skills` folder, they are found, and they
+override the ones of the operator with the same name.
+
+### The assets, the folder of the project, and the folder of the agent
+
+The three folders are **separate on purpose**:
+
+| folder | what it holds | is it tracked? |
+|---|---|---|
+| `assets/skills/` | the procedures that **ship with the agent** — `develop`, `run-tests`, `release`, `investigate`, `add-toolkit` | **yes** — they are a part of the product |
+| `<project>/skills/` | the procedures of the **project itself** — what a third-party repository ships under that name | **it belongs to the repository** — the agent never writes into it |
+| `<project>/.torvalds/skills/` | the procedures of **this** project on **this** machine — what the operator wrote, what was copied into it | **no** — the folder is local |
+
+The folder of the agent is created at the start-up, by the **project
+manager**, and it is kept out of git: the procedures of a project are the
+work of the machine that works in it, and they are never published.  The
+rule is written into the `.gitignore` of the project — unless the repository
+**tracks** that folder, which is the case of a repository that ships
+procedures of its own under that name.  A repository that owns the folder
+keeps it.
+
+The folder is named **after the agent** — `.torvalds/skills` — and not
+`skills`.  A third-party repository may carry a `skills` folder of its own,
+and a folder of the agent under the same name would take those procedures
+for its own — and would keep them out of git while the repository owns
+them.  With the two folders apart, both are read: the procedures of the
+repository are found, and the copy of the agent wins over them.
+
+The split is what lets the agent be developed with itself: the folder of
+the project of this repository is gitignored, and the skills that ship with
+the agent are tracked under `assets/skills/`.  The two never stand in each
+other's way.
+
+### The folder of the older layout
+
+The local folder of the skills used to be `<project>/skills`.  A project
+that was worked in carries the procedures of its operator in it, and the
+repository **ignored** that folder — that is how the agent kept it local.
+The start-up moves it into `.torvalds/skills`, and says so.
+
+A folder that the repository **tracks** is left alone: it belongs to the
+repository, and the procedures it ships are read where they stand.  So is a
+folder that the repository does not ignore — that one was never the folder
+of the agent.
+
+Extra roots are added with the **option** `skills.dirs` of the `[skills]`
+section of the configuration file — a list of directories separated by a
+colon:
 
 ```toml
 [skills]
-dirs = "~/.config/torvalds/skills:./skills:/opt/shared/skills"
+dirs = "~/.config/torvalds/skills:/opt/shared/skills"
 ```
+
+The option **adds** roots; it never removes one.  Your own skills and the
+skills of the project are looked for whatever the option says.
 
 ---
 
-## The skills of this project
+## The skills that ship with the agent
 
-This repository carries five skills of its own, under `skills/`.  They are
-the procedures of this project — the ones that are too long to keep in the
-prompt and too rare to be worth a tool:
+This repository carries five skills of its own, under `assets/skills/`.  They
+are the procedures that **ship with the agent** — the ones that are too long
+to keep in the prompt and too rare to be worth a tool:
 
 | skill | what it is for |
 |---|---|
 | `develop` | the order of a change, from the request to the pull request |
-| `run-tests` | how to run the suite, and how to read a run that ends in "39 failed" |
-| `release` | the release checklist, and the two files that declare the version |
+| `run-tests` | how to run the suite of a project, and how to read a run that carries known failures |
+| `release` | the release checklist, and the places where a project declares its version |
 | `investigate` | the shape of an investigation folder, and the rule that the probe is read-only |
-| `add-toolkit` | the layout of a toolkit, and the four steps nobody skips |
+| `add-toolkit` | how a toolkit is added to a project that gives the agent tools |
 
-They are found by the second default root, so they are loaded whenever the
-agent works in this repository.  A skill of the operator with the same name
-is overridden by them: the procedure of the project is the one that
-describes the project.
+They are found by the **assets** of the agent, so they are loaded wherever
+the agent works.  A skill of the operator with the same name overrides them,
+and a skill of the project overrides both: the procedure of the project is
+the one that describes the project.
+
+To work on one of them **in this project**, copy it into the folder of the
+project — the `install_skill` tool does it, and the copy is the one that
+wins:
+
+```
+>>> install_skill(name="develop")
+The skill 'develop' was copied into the project, under
+'.torvalds/skills/develop'.  It wins over the one it was copied from.
+```
+
+### A skill travels
+
+A skill is a **procedure**, and a procedure is only useful where the things
+it speaks of exist.  So a skill names **no file of the repository it ships
+in**: the gate script, the baseline of the suite, the files that declare
+the version, the layout of the toolkits — none of them is written down.
+
+What a skill names instead is one of two things:
+
+| what it names | what it is |
+|---|---|
+| a **convention** | a name that a kind of project may use — a `CHANGELOG.md`, a `pyproject.toml`, a `README.md` |
+| a **place to look** | where the file of the project is found — the workflow files, the task file, the scripts folder |
+
+The agent reads the name from the project it works in.  That is what makes
+the skill reusable: the procedure holds in the next project too, because it
+never assumed this one.
+
+The rule is checked by `scripts/check_skill_portability.py` — a script, so
+that a **third-party** repository can run it on the skills it ships:
+
+```bash
+python scripts/check_skill_portability.py
+python scripts/check_skill_portability.py /path/to/other/project
+```
+
+and by `tests/test_project_skills.py`, which runs it over `assets/skills/`.
+
+### A skill names only a portable skill
+
+The skills of this project are of two kinds:
+
+| kind | what it describes | what it may name |
+|---|---|---|
+| **portable** | a procedure of **any** software project — `develop` is the one | **nothing** |
+| **of a kind** | a procedure of every project of that kind — a project with a gate (`run-tests`), a project with a release (`release`), a project that keeps investigations (`investigate`), a project that gives the agent toolkits (`add-toolkit`) | a portable one |
+
+The coupling runs one way only.  A skill of a kind may name a portable one
+— `add-toolkit` may say that the change is carried through `develop` — and
+a portable one names **none** of them.  A skill that names a skill of a
+project cannot leave that project: it points the agent at a procedure that
+is not there.
+
+The reason is in the two kinds themselves.  `develop` describes the order of
+a change in *any* software project, and the procedures it pointed at were
+the facts of this repository — the failures of its suite, the files that
+declare its version, the layout of its toolkits.  The portable skill names
+the **tools** instead — `list_skills` and `activate_skill` — and the skill
+that covers the task: the catalog is fetched on demand, and the agent reads
+the description of a skill before it loads it.
+
+The rule is checked by `tests/test_project_skills.py`: every name that a
+skill carries must be a portable one.
 
 `tests/test_project_skills.py` guards them.  The feature skips a skill that
 cannot be read — the right behaviour for a skill the operator writes on the
 machine, but it makes a broken skill in the **repository** invisible.  The
-tests are the eyes for that case.
+tests are the eyes for that case.  They check that every skill is found,
+that each one has a name and a description, that the description says
+*when* the skill is worth loading, that the body fits into the limit the
+feature cuts it to, that no skill carries the path of a home directory,
+that no skill names a file of this repository, and that a skill names only
+a portable one.
 
 ---
 
@@ -103,6 +229,7 @@ enables it.  It is there, and the agent finds it when it starts.
 | | what |
 |---|---|
 | **add** | a folder with a `SKILL.md` in it, under one of the roots |
+| **copy into the project** | `install_skill` — the skill is written into `<project>/.torvalds/skills/`, and the copy wins |
 | **change** | edit the `SKILL.md` — it is read again at the next start |
 | **remove** | delete the folder |
 | **override** | a skill of the project replaces a skill of the operator with the same name |
@@ -130,19 +257,27 @@ $ .venv/bin/python -c "from components.skills import discover_skills, default_sk
 ['add-toolkit', 'develop', 'investigate', 'release', 'run-tests']
 ```
 
-The second root is the `skills` folder of the directory the command runs
-in, so the command belongs to the root of the project.
+The first root is the **assets** of the agent — the skills that ship with
+it — and the last one is the `.torvalds/skills` folder of the directory the
+command runs in, so the command belongs to the root of the project.
 
 ---
 
 ## How the agent uses them
 
-The agent gets two tools:
+The agent gets three tools:
 
 | tool | what it does |
 |---|---|
 | `list_skills` | returns the catalog — the name of every skill and what it is for |
 | `activate_skill` | returns the body of one skill, cut to the token limit |
+| `install_skill` | copies a skill into the `.torvalds/skills` folder of the project, where it wins over the one it was copied from |
+
+The third tool is the one that fills the folder of the project: the skills
+that ship with the agent are in the assets, and a copy of one of them — or
+of a third-party skill — is written into the project when the operator asks
+for it.  A copy that is already there is not written again, unless the
+copy is asked for with `overwrite`.
 
 The **catalog is not in the prompt**.  It is fetched when the model asks for
 it, so the prompt does not grow with the number of skills you write.  The
@@ -160,7 +295,7 @@ The measurement is in
 [`investigate/agent-skills/INVESTIGATION_REPORT.md`](../investigate/agent-skills/INVESTIGATION_REPORT.md):
 a catalog of twenty skills in the prompt costs **1083 tokens on every
 request** — 16.5% of the prompt budget of an 8192-token window.  As it is
-implemented, the feature costs **220 tokens**, whether you have one skill or
+implemented, the feature costs **385 tokens**, whether you have one skill or
 fifty.
 
 ---
@@ -174,7 +309,7 @@ The feature is steered by **four options**.  They live in the
 ```toml
 [skills]
 enabled = true
-dirs = "~/.config/torvalds/skills:./skills"
+dirs = "~/.config/torvalds/skills:/opt/shared/skills"
 catalog_in_prompt = false
 body_token_limit = 2000
 ```
@@ -215,11 +350,16 @@ Three layers, and the one that is highest wins:
 | **the configuration file** | edit the option in the `[skills]` section of `~/.config/torvalds/config.toml` | the default |
 | **the built-in default** | nothing to do | — |
 
+The **assets** of the agent are not a setting: they are always read, and
+they are the lowest priority of the roots.  The folders of the project are
+not settings either: they are created at the start-up, and the local one is
+the last root.
+
 Every option has its environment variable:
 
 ```bash
 export TORVALDS_SKILLS_ENABLED=true
-export TORVALDS_SKILLS_DIRS="$HOME/.config/torvalds/skills:./skills"
+export TORVALDS_SKILLS_DIRS="$HOME/.config/torvalds/skills:/opt/shared/skills"
 export TORVALDS_SKILLS_CATALOG_IN_PROMPT=false
 export TORVALDS_SKILLS_BODY_TOKEN_LIMIT=2000
 ```
@@ -256,13 +396,15 @@ it — the same change, typed into the chat.
 | I want to… | the option | the line in the file | the command |
 |---|---|---|---|
 | turn the feature off | `skills.enabled` | `enabled = false` | `\config skills.enabled false` |
-| look in my own folder only | `skills.dirs` | `dirs = "~/.config/torvalds/skills"` | `\config skills.dirs ~/.config/torvalds/skills` |
+| add a pack of skills from elsewhere | `skills.dirs` | `dirs = "/opt/shared/skills"` | `\config skills.dirs /opt/shared/skills` |
 | let the model see the catalog without a tool call | `skills.catalog_in_prompt` | `catalog_in_prompt = true` | `\config skills.catalog_in_prompt true` |
 | let a long procedure through | `skills.body_token_limit` | `body_token_limit = 6000` | `\config skills.body_token_limit 6000` |
 
 The value of `skills.dirs` is a list of folders separated by a colon —
-`~/.config/torvalds/skills:./skills` — and the **last** one wins when two
-roots carry a skill with the same name.
+`~/.config/torvalds/skills:/opt/shared/skills` — and among those packs the
+**last** one wins when two of them carry a skill with the same name.  The
+local skills of the project win over every pack: the option adds roots, it
+never removes one.
 
 ### `skills.catalog_in_prompt`
 
@@ -356,4 +498,5 @@ skill costs once it is loaded, are in
 * [`investigate/agent-skills/PROPOSAL.md`](../investigate/agent-skills/PROPOSAL.md) — what the change does
 * [`investigate/skills-in-function-agent/INVESTIGATION_REPORT.md`](../investigate/skills-in-function-agent/INVESTIGATION_REPORT.md) — where a skill has to live, and what it costs
 * [`components/skills.py`](../components/skills.py) — the library half
-* [`components/skills_tools.py`](../components/skills_tools.py) — the two tools
+* [`components/skills_tools.py`](../components/skills_tools.py) — the three tools
+* [`project_manager/skills_dir.py`](../project_manager/skills_dir.py) — the folder of the agent, the rule that keeps it local, and the move of the older layout

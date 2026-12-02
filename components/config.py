@@ -409,11 +409,15 @@ SETTINGS: tuple[Setting, ...] = (
     # -- the skills -------------------------------------------------------
     Setting("skills.enabled", "TORVALDS_SKILLS_ENABLED",
             True, KIND_BOOLEAN,
-            "Load the skills of the operator and of the project."),
+            "Load the skills that ship with the agent, the skills of the "
+            "operator and the skills of the project."),
     Setting("skills.dirs", "TORVALDS_SKILLS_DIRS",
             None, KIND_STRING,
-            "The folders the skills are looked for in, separated by a colon.",
-            example="~/.config/torvalds/skills:./skills"),
+            "Extra folders the skills are looked for in, separated by a "
+            "colon.  They are added to the skills of the operator and to "
+            "the skills of the project, and they lose against the local "
+            "skills of the project.",
+            example="~/.config/torvalds/skills:/opt/shared/skills"),
     Setting("skills.catalog_in_prompt", "TORVALDS_SKILLS_CATALOG_IN_PROMPT",
             False, KIND_BOOLEAN,
             "List the skills in the system prompt instead of on demand."),

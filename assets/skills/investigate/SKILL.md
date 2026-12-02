@@ -6,10 +6,13 @@ description: Investigate a question about this project and write the report. Use
 # Investigate
 
 An investigation is a **question, evidence, and a report** that the evidence
-supports.  The work lives in `investigate/<topic>/`, and the question is
-answered before the code is changed.
+supports.  The question is answered before the code is changed.
 
 ## The folder
+
+The work lives in a folder named after the topic, in the folder the project
+keeps such work in — `investigate/` is the name this procedure uses, and a
+project that keeps its investigations elsewhere keeps them there.
 
 ```
 investigate/<topic>/
@@ -18,9 +21,9 @@ investigate/<topic>/
 └── <probe>.py             # the script that produces the evidence
 ```
 
-The topic is the name of the question, not the name of the fix:
-`investigate/agent-skills/`, `investigate/context-window-proof/`,
-`investigate/apt-toolkit-module/`.
+The topic is the name of the question, not the name of the fix: a skill
+that is too expensive in the prompt, the cost of a context window, the
+module that cannot be imported.
 
 `PROPOSAL.md` is optional — it is written before the work, when there is
 something to propose.  `IMPLEMENTATION_PLAN.md` and `REQUIREMENTS.md` are
@@ -37,7 +40,7 @@ measurement that cannot be reproduced is not a measurement.
 The report names the probe at the top, next to the question:
 
 ```markdown
-**Probe:** [`probe_skill_costs.py`](probe_skill_costs.py) — read-only, prints the
+**Probe:** [`probe_costs.py`](probe_costs.py) — read-only, prints the
 cost of the catalog in tokens.
 ```
 
@@ -46,7 +49,7 @@ are the numbers the probe printed — not numbers written from memory.
 
 ## The shape of the report
 
-The reports of this project follow the same shape:
+The report follows the same shape:
 
 ```markdown
 # Investigation Report: <the question, as a sentence>
@@ -83,6 +86,7 @@ recommends, and what it costs to accept.
   defect in terms of what the user sees, not in terms of the function that
   raises it.
 * **The changelog entry links the folder.**  The entry in `CHANGELOG.md`
-  says what changed and points at `investigate/<topic>/` for the evidence.
+  says what changed and points at the folder of the investigation for the
+  evidence.
 * **The work that follows the report is a separate change**, with its own
   branch and its own pull request.
