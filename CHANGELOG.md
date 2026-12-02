@@ -6,6 +6,65 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+#### The process monitor — `core/proc`
+
+- **The agent runs commands, and nothing in the project knew what they
+  cost.**  The CPU and the memory of the process the operator talks to
+  were never measured; the children the agent starts were counted
+  nowhere; and the one place the project did look at the machine —
+  `get_system_info()` — answered "how is the machine doing" by
+  **starting four processes** (`uname -a`, `lscpu`, `free -h`,
+  `df -h`).  It paid for the answer it gave.
+
+- **The module `core/proc` reads the tree and says what it costs.**  It
+  reports the CPU, the memory, the I/O and the state of a process and
+  of every process below it, and the total of the tree counts the
+  children with the process.
+
+- **The rules the interface keeps are the reason it looks the way it
+  does:**
+  - a **share needs two samples** — the first one has `percent = None`
+    and `warm = False`, and the module never invents a zero for a
+    number it does not have;
+  - **one core is 100 %**, the convention of `ps` and of `top`;
+  - **a field that may not be read is `None`**, the sample carries
+    `complete = False` and the snapshot carries a warning;
+  - **the identity of a process is `(pid, start_time_ticks)`** — a pid
+    the kernel gave to another process is not the process it was;
+  - **a zombie holds nothing** — its memory is zero and it is left out
+    of the memory of the tree, and the CPU it burned is still its own;
+  - **a process that was re-parented stays in the tree** — the kernel
+    gives the children of a dead process to the nearest subreaper, and
+    the child that keeps working is exactly the one a naive reading of
+    `/proc` loses;
+  - **a process that is gone is reported one last time**, with the
+    numbers it had — a command that ran and ended still shows what it
+    cost.
+
+- **The memory of a tree has two numbers, and they are not the same.**
+  `pss_bytes` is the truthful total; `rss_bytes` is the cheap one, and
+  it counts the shared pages once per process — in the measurement of
+  the investigation, two processes that shared an interpreter counted
+  19 540 kB of RSS and 7 393 kB of PSS, a factor of **2.6**.  Both are
+  carried, and the README of the module says which is which.
+
+- **The module is built on a seam.**  `ProcessReader` is the protocol a
+  backend implements, and the reader of `/proc` is the reference
+  implementation of it.  The reader returns **raw facts** and never an
+  interpretation; the model, the monitor and the machine are written
+  against the protocol, not against the reader.  A backend built in
+  another language replaces the reader and nothing else.
+
+- **The tests are of two kinds:** against a **synthetic** `/proc` — a
+  directory of files, and not one process is started — and against a
+  **real tree**, where the CPU that is measured is compared with the
+  CPU that `ps` reports, the way the probe of the investigation
+  compares them.
+
+- **The evidence:** `investigate/process-monitoring/INVESTIGATION_REPORT.md`,
+  the proposal `docs/proposals/process_monitoring.md`, and the probe
+  `investigate/process-monitoring/probe_proc_capabilities.py`.
+
 #### The tools that are loaded are named on the screen of the tools
 
 - **The operator asked on 2026-11-27** to see the tools that are

@@ -39,7 +39,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 #: The directories pytest collects, read from ``pytest.ini``.
 TESTPATHS = (
-    "tests chat_manager/tests deploy/tests "
+    "tests chat_manager/tests core/proc/tests deploy/tests "
     "toolkits/MikroTik-RouterOS/tests toolkits/shodan-toolkit/tests "
     "toolkits/math-toolkit/tests toolkits/git-toolkit/tests "
     "toolkits/github-toolkit/tests toolkits/os-toolkit/tests "
