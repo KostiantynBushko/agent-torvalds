@@ -128,6 +128,7 @@ exist.
 | | |
 | :--- | :--- |
 | The configuration file | [../configuration.md](../configuration.md) |
+| The state file — what the agent remembers | [../state.md](../state.md) |
 | The logging | [../logging.md](../logging.md) |
 | The skills | [../skills.md](../skills.md) |
 | The design proposals | [../proposals/](../proposals/) |

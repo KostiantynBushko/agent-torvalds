@@ -135,6 +135,17 @@ COMMAND_SPECS: Tuple[CommandSpec, ...] = (
         feature=FEATURE_TUI,
     ),
     CommandSpec(
+        name="\\state",
+        description=(
+            "Show the effective state of the agent - the panes of the TUI "
+            "and everything else it remembers - and the file every value "
+            "came from."
+        ),
+        usage="\\state [key | forget <key> | forget all]",
+        category="General",
+        feature=FEATURE_TUI,
+    ),
+    CommandSpec(
         name="\\exit",
         description="Exit the Torvalds agent session.",
         usage="\\exit",

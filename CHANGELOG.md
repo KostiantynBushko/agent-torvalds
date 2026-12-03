@@ -6,6 +6,28 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+#### The panes of the TUI are remembered — the state of the agent is a file
+
+- **The operator asked on 2026-12-02** for the panes to be remembered
+  between the runs.
+
+- **The state of the agent is a file of its own** —
+  `~/.local/state/torvalds/state.json`.  The project may have one —
+  `<project>/.torvalds/state.json` — which wins, key by key, and is
+  never created.
+
+- **The names are the ones the operator reads** — `sidebar_view`:
+  `telemetry`, `process` or `none`; `progress_pane`: `true` or
+  `false`.  The panes are restored before the first toggle and saved
+  when they change; a bad value is refused with a word.
+
+- **`\state`** — the effective state and where it came from.
+  **`\state forget`** — the agent forgets on command, and the panes
+  follow.
+
+- **The documentation** — `docs/state.md`.  **The tests** —
+  `tests/test_state.py`, `tests/test_tui_state_persistence.py`.
+
 #### The process monitor — `core/proc`
 
 - **The module `core/proc` reads the tree and says what it costs.**  It

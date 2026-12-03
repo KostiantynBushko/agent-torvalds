@@ -33,6 +33,41 @@ logger = logging.getLogger(__name__)
 #: one leaves the place to it.
 SIDEBAR_VIEWS: tuple = ("telemetry_pane", "process_pane")
 
+#: The names the state file uses for the views of the bottom of the
+#: sidebar.
+#:
+#: The name of a view is the one the operator reads on the screen, and
+#: not the name of the pane in the layout: the file of the state is
+#: read by a human as well, and by an agent of another version.
+SIDEBAR_VIEW_TELEMETRY = "telemetry"
+SIDEBAR_VIEW_PROCESS = "process"
+SIDEBAR_VIEW_NONE = "none"
+
+#: The panes that are hidden when a view of the bottom of the sidebar
+#: is on the screen.
+#:
+#: ``"none"`` is a value and not a mistake: the operator may hide both
+#: views, and the layout has to survive it.
+HIDDEN_BY_VIEW: Dict[str, tuple] = {
+    SIDEBAR_VIEW_TELEMETRY: ("process_pane",),
+    SIDEBAR_VIEW_PROCESS: ("telemetry_pane",),
+    SIDEBAR_VIEW_NONE: ("telemetry_pane", "process_pane"),
+}
+
+#: The keys of the state file that carry the panes.
+KEY_SIDEBAR_VIEW = "ui.sidebar_view"
+KEY_PROGRESS_PANE = "ui.progress_pane"
+
+#: The panes that are hidden when the agent starts.
+#:
+#: The telemetry is on the screen, the progress pane is on the screen,
+#: and the processes are hidden: the pane the operator opens with a
+#: key.
+#:
+#: It is the base the state is applied on top of, and it is what the
+#: panes go back to when the agent forgets what it remembered.
+DEFAULT_HIDDEN_PANES: Set[str] = {"process_pane"}
+
 #: How many tasks the stack of the run keeps.  The oldest one falls
 #: off the bottom of the stack when the stack is full: the pane shows
 #: six of them, and the rest of the stack is the history the operator
@@ -408,7 +443,7 @@ class TuiState:
         # place of the telemetry pane, and a pane nobody asked for is
         # a pane that takes the place of the one they did ask for.
         # The operator asks for it with a key.
-        self.hidden_panes: Set[str] = {"process_pane"}
+        self.hidden_panes: Set[str] = set(DEFAULT_HIDDEN_PANES)
         # The scroll of every pane that can be scrolled.  Every pane
         # carries its own: the operator reads the document pane and the
         # progress pane at the same time, and one window does not move
@@ -971,6 +1006,93 @@ class TuiState:
             else:
                 self.hidden_panes.add(pane)
             return pane not in self.hidden_panes
+
+    def pane_state(self) -> Dict[str, Any]:
+        """The state of the panes, in the words of the state file.
+
+        The two keys are the ones the file of the state carries: the
+        view of the bottom of the sidebar that is on the screen, and
+        whether the progress pane is on the screen.
+
+        The names are the ones the operator reads, and not the names of
+        the panes in the layout.  The file of the state may be written
+        by hand, and it has to be readable by a human.
+
+        Returns:
+            The two keys, and their values.
+        """
+        hidden = self.hidden_panes
+
+        if "telemetry_pane" in hidden and "process_pane" in hidden:
+            view = SIDEBAR_VIEW_NONE
+        elif "process_pane" in hidden:
+            # The telemetry is the one that is on the screen.
+            view = SIDEBAR_VIEW_TELEMETRY
+        else:
+            view = SIDEBAR_VIEW_PROCESS
+
+        return {
+            KEY_SIDEBAR_VIEW: view,
+            KEY_PROGRESS_PANE: "progress_pane" not in hidden,
+        }
+
+    def restore_panes(self, state: Any) -> List[str]:
+        """Apply the panes of the state.
+
+        The panes the state carries are applied **on top of the
+        default**: a key the state does not carry leaves the default
+        alone, and a key it carries as ``null`` falls back to the
+        default and not to the global file.
+
+        The base is the default and not the panes that are on the
+        screen: the method is called twice — when the agent starts, and
+        when the agent forgets what it remembered — and the second
+        call has to go back to where the first one started.
+
+        A value that cannot be used is a **problem**, not a failure:
+        the default stands, and the operator is told.
+
+        Args:
+            state: The state of the agent -- a
+                ``components.state.State``.
+
+        Returns:
+            The problems the state carried.
+        """
+        problems: List[str] = []
+
+        hidden = set(DEFAULT_HIDDEN_PANES)
+
+        view = state.get(KEY_SIDEBAR_VIEW)
+        if view is not None:
+            panes = HIDDEN_BY_VIEW.get(str(view))
+            if panes is None:
+                problems.append(
+                    f"the state asks for the view {view!r} — it is not one "
+                    f"of {', '.join(HIDDEN_BY_VIEW)} — the default stands"
+                )
+            else:
+                for pane in SIDEBAR_VIEWS:
+                    hidden.discard(pane)
+                hidden.update(panes)
+
+        progress = state.get(KEY_PROGRESS_PANE)
+        if progress is not None:
+            if not isinstance(progress, bool):
+                problems.append(
+                    f"the state asks for {KEY_PROGRESS_PANE} = "
+                    f"{progress!r} — it must be true or false — the "
+                    f"default stands"
+                )
+            elif progress:
+                hidden.discard("progress_pane")
+            else:
+                hidden.add("progress_pane")
+
+        with self._lock:
+            self.hidden_panes = hidden
+
+        return problems
 
     def scroll_of(self, focus: str) -> PaneScroll:
         """The scroll of a pane.

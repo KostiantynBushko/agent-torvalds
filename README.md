@@ -53,6 +53,7 @@ The project documentation:
 | Continuous integration — the CI test gate and the known-failure baseline | [docs/ci.md](docs/ci.md) |
 | Local LLM setup — install Ollama, pull the models, run the agent | [docs/ollama-setup.md](docs/ollama-setup.md) |
 | Agent Skills — the procedures the agent loads on demand, and how to write one | [docs/skills.md](docs/skills.md) |
+| The state file — what the agent remembers between the runs | [docs/state.md](docs/state.md) |
 | MikroTik RouterOS Toolkit — the end-user reference | [docs/mikrotik-toolkit.md](docs/mikrotik-toolkit.md) |
 | Shodan Toolkit — the end-user reference | [docs/shodan-toolkit.md](docs/shodan-toolkit.md) |
 | The multi-window console — the TUI, its panes, and its keys | [docs/tui/](docs/tui/) |

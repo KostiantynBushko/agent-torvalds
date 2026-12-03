@@ -268,6 +268,7 @@ from components.ollama_config import apply_context_window, get_ollama_base_url
 from components.system_prompt import SYSTEM_PROMPT_TEMPLATE
 from components.config import config
 from components.config_view import handle_config
+from components.state import State
 from components.console_output import print_verbatim
 from components.skills_tools import build_skills
 from components.file_logging import (
@@ -1882,6 +1883,21 @@ async def main():
 
     # Create thread-safe TUI state
     tui_state = TuiState()
+
+    # The panes of the last run are restored: the operator hid the
+    # processes of the agent, and the next start shows them again.
+    #
+    # The state is a file of its own -- the configuration file is the
+    # operator's -- and the file of the project wins over the global
+    # one when it is there.
+    state_store = State(project_root=project_root)
+
+    # A value the state carries and the panes cannot use is a warning
+    # and not a failure: the default stands, and the operator is told
+    # at the start of the session.
+    for problem in tui_state.restore_panes(state_store):
+        state_store.problems.append(problem)
+
     tui_state.model_name = MODEL
     if args.select:
         # The count of the tools is on the row of the tools; the mode
@@ -2050,6 +2066,9 @@ async def main():
         # waits for the answer instead of working in the session that
         # was active last.
         select_session_at_startup=not args.no_session_select,
+        # The file that carries the panes of the last run, so that the
+        # next start shows the panes the operator left.
+        state_store=state_store,
     )
     _active_tui_app = app
 
