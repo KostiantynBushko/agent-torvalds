@@ -63,6 +63,7 @@ and the machine they run on.
 | *Agent Memory* | the proportional size — the truthful one — and the resident size, the cheap one |
 | *Agent I/O* | the bytes the tree read, and the bytes it wrote |
 | *the tree* | every process of it: the pid, the name, the state, and what it costs |
+| *Update* | the cadence the tree is read with, and what the last read cost |
 
 **A number that is not there is a dash, and not a zero.**  A share of the
 CPU is a difference between two samples, and the first sample of the
@@ -71,6 +72,14 @@ sample gives the number a real one.
 
 The tree is read in the background, once a second, and the read is
 cheap: a sample of the tree costs well under a millisecond.
+
+The **Update** row says how fresh the tree is and what it costs to keep
+it fresh: the cadence the tree is read with, and what the last pull
+cost -- the read of the tree, the read of the machine, and the putting
+of both into the state.  Before the first pull the row is a dash: a
+cost that has not been measured is not a number.  The painting of the
+frame is **not** part of it -- the pane is painted on every frame,
+whether a pull happened or not, and that cost belongs to every pane.
 
 ## The progress pane
 

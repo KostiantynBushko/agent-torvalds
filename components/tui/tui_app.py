@@ -46,7 +46,12 @@ from components.tui.layout_manager import (
     sidebar_is_visible,
     check_terminal_size,
 )
-from components.tui.state_bridge import TuiState, TuiEventAdapter, TuiInputModule
+from components.tui.state_bridge import (
+    ProcessPull,
+    TuiEventAdapter,
+    TuiInputModule,
+    TuiState,
+)
 from components.tui import hotkeys
 from components.tui.input_reader import NonBlockingInputReader, PastedText
 from components.tui.input_text import (
@@ -819,23 +824,51 @@ class TuiApp:
         A tree that cannot be read is reported in the pane, and the
         read goes on: the pane says what went wrong, and the next
         sample may work.
+
+        Every pull is measured, and the measurement is put into the
+        state: the pane says how fresh the tree is, and what it costs
+        to keep it fresh.
         """
         while not self.state.exit_requested:
-            try:
-                snapshot = await asyncio.to_thread(self._process_monitor.sample)
-                system = await asyncio.to_thread(self._system_monitor.sample)
-            except Exception as exc:  # noqa: BLE001 - the pane says it
-                error = f"The tree could not be read: {exc}"
-                if error != self._process_error:
-                    logger.warning("%s", error)
-                self._process_error = error
-                self.state.set_process_sample(None, None, error)
-            else:
-                if self._process_error:
-                    logger.info("The tree of the processes is read again.")
-                self._process_error = ""
-                self.state.set_process_sample(snapshot, system, "")
+            pull = await self._pull_the_processes()
+            self.state.set_process_pull(pull)
             await asyncio.sleep(PROCESS_SAMPLE_INTERVAL)
+
+    async def _pull_the_processes(self) -> ProcessPull:
+        """One pull of the tree of the agent, and what it cost.
+
+        The pull is the read of the tree, the read of the machine, and
+        the putting of both into the state.  The three are measured
+        with the clock of the process, and the cost of them is what
+        the pane shows in its *Update* row.
+
+        The cost of the painting of the frame is **not** measured here:
+        the pane is painted on every frame, whether a pull happened
+        or not, and that cost belongs to every pane and not to the
+        pull.
+
+        Returns:
+            What the pull cost, and the cadence it runs with.
+        """
+        started = time.monotonic()
+        try:
+            snapshot = await asyncio.to_thread(self._process_monitor.sample)
+            system = await asyncio.to_thread(self._system_monitor.sample)
+        except Exception as exc:  # noqa: BLE001 - the pane says it
+            error = f"The tree could not be read: {exc}"
+            if error != self._process_error:
+                logger.warning("%s", error)
+            self._process_error = error
+            self.state.set_process_sample(None, None, error)
+        else:
+            if self._process_error:
+                logger.info("The tree of the processes is read again.")
+            self._process_error = ""
+            self.state.set_process_sample(snapshot, system, "")
+        return ProcessPull(
+            interval_seconds=PROCESS_SAMPLE_INTERVAL,
+            duration_ms=(time.monotonic() - started) * 1000.0,
+        )
 
     def _report_startup_notices(self) -> None:
         """Tell the operator what the file of the configuration said.

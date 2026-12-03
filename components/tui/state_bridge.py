@@ -102,6 +102,30 @@ class ToolExecutionRecord:
     tool_id: str = ""
 
 
+@dataclass(frozen=True)
+class ProcessPull:
+    """What one pull of the process information cost.
+
+    The **interval** is the cadence the TUI is configured with: the
+    time between two pulls of the tree.  The **duration** is what the
+    last pull cost -- the read of the tree, the read of the machine,
+    and the putting of both into the state.
+
+    The record is frozen: it is a measurement, and a measurement that
+    is changed after the fact is not a measurement.  It lives in the
+    TUI layer and not in ``core/proc``: the cadence and the cost of
+    the update of the state are the business of the TUI, and the
+    module reads the kernel.
+
+    Attributes:
+        interval_seconds: The time between two pulls, in seconds.
+        duration_ms: What the last pull cost, in milliseconds.
+    """
+
+    interval_seconds: float
+    duration_ms: float
+
+
 class TaskStack:
     """
     The stack of the tasks of the run.
@@ -389,6 +413,10 @@ class TuiState:
         # What went wrong with the last read of the tree.  Empty when
         # the tree was read.
         self.process_error: str = ""
+        # What the last pull of the tree cost.  None until the first
+        # pull: the pane says so rather than showing a cost it does
+        # not have.
+        self.process_pull: Optional[ProcessPull] = None
 
         # Interactive input bar state
         self.input_buffer: str = ""
@@ -978,6 +1006,20 @@ class TuiState:
             self.process_snapshot = snapshot
             self.system_sample = system
             self.process_error = error
+
+    def set_process_pull(self, pull: Optional[ProcessPull]) -> None:
+        """Put the cost of the last pull of the tree into the state.
+
+        The pane shows what the pull cost, and the cadence it runs
+        with: the operator watches the tree, and the two numbers say
+        how fresh it is and what it costs to keep it fresh.
+
+        Args:
+            pull: What the last pull cost, or None when there has not
+                been one yet.
+        """
+        with self._lock:
+            self.process_pull = pull
 
     def toggle_sidebar_view(self, pane: str) -> bool:
         """Show a view of the bottom of the sidebar, or hide it.

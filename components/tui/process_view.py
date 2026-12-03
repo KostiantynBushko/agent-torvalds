@@ -192,7 +192,9 @@ class ProcessView:
 
         The order of the rows is the order the operator reads them in:
         the machine first - it is the reason the tree is slow - and the
-        tree of the agent after it.
+        tree of the agent after it.  The last row is the **update**:
+        the cadence the tree is read with, and what the last read
+        cost.
 
         Args:
             state: Current TuiState snapshot
@@ -256,6 +258,18 @@ class ProcessView:
 
         if state.process_error:
             rows.append(("Error", state.process_error))
+
+        pull = state.process_pull
+        if pull is None:
+            # The cost of a pull that has not happened is not a number.
+            rows.append(("Update", NO_VALUE))
+        else:
+            rows.append(
+                (
+                    "Update",
+                    f"{pull.interval_seconds:.1f}s · {pull.duration_ms:.1f}ms",
+                )
+            )
 
         return rows
 

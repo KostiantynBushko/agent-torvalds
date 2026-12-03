@@ -19,7 +19,9 @@ What the tests hold together:
   before the second sample;
 * **the tree is in the pane** - every process of it, with its pid and
   what it costs;
-* **a tree that cannot be read is said, not hidden**.
+* **a tree that cannot be read is said, not hidden**;
+* **the update row** - the cadence the tree is read with, and what
+  the last read cost; a cost that has not been measured is a dash.
 
 Run with:
     pytest tests/test_tui_process_view.py -v
@@ -27,11 +29,13 @@ Run with:
 
 from __future__ import annotations
 
+import asyncio
 import sys
+import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -42,7 +46,7 @@ from components.tui.process_view import (  # noqa: E402
     PANEL_TITLE,
     ProcessView,
 )
-from components.tui.state_bridge import TuiState  # noqa: E402
+from components.tui.state_bridge import ProcessPull, TuiState  # noqa: E402
 from core.proc.model import (  # noqa: E402
     CpuUsage,
     IoCounters,
@@ -249,6 +253,44 @@ def a_state(snapshot=None, system=None, error=""):
     state = TuiState()
     state.set_process_sample(snapshot, system, error)
     return state
+
+
+class _AMonitor:
+    """A monitor that answers with what it is given, after a while.
+
+    The tests do not read the tree of the agent: they measure the
+    measurement of the pull, and the tree of the agent is read by
+    every agent that runs.
+    """
+
+    def __init__(self, sample, seconds=0.0):
+        self._sample = sample
+        self._seconds = seconds
+
+    def sample(self):
+        """The sample of the monitor.
+
+        Returns:
+            The sample it was given.
+        """
+        if self._seconds:
+            time.sleep(self._seconds)
+        return self._sample
+
+
+def with_fake_monitors(app, seconds=0.0):
+    """Give the app monitors that do not read the machine.
+
+    Args:
+        app: The application under the test.
+        seconds: How long a sample of the tree takes.
+
+    Returns:
+        The application.
+    """
+    app._process_monitor = _AMonitor(a_snapshot(), seconds)
+    app._system_monitor = _AMonitor(a_system())
+    return app
 
 
 def a_console():
@@ -552,3 +594,83 @@ class TestTheKeys(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------------------------------------------------------------------
+# The update row
+# ---------------------------------------------------------------------------
+
+
+class TestTheUpdateRow(unittest.TestCase):
+    """The row that says how fresh the tree is, and what it costs."""
+
+    def test_the_row_is_a_dash_before_the_first_pull(self):
+        """A cost that has not been measured is not a number."""
+        view = ProcessView()
+        state = a_state(a_snapshot(), a_system())
+
+        rows = dict(view.summary_rows(state))
+
+        self.assertEqual(NO_VALUE, rows["Update"])
+
+    def test_the_row_carries_the_cadence_and_the_cost(self):
+        view = ProcessView()
+        state = a_state(a_snapshot(), a_system())
+        state.set_process_pull(
+            ProcessPull(interval_seconds=1.0, duration_ms=2.5)
+        )
+
+        rows = dict(view.summary_rows(state))
+
+        self.assertIn("1.0s", rows["Update"])
+        self.assertIn("2.5ms", rows["Update"])
+
+    def test_the_row_is_the_last_of_the_measurements(self):
+        """The update is the last thing the operator reads."""
+        view = ProcessView()
+        state = a_state(a_snapshot(), a_system())
+        state.set_process_pull(
+            ProcessPull(interval_seconds=1.0, duration_ms=2.5)
+        )
+
+        rows = view.summary_rows(state)
+
+        self.assertEqual("Update", rows[-1][0])
+
+
+class TestThePull(unittest.TestCase):
+    """The pull of the tree is measured."""
+
+    def test_the_pull_carries_the_cadence_of_the_tui(self):
+        """The interval is the cadence the TUI is configured with."""
+        from components.tui.tui_app import PROCESS_SAMPLE_INTERVAL
+
+        app = with_fake_monitors(an_app())
+
+        pull = asyncio.run(app._pull_the_processes())
+
+        self.assertEqual(PROCESS_SAMPLE_INTERVAL, pull.interval_seconds)
+
+    def test_the_cost_of_the_pull_is_measured(self):
+        """The clock covers the read of the tree and of the machine."""
+        app = with_fake_monitors(an_app(), seconds=0.02)
+
+        pull = asyncio.run(app._pull_the_processes())
+
+        self.assertGreaterEqual(pull.duration_ms, 15.0)
+
+    def test_the_loop_writes_the_measurement(self):
+        """Every pull is written into the state, and the pane reads it."""
+        app = with_fake_monitors(an_app())
+
+        async def one_pull():
+            """A pull that stops the loop after it."""
+            app.state.exit_requested = True
+            return ProcessPull(interval_seconds=1.0, duration_ms=2.5)
+
+        app._pull_the_processes = one_pull
+        with patch("components.tui.tui_app.PROCESS_SAMPLE_INTERVAL", 0.0):
+            asyncio.run(app._sample_the_processes())
+
+        self.assertIsNotNone(app.state.process_pull)
+        self.assertEqual(2.5, app.state.process_pull.duration_ms)

@@ -118,6 +118,15 @@ All notable changes to this project are documented in this file.
   is cheap: a sample of the tree of the agent costs well under a
   millisecond.
 
+- **The pane says what it costs to be fresh.**  The *Update* row
+  carries the cadence the tree is read with, and what the last pull
+  cost — the read of the tree, the read of the machine, and the
+  putting of both into the state.  Before the first pull the row is a
+  dash: a cost that has not been measured is not a number.  The
+  painting of the frame is **not** part of it — the pane is painted
+  on every frame, whether a pull happened or not, and that cost
+  belongs to every pane and not to the pull.
+
 - **The focus follows the view.**  The operator was reading the
   telemetry and asked for the processes: the focus follows them, because
   the keys of a pane are the keys of the pane that has the focus, and a
@@ -128,7 +137,8 @@ All notable changes to this project are documented in this file.
 
 - **The tests:** `tests/test_tui_process_view.py` — the two views of the
   bottom of the sidebar, the focus that follows, the dash of a number
-  that is not there, and the tree in the pane.
+  that is not there, the tree in the pane, and the update row with the
+  measurement of the pull behind it.
 
 #### The tools that are loaded are named on the screen of the tools
 
