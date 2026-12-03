@@ -136,9 +136,10 @@ All notable changes to this project are documented in this file.
   second sample gives the number a real one.  A tree that cannot be
   read is **said** in the pane, and not hidden.
 
-- **The tree is read in the background, once a second**, and the read
-  is cheap: a sample of the tree of the agent costs well under a
-  millisecond.
+- **The tree is read in the background**, and the read is cheap: a
+  sample of the tree of the agent costs well under a millisecond.  How
+  often it happens is a setting of the file —
+  `processes_monitoring.pull_interval_ms`.
 
 - **The pane says what it costs to be fresh.**  The *Update* row
   carries the cadence the tree is read with, and what the last pull
@@ -1485,6 +1486,51 @@ All notable changes to this project are documented in this file.
   into the limit the feature cuts it to, and that no skill carries the
   path of a home directory.  The body of `develop` takes **926 tokens**,
   and the catalog of the five skills takes **209**.
+
+#### The failure that comes in the body of a 200 is measured
+
+- **The model server carried a failure in the body of a successful
+  response**, and the request was not sent again.  The run ended there,
+  the session was torn down, and the work that was in progress went with
+  it.  The issue is
+  [#127](https://github.com/KostiantynBushko/agent-torvalds/issues/127);
+  the first occurrence of the same failure is
+  [#85](https://github.com/KostiantynBushko/agent-torvalds/issues/85).
+
+- **What is wrong** — `is_transient()` decides on the status, and a
+  failure that came in the body of a 200 carries **no status at all**:
+  the Ollama client raises the error of the body with the status it
+  defaults to, `-1`, and `status_code_of()` reads a status only when it
+  is a positive number.  So the agent sees no status, and the request is
+  not sent again.  The same fault delivered as a status **is** sent
+  again, and the run answers — the only difference between the two is
+  the way the server carried the failure.
+
+- **What was measured** — the probe is read-only and talks to no server:
+  the model server is replaced by a fake client that fails the way the
+  real one failed.  For the failure of the body of a 200 the probe counts
+  **1** request sent and no answer; for the same fault delivered as a
+  status it counts **2** requests and an answer.
+
+- **The rule of the retry does not read the body** — and the body is the
+  only witness that says where the fault was.  *"model requires more
+  system memory"* is a condition of a local model, and it is said again
+  in exactly the same words on the next attempt; *"Internal Server
+  Error"* is a fault of the server, and it was on the other side of the
+  internet — the message the operator was told named the local server
+  instead.  The two failures are told apart by nothing, and the text of
+  the body is thrown away.
+
+- **The change is not made here** — the rule has to read the body, the
+  message has to name the backend that failed, and the tests have to
+  hold both: the body error of the upstream is sent again, and the body
+  error of a local model is not.  The fix belongs on a branch of its
+  own, with its own tests; this branch carries the evidence and the
+  probe.
+
+- **The evidence** —
+  `investigate/ollama-body-error-retry/INVESTIGATION_REPORT.md`, and the
+  probe `investigate/ollama-body-error-retry/probe_body_error_retry.py`.
 
 ### Changed
 

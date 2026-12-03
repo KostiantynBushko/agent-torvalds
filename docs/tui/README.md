@@ -70,9 +70,9 @@ CPU is a difference between two samples, and the first sample of the
 tree has no sample before it: the pane shows a dash until the second
 sample gives the number a real one.
 
-The tree is read in the background, once a second, and the read is
-cheap: a sample of the tree costs well under a millisecond.  The
-cadence is a setting of the configuration file —
+The tree is read in the background, and the read is cheap: a sample of
+the tree costs well under a millisecond.  The cadence is a setting of
+the configuration file —
 `[processes_monitoring] pull_interval_ms = 1000` — and it is in
 **milliseconds**: the file speaks in the unit the operator counts in,
 and the agent converts it into the seconds its own clock wants.  A

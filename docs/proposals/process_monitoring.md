@@ -355,7 +355,8 @@ change. The consumers that follow, each on its own branch:
   `/proc/loadavg`.
   **— done.**
 * **Phase 4 — the consumers.** The linux toolkit on its own branch.
-  **— not in this change.**
+  **— not in this change.**  The panel of the TUI is the consumer that
+  came first, and it is in this branch.
 
 The gate of the project is `python scripts/ci_test_gate.py`, and the new
 tests are added to the `testpaths` of `pytest.ini`.
@@ -376,7 +377,10 @@ The tests of the module are of two kinds:
 * **No third-party dependency.** `psutil` would do most of this — and it
   is not in `requirements.txt`; the module reads `/proc` itself, which is
   what the project asked for, and it keeps the dependency list as it is.
-* **No panel.** The TUI is a change of its own.
+* **No panel.** The TUI is a change of its own.  The panel came later
+  and it is in this branch now: the *Processes Monitoring* pane
+  (`components/tui/process_view.py`), brought by `Ctrl+R`.  The module
+  itself was not changed for it.
 * **No change of the linux toolkit.** That is phase 4, on its own branch.
 
 ## 9. The questions for the operator
