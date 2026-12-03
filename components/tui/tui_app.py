@@ -108,6 +108,7 @@ class TuiApp:
         project_manager_enabled: bool = True,
         log_config: Optional[LogFileConfig] = None,
         select_session_at_startup: bool = False,
+        state_store: Optional[Any] = None,
     ):
         # The console asks the terminal for its size: the LINES and the
         # COLUMNS of the environment are a snapshot the shell exported,
@@ -119,6 +120,11 @@ class TuiApp:
         # The log file the agent writes into while the TUI is up.  When
         # it is None the default of the project is used.
         self.log_config = log_config
+        # The file that carries the state of the panes between the runs.
+        # It is None when the TUI remembers nothing -- and that is what
+        # the tests of the TUI do, so that they never touch a file of
+        # the operator.
+        self.state_store = state_store
         self.state = state or TuiState()
         self.agent = agent
         self.prompt_handler_fn = prompt_handler_fn
@@ -543,12 +549,14 @@ class TuiApp:
             pane: The name of the pane in the layout.
             name: The name of the pane, for the operator.
         """
+        before = self.state.pane_state()
         visible = self.state.toggle_sidebar_view(pane)
         self._follow_the_focus(pane, visible)
         self.state.show_notification(
             f"The {name} pane is {'shown' if visible else 'hidden'}.",
             duration=2.5,
         )
+        self._save_pane_state(before, self.state.pane_state())
 
     def _follow_the_focus(self, pane: str, visible: bool) -> None:
         """Give the focus to the view that is on the screen.
@@ -592,11 +600,59 @@ class TuiApp:
             pane: The name of the pane in the layout.
             name: The name of the pane, for the operator.
         """
+        before = self.state.pane_state()
         visible = self.state.toggle_pane(pane)
         self.state.show_notification(
             f"The {name} pane is {'shown' if visible else 'hidden'}.",
             duration=2.5,
         )
+        self._save_pane_state(before, self.state.pane_state())
+
+    def _save_pane_state(
+        self,
+        before: Dict[str, Any],
+        after: Dict[str, Any],
+    ) -> None:
+        """Write the state of the panes into the file that carries it.
+
+        Only the keys that **changed** are written.  A value that was
+        inherited from the global file is never copied into the file of
+        the project: the moment it is copied there, it shadows the
+        global file, and a change of the global file stops reaching the
+        project.
+
+        A file that cannot be written is a **warning**, not a failure:
+        the TUI keeps running, and the operator is told.
+
+        Args:
+            before: The state of the panes before the change.
+            after: The state of the panes after it.
+        """
+        store = self.state_store
+        if store is None:
+            return
+
+        changed = {
+            key: value
+            for key, value in after.items()
+            if before.get(key) != value
+        }
+        if not changed:
+            return
+
+        problem = ""
+        try:
+            for key, value in changed.items():
+                store.set(key, value)
+            reported = store.save()
+            if reported:
+                problem = reported
+        except Exception as exc:  # pragma: no cover - the TUI goes on
+            problem = f"the state of the panes was not written: {exc}"
+
+        if problem:
+            logger.warning("%s", problem)
+            self.state.show_notification(problem, duration=5.0)
 
     def _hotkey_focus_next(self) -> None:
         """Give the focus to the next pane."""
@@ -711,10 +767,15 @@ class TuiApp:
         for problem in self.hotkeys.problems:
             logger.warning("The hot-key was refused: %s", problem)
 
-        if self.hotkeys.problems:
-            self.state.show_notification(
-                "  ".join(self.hotkeys.problems), duration=12.0
-            )
+        notices = list(self.hotkeys.problems)
+
+        if self.state_store is not None:
+            for problem in self.state_store.problems:
+                logger.warning("The state of the panes: %s", problem)
+                notices.append(problem)
+
+        if notices:
+            self.state.show_notification("  ".join(notices), duration=12.0)
             return
 
         if config.created is not None:

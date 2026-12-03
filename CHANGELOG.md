@@ -6,6 +6,60 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+#### The panes of the TUI are remembered — the state of the agent is a file
+
+- **The operator asked on 2026-12-02** for the panes of the TUI to be
+  remembered between the runs, along with the pane of the processes:
+
+  > *this new window will be hiden by default and will be present only
+  > by hitting specifiec hotkey combination*
+
+  The pane was hidden by default, and it stayed hidden — on the next
+  start, on the next day. The operator had to press `Ctrl+R` again,
+  every time, to read what the agent was doing. A choice the operator
+  made once and had to make again is a choice the agent does not
+  remember.
+
+- **The state of the agent is a file of its own.**  The configuration
+  file is the operator's, and the state of the agent is not a setting of
+  the agent: it is what the agent remembers. The file is
+  `~/.local/state/torvalds/state.json`, and `TORVALDS_STATE_FILE` and
+  `XDG_STATE_HOME` move it.
+
+- **The project may have a file of its own**, in
+  `<project>/.torvalds/state.json`, and it wins over the global one when
+  it is there. The two are merged key by key, so a project that carries
+  one key does not lose the others.
+
+- **The file of the project is never created.**  It is opt-in: the
+  operator writes it, or an agent writes it on purpose. The global file
+  is the one the agent writes on its own.
+
+- **The value the project inherited is not copied into it.**  A value
+  that came from the global file stays there: the moment it is copied
+  into the file of the project, it shadows the global file, and a change
+  of the global file stops reaching the project — for a value nobody had
+  changed. Only the key that changed is written.
+
+- **The names in the file are the ones the operator reads** —
+  `sidebar_view` is `telemetry`, `process` or `none`, and
+  `progress_pane` is `true` or `false`. The file may be written by
+  hand, and it has to be readable by a human.
+
+- **The panes are restored before the first toggle.**  A toggle writes
+  the state that is on the screen, and the state on the screen is the
+  one that was restored.
+
+- **A value that cannot be used is refused with a word, and not with a
+  crash.**  The default stands, the TUI starts, and the operator is
+  told what was refused and why.
+
+- **The tests:** `tests/test_state.py` — the store: the two files, the
+  merge, the `null`, the problems, and the rule that the file of the
+  project is never created; `tests/test_tui_state_persistence.py` — the
+  six states round-trip, the refusals, the changed key, and the TUI
+  that goes on when a file cannot be written.
+
 #### The process monitor — `core/proc`
 
 - **The module `core/proc` reads the tree and says what it costs.**  It
