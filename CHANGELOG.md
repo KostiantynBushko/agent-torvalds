@@ -8,94 +8,25 @@ All notable changes to this project are documented in this file.
 
 #### The panes of the TUI are remembered — the state of the agent is a file
 
-- **The operator asked on 2026-12-02** for the panes of the TUI to be
-  remembered between the runs, along with the pane of the processes:
+- **The operator asked on 2026-12-02** for the panes to be remembered
+  between the runs.
 
-  > *this new window will be hiden by default and will be present only
-  > by hitting specifiec hotkey combination*
+- **The state of the agent is a file of its own** —
+  `~/.local/state/torvalds/state.json`.  The project may have one —
+  `<project>/.torvalds/state.json` — which wins, key by key, and is
+  never created.
 
-  The pane was hidden by default, and it stayed hidden — on the next
-  start, on the next day. The operator had to press `Ctrl+R` again,
-  every time, to read what the agent was doing. A choice the operator
-  made once and had to make again is a choice the agent does not
-  remember.
+- **The names are the ones the operator reads** — `sidebar_view`:
+  `telemetry`, `process` or `none`; `progress_pane`: `true` or
+  `false`.  The panes are restored before the first toggle and saved
+  when they change; a bad value is refused with a word.
 
-- **The state of the agent is a file of its own.**  The configuration
-  file is the operator's, and the state of the agent is not a setting of
-  the agent: it is what the agent remembers. The file is
-  `~/.local/state/torvalds/state.json`, and `TORVALDS_STATE_FILE` and
-  `XDG_STATE_HOME` move it.
+- **`\state`** — the effective state and where it came from.
+  **`\state forget`** — the agent forgets on command, and the panes
+  follow.
 
-- **The project may have a file of its own**, in
-  `<project>/.torvalds/state.json`, and it wins over the global one when
-  it is there. The two are merged key by key, so a project that carries
-  one key does not lose the others.
-
-- **The file of the project is never created.**  It is opt-in: the
-  operator writes it, or an agent writes it on purpose. The global file
-  is the one the agent writes on its own.
-
-- **The value the project inherited is not copied into it.**  A value
-  that came from the global file stays there: the moment it is copied
-  into the file of the project, it shadows the global file, and a change
-  of the global file stops reaching the project — for a value nobody had
-  changed. Only the key that changed is written.
-
-- **The names in the file are the ones the operator reads** —
-  `sidebar_view` is `telemetry`, `process` or `none`, and
-  `progress_pane` is `true` or `false`. The file may be written by
-  hand, and it has to be readable by a human.
-
-- **The panes are restored before the first toggle.**  A toggle writes
-  the state that is on the screen, and the state on the screen is the
-  one that was restored.
-
-- **A value that cannot be used is refused with a word, and not with a
-  crash.**  The default stands, the TUI starts, and the operator is
-  told what was refused and why.
-
-- **The `\state` command shows where every value came from.**  It is
-  the mirror of `\config`: the effective state, the file every key came
-  from, the files themselves, and the file that is going to be written.
-  One key in detail — `\state ui.sidebar_view` — answers the same
-  question for a single key.
-
-- **The agent forgets on command.**  The state file had two verbs — the
-  keys of the operator set it, and `\state` read it — and a remembered
-  value stayed remembered until the operator edited the JSON by hand.
-  That is a file the agent writes on every key press, and the operator
-  cannot edit it by hand: the next key press puts the value back.
-  `\state forget <key>` removes the key from every file that carries
-  it, and `\state forget all` empties them.
-
-- **The panes follow the state.**  A forget is applied to the screen at
-  once: the effective state is applied to the panes again, so the
-  operator sees the result, and the next start agrees with it. What is
-  on the screen is what the files say — always.
-
-- **A forget never creates a file.**  It removes a key from a file that
-  is already there, and the write is the write of the panes: atomic,
-  private, and the file of the project is never created.
-
-- **The command reads.**  The panes are changed with their keys —
-  `Ctrl+R` and `Ctrl+T` — and the change is on the screen at once. A
-  second way to do the same thing is a second way to be wrong.
-
-- **The command belongs to the TUI.**  The classic console has no
-  panes, and it has nothing to remember.
-
-- **The documentation:** `docs/state.md` — the state file, its
-  location, the two files and the one that wins, and the command; and
-  a section in `docs/configuration.md` that says why the state is not
-  in the configuration file.
-
-- **The tests:** `tests/test_state.py` — the store: the two files, the
-  merge, the `null`, the problems, and the rule that the file of the
-  project is never created; `tests/test_tui_state_persistence.py` — the
-  six states round-trip, the refusals, the changed key, and the TUI
-  that goes on when a file cannot be written; `tests/test_state_view.py`
-  — the table of the command, the file every key came from, and the
-  command in the document pane.
+- **The documentation** — `docs/state.md`.  **The tests** —
+  `tests/test_state.py`, `tests/test_tui_state_persistence.py`.
 
 #### The process monitor — `core/proc`
 
