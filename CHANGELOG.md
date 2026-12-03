@@ -6,6 +6,28 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+#### The cadence of the read of the tree is a setting of the file
+
+- **The operator asked** for the interval between two reads of the tree
+  of the agent to be a setting of the configuration file, and for the
+  value of it to be in **milliseconds**.
+
+- **The setting** — `processes_monitoring.pull_interval_ms` in the file,
+  and `TORVALDS_PROCESSES_MONITORING_PULL_INTERVAL` in the environment.
+  The file speaks in the unit the operator counts in, and the agent
+  converts it into the seconds its own clock wants.  The default is
+  1000 — a second, which is what the agent has always used.
+
+- **A cadence that is too short is refused** — under 10 ms, with a
+  warning, and the default stands: a read that is faster than that
+  costs more than it tells.
+
+- **The pane says the cadence it runs with** — in seconds when it is a
+  second or more, and in milliseconds when it is not, so that a cadence
+  of 250 ms is not rounded away to 0.2 s.
+
+- **The tests** — `tests/test_config.py`, `tests/test_tui_process_view.py`.
+
 #### The panes of the TUI are remembered — the state of the agent is a file
 
 - **The operator asked on 2026-12-02** for the panes to be remembered

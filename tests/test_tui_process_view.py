@@ -21,7 +21,10 @@ What the tests hold together:
   what it costs;
 * **a tree that cannot be read is said, not hidden**;
 * **the update row** - the cadence the tree is read with, and what
-  the last read cost; a cost that has not been measured is a dash.
+  the last read cost; a cost that has not been measured is a dash;
+* **the cadence** - the file of the operator says how often the tree
+  is read, in milliseconds, and a cadence that is too short to be worth
+  the cost is refused.
 
 Run with:
     pytest tests/test_tui_process_view.py -v
@@ -291,6 +294,17 @@ def with_fake_monitors(app, seconds=0.0):
     app._process_monitor = _AMonitor(a_snapshot(), seconds)
     app._system_monitor = _AMonitor(a_system())
     return app
+
+
+class _Settings:
+    """A configuration that carries one value, and nothing else."""
+
+    def __init__(self, value):
+        self._value = value
+
+    def get(self, key, default=None):
+        """The value of the setting."""
+        return self._value
 
 
 def a_console():
@@ -597,6 +611,73 @@ if __name__ == "__main__":
 
 
 # ---------------------------------------------------------------------------
+# The cadence of the read
+# ---------------------------------------------------------------------------
+
+
+class TestTheCadence(unittest.TestCase):
+    """The cadence comes from the file of the operator, in milliseconds."""
+
+    def _resolve(self, value):
+        """The cadence a configuration carrying that value gives."""
+        from components.tui.tui_app import resolve_pull_interval
+
+        return resolve_pull_interval(_Settings(value))
+
+    def test_the_milliseconds_become_seconds(self):
+        """The file counts in milliseconds, and the agent in seconds."""
+        self.assertEqual(0.5, self._resolve(500))
+        self.assertEqual(0.25, self._resolve(250))
+
+    def test_a_second_is_a_second(self):
+        self.assertEqual(1.0, self._resolve(1000))
+
+    def test_a_cadence_that_is_too_short_is_refused(self):
+        """A read that is faster than the floor costs more than it tells."""
+        from components.tui.tui_app import PROCESS_SAMPLE_INTERVAL
+
+        self.assertEqual(PROCESS_SAMPLE_INTERVAL, self._resolve(0))
+        self.assertEqual(PROCESS_SAMPLE_INTERVAL, self._resolve(-5))
+        self.assertEqual(PROCESS_SAMPLE_INTERVAL, self._resolve(1))
+
+    def test_a_value_that_is_not_a_number_is_refused(self):
+        from components.tui.tui_app import PROCESS_SAMPLE_INTERVAL
+
+        self.assertEqual(PROCESS_SAMPLE_INTERVAL, self._resolve("soon"))
+        self.assertEqual(PROCESS_SAMPLE_INTERVAL, self._resolve(None))
+
+    def test_the_app_reads_the_cadence_of_the_file(self):
+        """The TUI asks the file how often the tree is read."""
+        with patch("components.tui.tui_app.config", _Settings(250)):
+            app = an_app()
+
+        self.assertEqual(0.25, app._pull_interval)
+
+    def test_the_pane_says_a_short_cadence_in_milliseconds(self):
+        """A cadence of 250 ms is not 0.2 s."""
+        view = ProcessView()
+        state = a_state(a_snapshot(), a_system())
+        state.set_process_pull(
+            ProcessPull(interval_seconds=0.25, duration_ms=2.5)
+        )
+
+        rows = dict(view.summary_rows(state))
+
+        self.assertIn("250ms", rows["Update"])
+
+    def test_the_pane_says_a_long_cadence_in_seconds(self):
+        view = ProcessView()
+        state = a_state(a_snapshot(), a_system())
+        state.set_process_pull(
+            ProcessPull(interval_seconds=1.0, duration_ms=2.5)
+        )
+
+        rows = dict(view.summary_rows(state))
+
+        self.assertIn("1.0s", rows["Update"])
+
+
+# ---------------------------------------------------------------------------
 # The update row
 # ---------------------------------------------------------------------------
 
@@ -643,13 +724,11 @@ class TestThePull(unittest.TestCase):
 
     def test_the_pull_carries_the_cadence_of_the_tui(self):
         """The interval is the cadence the TUI is configured with."""
-        from components.tui.tui_app import PROCESS_SAMPLE_INTERVAL
-
         app = with_fake_monitors(an_app())
 
         pull = asyncio.run(app._pull_the_processes())
 
-        self.assertEqual(PROCESS_SAMPLE_INTERVAL, pull.interval_seconds)
+        self.assertEqual(app._pull_interval, pull.interval_seconds)
 
     def test_the_cost_of_the_pull_is_measured(self):
         """The clock covers the read of the tree and of the machine."""
@@ -669,8 +748,8 @@ class TestThePull(unittest.TestCase):
             return ProcessPull(interval_seconds=1.0, duration_ms=2.5)
 
         app._pull_the_processes = one_pull
-        with patch("components.tui.tui_app.PROCESS_SAMPLE_INTERVAL", 0.0):
-            asyncio.run(app._sample_the_processes())
+        app._pull_interval = 0.0
+        asyncio.run(app._sample_the_processes())
 
         self.assertIsNotNone(app.state.process_pull)
         self.assertEqual(2.5, app.state.process_pull.duration_ms)

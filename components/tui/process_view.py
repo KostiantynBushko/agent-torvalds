@@ -125,6 +125,25 @@ def _format_size(total_bytes: Optional[int]) -> str:
     return f"{total_bytes}B"
 
 
+def _format_interval(seconds: float) -> str:
+    """Render a cadence the way the operator reads a time.
+
+    A cadence of a second or more is said in **seconds**, and a
+    cadence under a second is said in **milliseconds** -- the unit the
+    operator configured it in, and the one that does not round a
+    cadence of 250 ms away to 0.2 s.
+
+    Args:
+        seconds: The cadence, in seconds.
+
+    Returns:
+        The cadence - ``1.0s``, ``500ms``, ``250ms``.
+    """
+    if seconds < 1.0:
+        return f"{seconds * 1000:.0f}ms"
+    return f"{seconds:.1f}s"
+
+
 def _state_style(state: str) -> str:
     """The colour of the state of a process.
 
@@ -267,7 +286,8 @@ class ProcessView:
             rows.append(
                 (
                     "Update",
-                    f"{pull.interval_seconds:.1f}s · {pull.duration_ms:.1f}ms",
+                    f"{_format_interval(pull.interval_seconds)} · "
+                    f"{pull.duration_ms:.1f}ms",
                 )
             )
 

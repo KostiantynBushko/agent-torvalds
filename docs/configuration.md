@@ -179,11 +179,24 @@ enabled = true
 dirs = "~/.config/torvalds/skills:./skills"
 catalog_in_prompt = false
 body_token_limit = 2000
+
+[processes_monitoring]
+pull_interval_ms = 1000
 ```
 
-Six sections: **`llm`**, **`agent`**, **`hitl`**, **`stats`**, **`logging`**
-and **`skills`**. Every setting is documented in `--write-default-config`,
-with the environment variable that overrides it.
+Seven sections: **`llm`**, **`agent`**, **`hitl`**, **`stats`**,
+**`logging`**, **`skills`** and **`processes_monitoring`**. Every setting
+is documented in `--write-default-config`, with the environment variable
+that overrides it.
+
+The **`processes_monitoring`** section holds the cadence of the read of
+the tree of the agent, in **milliseconds**:
+`pull_interval_ms = 1000` is a read every second, and it is what the
+*Update* row of the *Processes Monitoring* pane shows.  The file speaks
+in the unit the operator counts in, and the agent converts it into the
+seconds its own clock wants.  A cadence that is **too short** — under
+10 ms — is refused with a warning, and the default stands: a read that
+is faster than that costs more than it tells.
 
 The **`skills`** section holds the procedures the agent loads on demand —
 see [`docs/skills.md`](skills.md). The one that matters most is
@@ -424,6 +437,7 @@ and they are still the right place for a secret.
 | `stats` | `TORVALDS_STATS_ENABLED`, `TORVALDS_STATS_FORMAT`, `TORVALDS_STATS_VERBOSE`, `TORVALDS_STATS_PERSIST`, `TORVALDS_STATS_MAX_HISTORY` |
 | `logging` | `TORVALDS_LOG_FILE`, `TORVALDS_LOG_DIR`, `TORVALDS_LOG_MAX_SIZE`, `TORVALDS_LOG_MAX_FILES`, `TORVALDS_LOG_SYMLINK` |
 | `skills` | `TORVALDS_SKILLS_ENABLED`, `TORVALDS_SKILLS_DIRS`, `TORVALDS_SKILLS_CATALOG_IN_PROMPT`, `TORVALDS_SKILLS_BODY_TOKEN_LIMIT` |
+| `processes_monitoring` | `TORVALDS_PROCESSES_MONITORING_PULL_INTERVAL` |
 
 ---
 

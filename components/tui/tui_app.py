@@ -86,6 +86,60 @@ logger = logging.getLogger(__name__)
 #: nothing: a sample of the tree is well under a millisecond.
 PROCESS_SAMPLE_INTERVAL = 1.0
 
+#: The setting of the file that holds the cadence of the read.
+#:
+#: The value of the setting is in **milliseconds** -- the unit the
+#: operator counts in -- and the agent counts in seconds.
+PULL_INTERVAL_SETTING = "processes_monitoring.pull_interval_ms"
+
+#: The shortest cadence the TUI accepts, in milliseconds.
+#:
+#: A read that is faster than this costs more than it tells: the tree
+#: of the agent is read, and the read is what the pane waits for.
+MINIMUM_PULL_INTERVAL_MS = 10
+
+
+def resolve_pull_interval(settings: Any = None) -> float:
+    """The cadence the tree of the agent is read with, in seconds.
+
+    The file carries the cadence in **milliseconds**, and the agent
+    counts in seconds.  A value the file cannot carry is refused by
+    the configuration itself, and the default of the setting stands.
+    A value that is **too short** is refused here -- with a warning,
+    and the default stands: a read that is faster than
+    ``MINIMUM_PULL_INTERVAL_MS`` costs more than it tells.
+
+    Args:
+        settings: The configuration of the agent.  None means the
+            configuration of the running agent.
+
+    Returns:
+        The cadence of the read, in seconds.
+    """
+    source = config if settings is None else settings
+    try:
+        millis = int(source.get(PULL_INTERVAL_SETTING))
+    except (KeyError, TypeError, ValueError):
+        logger.warning(
+            "the cadence of the read of the tree is not a number - the "
+            "default of %s seconds stands",
+            PROCESS_SAMPLE_INTERVAL,
+        )
+        return PROCESS_SAMPLE_INTERVAL
+
+    if millis < MINIMUM_PULL_INTERVAL_MS:
+        logger.warning(
+            "the cadence of the read of the tree is %s milliseconds, and the "
+            "shortest one the TUI accepts is %s - the default of %s seconds "
+            "stands",
+            millis,
+            MINIMUM_PULL_INTERVAL_MS,
+            PROCESS_SAMPLE_INTERVAL,
+        )
+        return PROCESS_SAMPLE_INTERVAL
+
+    return millis / 1000.0
+
 
 #: The default TUI help screen, generated from the central command registry.
 #: Kept as a module-level constant for existing importers and tests; the
@@ -163,6 +217,13 @@ class TuiApp:
         # What went wrong with the last read of the tree.  Empty when
         # the tree was read.
         self._process_error: str = ""
+
+        # The cadence the tree of the agent is read with.  It comes
+        # from the file the operator already has -- the
+        # "[processes_monitoring]" section of it -- and it is in
+        # milliseconds there.  A cadence that is too short to be worth
+        # the cost is refused: with a warning, and the default stands.
+        self._pull_interval = resolve_pull_interval(config)
 
         # The bindings of the hot-keys.  They come from the file the
         # operator already has: the "[hotkeys]" section of it.  A chord
@@ -832,7 +893,7 @@ class TuiApp:
         while not self.state.exit_requested:
             pull = await self._pull_the_processes()
             self.state.set_process_pull(pull)
-            await asyncio.sleep(PROCESS_SAMPLE_INTERVAL)
+            await asyncio.sleep(self._pull_interval)
 
     async def _pull_the_processes(self) -> ProcessPull:
         """One pull of the tree of the agent, and what it cost.
@@ -866,7 +927,7 @@ class TuiApp:
             self._process_error = ""
             self.state.set_process_sample(snapshot, system, "")
         return ProcessPull(
-            interval_seconds=PROCESS_SAMPLE_INTERVAL,
+            interval_seconds=self._pull_interval,
             duration_ms=(time.monotonic() - started) * 1000.0,
         )
 

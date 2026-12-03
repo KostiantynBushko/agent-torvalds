@@ -71,10 +71,17 @@ tree has no sample before it: the pane shows a dash until the second
 sample gives the number a real one.
 
 The tree is read in the background, once a second, and the read is
-cheap: a sample of the tree costs well under a millisecond.
+cheap: a sample of the tree costs well under a millisecond.  The
+cadence is a setting of the configuration file —
+`[processes_monitoring] pull_interval_ms = 1000` — and it is in
+**milliseconds**: the file speaks in the unit the operator counts in,
+and the agent converts it into the seconds its own clock wants.  A
+cadence under 10 ms is refused with a warning, and the default stands.
 
 The **Update** row says how fresh the tree is and what it costs to keep
-it fresh: the cadence the tree is read with, and what the last pull
+it fresh: the cadence the tree is read with — in seconds when it is a
+second or more, and in milliseconds when it is not, so that a cadence of
+250 ms is not rounded away to 0.2 s — and what the last pull
 cost -- the read of the tree, the read of the machine, and the putting
 of both into the state.  Before the first pull the row is a dash: a
 cost that has not been measured is not a number.  The painting of the
