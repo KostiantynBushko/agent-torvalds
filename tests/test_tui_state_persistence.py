@@ -345,3 +345,103 @@ class TestTheWriting:
         app._hotkey_toggle_process()
 
         assert app.state.get_notification() is not None
+
+
+# ---------------------------------------------------------------------------
+# The forgetting
+# ---------------------------------------------------------------------------
+
+class TestTheForgetting:
+    """The command that makes the agent forget."""
+
+    def _run(self, app, command: str) -> str:
+        """Type a command in the TUI, and read the document pane."""
+        app.state.input_buffer = command
+        app._handle_enter_pressed()
+        return app.state.markdown_content
+
+    def test_the_command_forgets_a_key(self, tmp_path):
+        """The value is gone from the file that carried it."""
+        store = a_store(tmp_path)
+        store.set(KEY_SIDEBAR_VIEW, SIDEBAR_VIEW_PROCESS)
+        store.save()
+        app = an_app(store=store)
+
+        content = self._run(app, "\\state forget ui.sidebar_view")
+
+        assert "ui.sidebar_view" in content
+        assert "ui" not in read_json(tmp_path / "state" / "state.json")
+
+    def test_the_panes_go_back_to_where_the_project_shipped_them(self, tmp_path):
+        """The screen is what the files say, and the next start agrees
+        with it."""
+        store = a_store(tmp_path)
+        store.set(KEY_SIDEBAR_VIEW, SIDEBAR_VIEW_PROCESS)
+        store.save()
+        app = an_app(store=store)
+
+        # The processes are on the screen, because the file says so.
+        assert "process_pane" not in app.state.hidden_panes
+
+        self._run(app, "\\state forget ui.sidebar_view")
+
+        # The telemetry is on the screen again: the default.
+        assert app.state.hidden_panes == {"process_pane"}
+
+    def test_every_key_can_be_forgotten(self, tmp_path):
+        """The agent starts over."""
+        store = a_store(tmp_path)
+        store.set(KEY_SIDEBAR_VIEW, SIDEBAR_VIEW_PROCESS)
+        store.set(KEY_PROGRESS_PANE, False)
+        store.save()
+        app = an_app(store=store)
+
+        content = self._run(app, "\\state forget all")
+
+        assert "Every key is forgotten" in content
+        assert "ui" not in read_json(tmp_path / "state" / "state.json")
+        assert app.state.hidden_panes == {"process_pane"}
+
+    def test_a_forget_without_a_key_asks_what(self, tmp_path):
+        """A word that empties the files is not typed by accident."""
+        store = a_store(tmp_path)
+        store.set(KEY_SIDEBAR_VIEW, SIDEBAR_VIEW_PROCESS)
+        store.save()
+        app = an_app(store=store)
+
+        content = self._run(app, "\\state forget")
+
+        assert "forget" in content
+        # Nothing was forgotten.
+        assert "ui" in read_json(tmp_path / "state" / "state.json")
+
+    def test_a_key_that_is_not_remembered_says_so(self, tmp_path):
+        """There is nothing to forget."""
+        store = a_store(tmp_path)
+        app = an_app(store=store)
+
+        content = self._run(app, "\\state forget ui.sidebar_view")
+
+        assert "Nothing was forgotten" in content
+
+    def test_a_tui_without_a_store_says_so(self):
+        """The TUI of the tests has no store, and it says so."""
+        app = an_app(store=None)
+
+        content = self._run(app, "\\state forget ui.sidebar_view")
+
+        assert "not available" in content
+
+    def test_the_forget_does_not_write_the_panes_back(self, tmp_path):
+        """A forgotten key is not a chosen one: the file does not carry
+        the panes again."""
+        store = a_store(tmp_path)
+        store.set(KEY_SIDEBAR_VIEW, SIDEBAR_VIEW_PROCESS)
+        store.save()
+        app = an_app(store=store)
+
+        self._run(app, "\\state forget ui.sidebar_view")
+
+        # The file does not carry the panes, and the screen is the default.
+        assert "ui" not in read_json(tmp_path / "state" / "state.json")
+        assert app.state.hidden_panes == {"process_pane"}

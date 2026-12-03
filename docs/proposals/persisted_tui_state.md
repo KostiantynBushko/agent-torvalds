@@ -354,6 +354,9 @@ picked up by them.
 * **Phase 3 — the command and the documentation.** `\state`,
   `docs/configuration.md`, `docs/tui/hotkeys.md`, the changelog.
   **— done.**
+* **Phase 4 — the agent forgets on command.** The verb the state file
+  is missing, the store, the command, the tests, the documentation.
+  **— done.**
 
 ### 9.1 What Phase 3 added
 
@@ -422,3 +425,115 @@ picked up by them.
    shows it (`Ctrl+R`) are on that branch, and `master` carries
    neither. A branch that starts from `master` would put the state of a
    pane that does not exist there.
+
+## 13. Phase 4 — the agent forgets on command
+
+### 13.1 The problem
+
+The state file has two verbs, and one of them is missing.
+
+| the verb | who uses it | today |
+|---|---|---|
+| **set** | the keys of the operator | `Ctrl+T`, `Ctrl+P`, `Ctrl+R` |
+| **read** | the operator | `\state`, `\state <key>` |
+| **forget** | the operator | **nothing** |
+
+A remembered value stays remembered until the operator edits the JSON
+by hand.  Two situations leave the operator stuck:
+
+1. A project file carries `ui.sidebar_view`, and the operator wants
+   the project to stop overriding the global file.
+2. The global file carries a value that is not wanted any more — a
+   layout that was right last month, a file that was written by hand
+   and turned out to be wrong.
+
+In both cases the only way out today is to find the file, open it in
+an editor, and remove a line of JSON — while the agent is running and
+holding its own copy of the file in memory.  A file the agent writes
+every time a pane changes is a file the operator cannot edit by hand:
+the next key press puts the value back.
+
+**A file the agent writes is a file the operator must be able to
+empty.**  The agent is the writer, so the agent is the one that
+forgets.
+
+### 13.2 The shape
+
+```
+\state                      the effective state, the files, the problems
+\state <key>                one key in detail
+\state forget <key>         the key is forgotten
+\state forget all           every key is forgotten
+```
+
+**A forgotten key is removed from every file that carries it.**  The
+operator asks the agent to stop remembering a thing, and the agent
+stops — whichever file remembered it.  When only one file carried it,
+the layer below shows through again: a project that forgets
+`ui.sidebar_view` falls back to the global file, and a global file
+that forgets it falls back to the default.
+
+**The keys that describe the file are not keys of the state.**
+`schema_version` and `updated_at` stay: they say what the file is,
+and not what it remembers.
+
+**The panes follow the state.**  A forget is applied to the screen at
+once: the effective state is applied to the panes again, so the
+operator sees the result, and the next start agrees with it.  The
+screen is what the files say — always.
+
+**The write is the write of the panes**: the same atomic write, the
+same `0600`, the same rule that the file of the project is never
+created.  A forget never creates a file: it removes a key from a file
+that is already there.
+
+**`forget` alone asks what to forget.**  A word that empties every
+file of the operator is not typed by accident, and it is not typed
+without saying `all`.
+
+### 13.3 The rules the store keeps
+
+9. **A forgotten key is removed from every file that carries it.**
+10. **The keys that describe the file survive.**  `schema_version`
+    and `updated_at` are not values of the state.
+11. **A forget never creates a file.**  The file of the project is
+    written when it is there, and it is left alone when it is not.
+12. **A forget that fails is a warning**, and the agent goes on.
+
+### 13.4 What Phase 4 added
+
+* **The verb of the store** — `forget(key)` and `forget_all()` in
+  `components/state.py`.  A forgotten key is removed from every file
+  that carries it, and the keys that describe the file survive.
+
+* **The write of a removal** — `save()` writes the removals into the
+  files that carried them, and the changes into the file that is in
+  force.  A file is written at most once, even when it carries a
+  change and a removal at the same time.
+
+* **The command** — `\state forget <key>` and `\state forget all`.
+  `parse_state_command()` tells the two verbs apart, and
+  `render_forgotten_markdown()` renders the answer: the key that was
+  forgotten, the file it came from, and the state as it is now.
+
+* **The panes follow the state** — `restore_panes()` applies the file
+  on top of the **default**, and not on top of the panes that are on
+  the screen.  It is called twice: when the agent starts, and when the
+  agent forgets.  The second call has to go back to where the first
+  one started.
+
+* **The tests** — `tests/test_state.py` (the verb of the store, the
+  metadata that survives, the file that is not created, a write that
+  cannot happen), `tests/test_state_view.py` (the parse, the answer),
+  and `tests/test_tui_state_persistence.py` (the command in the TUI,
+  and the panes that follow the state).
+
+### 13.5 What is **not** in this change
+
+* **No confirmation dialog.**  The command is typed by hand, and what
+  it loses is a remembered layout — two key presses away.  The word
+  `all` is the confirmation.
+* **No new key.**  The state carries the panes, and it keeps carrying
+  the panes.  The session of the last run is in the database already,
+  and the picker of the sessions is a thing the operator asked for.
+* **No change to the configuration file.**  It stays the operator's.

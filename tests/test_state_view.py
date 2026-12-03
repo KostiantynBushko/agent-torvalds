@@ -43,8 +43,13 @@ from components.command_registry import (  # noqa: E402
     HelpOptions,
     get_command_specs,
 )
-from components.state import State  # noqa: E402
-from components.state_view import handle_state_markdown  # noqa: E402
+from components.state import Source, State  # noqa: E402
+from components.state_view import (  # noqa: E402
+    handle_state_markdown,
+    parse_state_command,
+    render_forget_hint_markdown,
+    render_forgotten_markdown,
+)
 from components.tui.state_bridge import TuiState  # noqa: E402
 
 
@@ -311,3 +316,104 @@ class TestTheWiring:
 
         content = app.state.markdown_content
         assert "not available" in content
+
+
+# ---------------------------------------------------------------------------
+# The forgetting
+# ---------------------------------------------------------------------------
+
+class TestTheForgetting:
+    """The verb the command was missing."""
+
+    def test_a_plain_argument_is_a_question(self):
+        """``\\state ui.sidebar_view`` shows one key."""
+        assert parse_state_command("ui.sidebar_view") == ("show", "ui.sidebar_view")
+
+    def test_an_empty_argument_is_a_question(self):
+        """``\\state`` shows everything."""
+        assert parse_state_command("") == ("show", "")
+        assert parse_state_command("   ") == ("show", "")
+
+    def test_a_forget_is_a_forget(self):
+        """``\\state forget ui.sidebar_view`` forgets one key."""
+        assert parse_state_command("forget ui.sidebar_view") == (
+            "forget",
+            "ui.sidebar_view",
+        )
+
+    def test_a_forget_of_everything_is_a_forget(self):
+        """``\\state forget all`` forgets every key."""
+        assert parse_state_command("forget all") == ("forget", "all")
+
+    def test_a_forget_without_a_key_asks_what(self):
+        """The word alone is not enough to empty the files."""
+        assert parse_state_command("forget") == ("forget", "")
+
+    def test_the_answer_names_the_key_and_the_file(self, tmp_path):
+        """The operator knows what is gone, and where it was."""
+        store = a_store(
+            tmp_path,
+            global_document={"ui": {"sidebar_view": "process"}},
+        )
+
+        sources = {row.key: Source.short(row.source) for row in store.effective()}
+        forgotten = ["ui.sidebar_view"] if store.forget("ui.sidebar_view") else []
+        store.save()
+
+        output = render_forgotten_markdown(store, forgotten, sources)
+
+        assert "ui.sidebar_view" in output
+        assert "forgotten" in output
+        assert "the global file" in output
+
+    def test_the_answer_of_a_forget_of_nothing_says_so(self, tmp_path):
+        """A key that is not remembered has nothing to forget."""
+        store = a_store(tmp_path)
+
+        output = render_forgotten_markdown(store, [], {})
+
+        assert "Nothing was forgotten" in output
+
+    def test_the_answer_of_everything_names_the_keys(self, tmp_path):
+        """Every key that was forgotten is listed."""
+        store = a_store(
+            tmp_path,
+            global_document={"ui": {"sidebar_view": "process"}},
+        )
+
+        sources = {row.key: Source.short(row.source) for row in store.effective()}
+        forgotten = store.forget_all()
+        store.save()
+
+        output = render_forgotten_markdown(
+            store,
+            forgotten,
+            sources,
+            everything=True,
+        )
+
+        assert "Every key is forgotten" in output
+        assert "ui.sidebar_view" in output
+
+    def test_the_answer_names_the_file_that_could_not_be_written(self, tmp_path):
+        """A file that cannot be written is said, and not hidden."""
+        store = a_store(
+            tmp_path,
+            global_document={"ui": {"sidebar_view": "process"}},
+        )
+
+        output = render_forgotten_markdown(
+            store,
+            ["ui.sidebar_view"],
+            {},
+            "the state file could not be written",
+        )
+
+        assert "could not be written" in output
+
+    def test_the_hint_says_what_can_be_forgotten(self):
+        """A word that empties the files is not typed by accident."""
+        output = render_forget_hint_markdown()
+
+        assert "forget" in output
+        assert "all" in output

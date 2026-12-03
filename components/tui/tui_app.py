@@ -24,7 +24,13 @@ from rich.live import Live
 from components.command_registry import HelpOptions, build_help_markdown, is_help_command
 from components.config import config
 from components.config_view import handle_config_markdown
-from components.state_view import handle_state_markdown
+from components.state import Source
+from components.state_view import (
+    handle_state_markdown,
+    parse_state_command,
+    render_forget_hint_markdown,
+    render_forgotten_markdown,
+)
 from components.file_logging import LogFileConfig
 from components.tui.layout_manager import (
     apply_pane_visibility,
@@ -655,6 +661,79 @@ class TuiApp:
             logger.warning("%s", problem)
             self.state.show_notification(problem, duration=5.0)
 
+    def _handle_state_command(self, argument: str) -> None:
+        """The ``\\state`` command — the effective state, and the forget.
+
+        Args:
+            argument: What came after the command.
+        """
+        store = self.state_store
+        if store is None:
+            self.state.set_markdown_content(
+                "**The state of the agent is not available.**"
+            )
+            return
+
+        verb, subject = parse_state_command(argument)
+
+        if verb == "show":
+            self.state.set_markdown_content(
+                handle_state_markdown(store, subject)
+            )
+            return
+
+        self._forget_state(subject)
+
+    def _forget_state(self, subject: str) -> None:
+        """Forget what the agent remembers.
+
+        The key is removed from every file that carries it, and the panes
+        follow the state: the operator sees the result at once, and the
+        next start agrees with it.
+
+        Args:
+            subject: The key to forget, or ``all`` for every key.
+        """
+        store = self.state_store
+        if store is None:
+            return
+
+        if not subject:
+            self.state.set_markdown_content(render_forget_hint_markdown())
+            return
+
+        # Where every key came from, before the forget: the answer says
+        # it, and the file it is gone from is the one the operator knows.
+        sources = {
+            row.key: Source.short(row.source) for row in store.effective()
+        }
+
+        everything = subject.lower() == "all"
+        if everything:
+            forgotten = store.forget_all()
+        else:
+            forgotten = [subject] if store.forget(subject) else []
+
+        problem = store.save()
+
+        # The panes follow the state: what is on the screen is what the
+        # files say, and the next start agrees with it.
+        for found in self.state.restore_panes(store):
+            store.problems.append(found)
+
+        if problem:
+            self.state.show_notification(problem, duration=6.0)
+
+        self.state.set_markdown_content(
+            render_forgotten_markdown(
+                store,
+                forgotten,
+                sources,
+                problem,
+                everything=everything,
+            )
+        )
+
     def _hotkey_focus_next(self) -> None:
         """Give the focus to the next pane."""
         self.state.move_focus(1)
@@ -882,16 +961,9 @@ class TuiApp:
 
         if name.lower() == "\\state":
             # The effective state of the agent, and the file every value
-            # came from: "why is the pane the way it is?"
-            if self.state_store is None:
-                self.state.set_markdown_content(
-                    "**The state of the agent is not available.**"
-                )
-                return
-
-            self.state.set_markdown_content(
-                handle_state_markdown(self.state_store, argument.strip())
-            )
+            # came from: "why is the pane the way it is?" — and the verb
+            # that makes the agent forget.
+            self._handle_state_command(argument.strip())
             return
 
         if cmd_lower == "\\toggle-hitl" and self.hitl_toggle:

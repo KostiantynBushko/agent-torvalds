@@ -60,6 +60,23 @@ All notable changes to this project are documented in this file.
   One key in detail — `\state ui.sidebar_view` — answers the same
   question for a single key.
 
+- **The agent forgets on command.**  The state file had two verbs — the
+  keys of the operator set it, and `\state` read it — and a remembered
+  value stayed remembered until the operator edited the JSON by hand.
+  That is a file the agent writes on every key press, and the operator
+  cannot edit it by hand: the next key press puts the value back.
+  `\state forget <key>` removes the key from every file that carries
+  it, and `\state forget all` empties them.
+
+- **The panes follow the state.**  A forget is applied to the screen at
+  once: the effective state is applied to the panes again, so the
+  operator sees the result, and the next start agrees with it. What is
+  on the screen is what the files say — always.
+
+- **A forget never creates a file.**  It removes a key from a file that
+  is already there, and the write is the write of the panes: atomic,
+  private, and the file of the project is never created.
+
 - **The command reads.**  The panes are changed with their keys —
   `Ctrl+R` and `Ctrl+T` — and the change is on the screen at once. A
   second way to do the same thing is a second way to be wrong.

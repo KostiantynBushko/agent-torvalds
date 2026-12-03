@@ -58,6 +58,16 @@ HIDDEN_BY_VIEW: Dict[str, tuple] = {
 KEY_SIDEBAR_VIEW = "ui.sidebar_view"
 KEY_PROGRESS_PANE = "ui.progress_pane"
 
+#: The panes that are hidden when the agent starts.
+#:
+#: The telemetry is on the screen, the progress pane is on the screen,
+#: and the processes are hidden: the pane the operator opens with a
+#: key.
+#:
+#: It is the base the state is applied on top of, and it is what the
+#: panes go back to when the agent forgets what it remembered.
+DEFAULT_HIDDEN_PANES: Set[str] = {"process_pane"}
+
 #: How many tasks the stack of the run keeps.  The oldest one falls
 #: off the bottom of the stack when the stack is full: the pane shows
 #: six of them, and the rest of the stack is the history the operator
@@ -433,7 +443,7 @@ class TuiState:
         # place of the telemetry pane, and a pane nobody asked for is
         # a pane that takes the place of the one they did ask for.
         # The operator asks for it with a key.
-        self.hidden_panes: Set[str] = {"process_pane"}
+        self.hidden_panes: Set[str] = set(DEFAULT_HIDDEN_PANES)
         # The scroll of every pane that can be scrolled.  Every pane
         # carries its own: the operator reads the document pane and the
         # progress pane at the same time, and one window does not move
@@ -1029,10 +1039,15 @@ class TuiState:
     def restore_panes(self, state: Any) -> List[str]:
         """Apply the panes of the state.
 
-        The panes the state carries are applied **on top of** the panes
-        the agent starts with: a key the state does not carry leaves
-        the default alone, and a key it carries as ``null`` falls back
-        to the default and not to the global file.
+        The panes the state carries are applied **on top of the
+        default**: a key the state does not carry leaves the default
+        alone, and a key it carries as ``null`` falls back to the
+        default and not to the global file.
+
+        The base is the default and not the panes that are on the
+        screen: the method is called twice — when the agent starts, and
+        when the agent forgets what it remembered — and the second
+        call has to go back to where the first one started.
 
         A value that cannot be used is a **problem**, not a failure:
         the default stands, and the operator is told.
@@ -1046,7 +1061,7 @@ class TuiState:
         """
         problems: List[str] = []
 
-        hidden = set(self.hidden_panes)
+        hidden = set(DEFAULT_HIDDEN_PANES)
 
         view = state.get(KEY_SIDEBAR_VIEW)
         if view is not None:

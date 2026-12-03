@@ -272,6 +272,15 @@ of the project wins over the global one.
 The operator does not have to remember where it is: the `\state` command
 shows the effective state, and the file every value came from.
 
+And the operator can make the agent forget:
+
+```
+\state forget ui.sidebar_view
+```
+
+The key is removed from every file that carries it, and the panes go
+back to where the project shipped them.
+
 ```
 \state
 ```

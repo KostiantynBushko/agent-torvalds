@@ -141,7 +141,7 @@ COMMAND_SPECS: Tuple[CommandSpec, ...] = (
             "and everything else it remembers - and the file every value "
             "came from."
         ),
-        usage="\\state [key]",
+        usage="\\state [key | forget <key> | forget all]",
         category="General",
         feature=FEATURE_TUI,
     ),

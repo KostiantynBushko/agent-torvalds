@@ -196,8 +196,44 @@ One key in detail:
 \state ui.sidebar_view
 ```
 
-The command **reads**. The panes are changed with their keys — `Ctrl+R`
-and `Ctrl+T` — and the change is on the screen at once.
+### `\state forget` — the agent forgets
+
+A remembered value stays remembered until it is removed. The agent is
+the one that writes the file, so the agent is the one that forgets:
+
+```
+\state forget ui.sidebar_view
+\state forget all
+```
+
+A forgotten key is removed from **every file that carries it** — the
+operator asks the agent to stop remembering a thing, and the agent
+stops, whichever file remembered it. When only one file carried it,
+the layer below shows through again: a project that forgets
+`ui.sidebar_view` falls back to the global file, and a global file
+that forgets it falls back to the default.
+
+The **panes follow the state**: the effective state is applied to the
+panes again, so the operator sees the result at once, and the next
+start agrees with it.
+
+```
+## The state of the agent
+
+`ui.sidebar_view` is forgotten.  It was in the project file, and it is
+not remembered any more.
+```
+
+`\state forget` on its own asks what to forget — a word that empties
+every file of the operator is not typed by accident, and it is not
+typed without saying `all`.
+
+The keys that describe the file — `schema_version` and `updated_at` —
+are not values of the state, and they are never forgotten.
+
+The command **reads** the state, and it **forgets** it. It does not
+change a pane: the panes are changed with their keys — `Ctrl+R` and
+`Ctrl+T` — and the change is on the screen at once.
 
 ---
 

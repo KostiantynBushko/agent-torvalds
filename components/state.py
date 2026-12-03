@@ -69,7 +69,7 @@ import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Dict, Mapping, Optional, Set
 
 __all__ = [
     "APP_DIR_NAME",
@@ -458,6 +458,12 @@ class State:
         self._sources: Dict[str, str] = {}
         self._dirty: Dict[str, Any] = {}
 
+        #: The keys that are to be forgotten, and the files that carry
+        #: them.  A key is removed from **every** file that carries it:
+        #: the operator asks the agent to stop remembering a thing, and
+        #: the agent stops — whichever file remembered it.
+        self._forgotten: Dict[str, Set[Path]] = {}
+
         #: Whether the file of the project may be written.  A file
         #: that could not be read is the operator's, and it is left
         #: as it is.
@@ -606,6 +612,70 @@ class State:
         """The keys that changed and are not written yet."""
         return dict(self._dirty)
 
+    def forget(self, key: str) -> bool:
+        """Forget one key.
+
+        The key is removed from **every** file that carries it, and the
+        layer below shows through again: a project that forgets
+        ``ui.sidebar_view`` falls back to the global file, and a global
+        file that forgets it falls back to the default.
+
+        The removal is **not** written here: it is written by
+        :meth:`save`, the way a change is.
+
+        The keys that describe the file — its version and the moment it
+        was written — are not values of the state, and they are never
+        forgotten.
+
+        Args:
+            key: The dotted name of the key — ``ui.sidebar_view``.
+
+        Returns:
+            True when a file carried the key, and False when nothing
+            carried it.
+        """
+        if key in METADATA_KEYS:
+            return False
+
+        paths: Set[Path] = set()
+        for path, document in (
+            (self.path, self._global),
+            (self.project_path, self._project),
+        ):
+            if path is None:
+                continue
+            if key in _flatten(document):
+                paths.add(path)
+
+        if not paths:
+            return False
+
+        self._forgotten.setdefault(key, set()).update(paths)
+        return True
+
+    def forget_all(self) -> list[str]:
+        """Forget every key that a file carries.
+
+        The keys that describe the file survive: they say what the file
+        is, and not what it remembers.
+
+        Returns:
+            The keys that were forgotten, in the order they were read.
+        """
+        forgotten: list[str] = []
+        for path, document in (
+            (self.path, self._global),
+            (self.project_path, self._project),
+        ):
+            if path is None:
+                continue
+            for key in _flatten(document):
+                if key in METADATA_KEYS:
+                    continue
+                if self.forget(key) and key not in forgotten:
+                    forgotten.append(key)
+        return forgotten
+
     @property
     def target(self) -> Path:
         """The file that :meth:`save` writes.
@@ -631,6 +701,10 @@ class State:
         survive, and a value that was inherited from the global file is
         not copied into the file of the project.
 
+        The keys that were forgotten are removed from the files that
+        carried them.  A file is written **at most once**, even when it
+        carries a change and a removal at the same time.
+
         Nothing here is fatal.  A file that cannot be written is a
         **problem**, and the agent boots.
 
@@ -638,51 +712,82 @@ class State:
             The problem, when there was one.  ``None`` when the state
             was written, or when there was nothing to write.
         """
-        if not self._dirty:
+        removals: Dict[Path, Set[str]] = {}
+        for key, paths in self._forgotten.items():
+            for path in paths:
+                removals.setdefault(path, set()).add(key)
+
+        changes: Dict[Path, Dict[str, Any]] = {}
+        if self._dirty:
+            changes.setdefault(self.target, {}).update(self._dirty)
+
+        if not removals and not changes:
             return None
 
-        target = self.target
+        for path in sorted(set(removals) | set(changes), key=str):
+            problem = self._write_file(
+                path,
+                changes.get(path, {}),
+                removals.get(path, set()),
+            )
+            if problem:
+                return problem
 
-        # The file is read again: another agent may have written it
-        # since the state was read, and its keys are not the agent's to
-        # lose.
-        document, ok = _read_json(target)
+        # The files carry the values now, and the merge is the merge of
+        # the files.
+        self._merge()
+        self._dirty.clear()
+        self._forgotten.clear()
+        return None
+
+    def _write_file(
+        self,
+        path: Path,
+        changes: Dict[str, Any],
+        removals: Set[str],
+    ) -> Optional[str]:
+        """Write one file of the state.
+
+        The file is read again right before it is written: another agent
+        may have written it since the state was read, and its keys are
+        not the agent's to lose.
+
+        Args:
+            path: The file to write.
+            changes: The keys that are written.
+            removals: The keys that are removed.
+
+        Returns:
+            The problem, when there was one.
+        """
+        document, ok = _read_json(path)
         if not ok:
             problem = (
-                f"the state file {target} could not be read — the state "
+                f"the state file {path} could not be read — the state "
                 f"was not written"
             )
             self._problem(problem)
             return problem
 
         flat = dict(_flatten(document))
-        for key, value in self._dirty.items():
-            flat[key] = value
+        for key in removals:
+            flat.pop(key, None)
+        flat.update(changes)
         flat["schema_version"] = SCHEMA_VERSION
         flat["updated_at"] = _now()
 
         try:
-            _write_json(target, _unflatten(flat))
+            _write_json(path, _unflatten(flat))
         except OSError as exc:
-            problem = f"the state file {target} could not be written ({exc})"
+            problem = f"the state file {path} could not be written ({exc})"
             self._problem(problem)
             return problem
 
-        # The file carries the values now.
-        source = (
-            Source.project_state_file(target)
-            if target == self.project_path
-            else Source.state_file(target)
-        )
-        for key in self._dirty:
-            self._sources[key] = source
-
-        if target == self.project_path:
+        if path == self.project_path:
             self._project = _unflatten(flat)
             self.project_present = True
         else:
             self._global = _unflatten(flat)
             self.present = True
 
-        self._dirty.clear()
         return None

@@ -434,3 +434,161 @@ class TestTheValues:
         state.set("ui.sidebar_view", "process")
 
         assert state.dirty == {"ui.sidebar_view": "process"}
+
+
+# ---------------------------------------------------------------------------
+# The forgetting
+# ---------------------------------------------------------------------------
+
+class TestTheForgetting:
+    """What the agent forgets, and what it does not."""
+
+    def test_a_key_is_removed_from_the_file_that_carries_it(self, tmp_path):
+        """The value is gone from the file that remembered it."""
+        write_json(
+            global_file(tmp_path),
+            {"ui": {"sidebar_view": "process"}},
+        )
+
+        state = a_state(tmp_path)
+        assert state.forget("ui.sidebar_view") is True
+        assert state.save() is None
+
+        assert "ui" not in read_json(global_file(tmp_path))
+
+    def test_a_key_is_removed_from_every_file_that_carries_it(self, tmp_path):
+        """The operator asks the agent to stop remembering a thing, and
+        the agent stops — whichever file remembered it."""
+        write_json(
+            global_file(tmp_path),
+            {"ui": {"sidebar_view": "telemetry"}},
+        )
+        write_json(
+            project_file(tmp_path),
+            {"ui": {"sidebar_view": "process"}},
+        )
+
+        state = a_state(tmp_path, project=True)
+        assert state.forget("ui.sidebar_view") is True
+        assert state.save() is None
+
+        assert "ui" not in read_json(global_file(tmp_path))
+        assert "ui" not in read_json(project_file(tmp_path))
+
+    def test_a_key_that_is_not_there_is_nothing_to_forget(self, tmp_path):
+        """It is not an error, and nothing is written."""
+        state = a_state(tmp_path)
+
+        assert state.forget("ui.sidebar_view") is False
+        assert state.save() is None
+        assert not global_file(tmp_path).exists()
+
+    def test_the_layer_below_shows_through_again(self, tmp_path):
+        """A project that forgets a key falls back to the global file."""
+        write_json(
+            global_file(tmp_path),
+            {"ui": {"sidebar_view": "telemetry"}},
+        )
+        write_json(
+            project_file(tmp_path),
+            {"ui": {"sidebar_view": "process"}},
+        )
+
+        state = a_state(tmp_path, project=True)
+        state.forget("ui.sidebar_view")
+        state.save()
+
+        # The key is gone from both files, and the default stands.
+        assert state.get("ui.sidebar_view") is None
+
+    def test_every_key_can_be_forgotten(self, tmp_path):
+        """The agent starts over."""
+        write_json(
+            global_file(tmp_path),
+            {"ui": {"sidebar_view": "telemetry", "progress_pane": True}},
+        )
+        write_json(
+            project_file(tmp_path),
+            {"ui": {"sidebar_view": "process"}},
+        )
+
+        state = a_state(tmp_path, project=True)
+        forgotten = state.forget_all()
+        assert state.save() is None
+
+        assert set(forgotten) == {"ui.sidebar_view", "ui.progress_pane"}
+        assert state.effective() == []
+
+    def test_the_keys_that_describe_the_file_survive(self, tmp_path):
+        """They say what the file is, and not what it remembers."""
+        write_json(
+            global_file(tmp_path),
+            {"ui": {"sidebar_view": "telemetry"}},
+        )
+
+        state = a_state(tmp_path)
+        state.forget_all()
+        state.save()
+
+        document = read_json(global_file(tmp_path))
+        assert document["schema_version"] == SCHEMA_VERSION
+        assert "updated_at" in document
+
+    def test_the_metadata_is_never_forgotten(self, tmp_path):
+        """It is not a value of the state, and it cannot be removed."""
+        write_json(
+            global_file(tmp_path),
+            {"schema_version": 1, "updated_at": "2026-01-01T00:00:00Z"},
+        )
+
+        state = a_state(tmp_path)
+
+        assert state.forget("schema_version") is False
+        assert state.forget_all() == []
+
+    def test_the_file_of_the_project_is_not_created(self, tmp_path):
+        """A forget never creates a file."""
+        state = a_state(tmp_path, project=True)
+
+        state.forget("ui.sidebar_view")
+        state.save()
+
+        assert not project_file(tmp_path).exists()
+
+    def test_the_keys_of_somebody_else_survive_a_forget(self, tmp_path):
+        """The file is read again, and only the key is removed."""
+        write_json(
+            global_file(tmp_path),
+            {"ui": {"sidebar_view": "telemetry"}, "other": {"key": 1}},
+        )
+
+        state = a_state(tmp_path)
+        state.forget("ui.sidebar_view")
+        state.save()
+
+        document = read_json(global_file(tmp_path))
+        assert document["other"] == {"key": 1}
+
+    def test_a_forget_that_cannot_happen_is_a_problem(
+        self,
+        tmp_path,
+        monkeypatch,
+    ):
+        """The agent goes on, and the operator is told."""
+        write_json(
+            global_file(tmp_path),
+            {"ui": {"sidebar_view": "telemetry"}},
+        )
+
+        state = a_state(tmp_path)
+
+        def refuse(path, document):
+            raise OSError("the disk is full")
+
+        monkeypatch.setattr("components.state._write_json", refuse)
+
+        assert state.forget("ui.sidebar_view") is True
+        problem = state.save()
+
+        assert problem is not None
+        assert state.problems
