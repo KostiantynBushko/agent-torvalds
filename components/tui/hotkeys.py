@@ -480,7 +480,7 @@ HOT_KEYS: Tuple[HotKey, ...] = (
         keys="CTRL_R",
         action=ACTION_TOGGLE_PROCESS,
         description=(
-            "Show or hide the *Agent Processes & Cost* pane — it shares "
+            "Show or hide the *Processes Monitoring* pane — it shares "
             "the place with the telemetry"
         ),
         scope=SCOPE_GLOBAL,
@@ -816,7 +816,7 @@ def keys_markdown(resolved: Optional[Resolved] = None) -> str:
             "tools the agent runs |",
             "| *Agent Telemetry & State* | the counters, the size of the "
             "prompt, the tools the agent has |",
-            "| *Agent Processes & Cost* | the tree of the processes of the "
+            "| *Processes Monitoring* | the tree of the processes of the "
             "agent, and what they cost |",
             "",
             "`Tab` moves the focus from pane to pane, and the cycle wraps "

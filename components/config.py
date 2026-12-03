@@ -508,7 +508,7 @@ SETTINGS: tuple[Setting, ...] = (
             "Show or hide the *Workflow & Tool Progress* pane."),
     Setting("hotkeys.toggle_process", None,
             "Ctrl+R", KIND_STRING,
-            "Show or hide the *Agent Processes & Cost* pane."),
+            "Show or hide the *Processes Monitoring* pane."),
     Setting("hotkeys.focus_next", None,
             "Tab", KIND_STRING,
             "Give the focus to the next pane."),

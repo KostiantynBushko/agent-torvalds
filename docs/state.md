@@ -1,8 +1,8 @@
 # The state file — what the agent remembers
 
 The agent had **no memory between the runs**. The panes of the TUI
-started the way they started the last time — the *Agent Processes &
-Cost* pane was hidden, and the operator pressed `Ctrl+R` again, every
+started the way they started the last time — the *Processes Monitoring*
+pane was hidden, and the operator pressed `Ctrl+R` again, every
 time, to read what the agent was doing. A choice the operator made once
 and had to make again is a choice the agent does not remember.
 
@@ -246,7 +246,7 @@ is not:
 | | |
 |---|---|
 | `Ctrl+T` | the *Agent Telemetry & State* pane — `ui.sidebar_view = telemetry` |
-| `Ctrl+R` | the *Agent Processes & Cost* pane — `ui.sidebar_view = process` |
+| `Ctrl+R` | the *Processes Monitoring* pane — `ui.sidebar_view = process` |
 | `Ctrl+P` | the *Workflow & Tool Progress* pane — `ui.progress_pane` |
 
 Both views of the bottom of the sidebar share the place: only one of

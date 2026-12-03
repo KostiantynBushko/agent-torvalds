@@ -7,7 +7,7 @@ The operator hides the panes of the sidebar with `Ctrl+T`, `Ctrl+P` and
 project shipped them in**: the processes are hidden again, whatever the
 operator was reading when the agent was closed.
 
-That is not a small thing. The *Agent Processes & Cost* pane was added
+That is not a small thing. The *Processes Monitoring* pane was added
 on 2026-11-19, and the operator asked for it because the tree of the
 agent is worth watching while a long command runs. The pane is opened
 with a key, it is read for a while, and then the agent is closed — and
@@ -59,7 +59,7 @@ Three methods write it, and they are the three keys of the operator:
 | the key | the method | the pane |
 |---|---|---|
 | `Ctrl+T` | `toggle_sidebar_view("telemetry_pane")` | *Agent Telemetry & State* |
-| `Ctrl+R` | `toggle_sidebar_view("process_pane")` | *Agent Processes & Cost* |
+| `Ctrl+R` | `toggle_sidebar_view("process_pane")` | *Processes Monitoring* |
 | `Ctrl+P` | `toggle_pane("progress_pane")` | *Workflow & Tool Progress* |
 
 The names of the panes are already a shared vocabulary:
@@ -426,7 +426,7 @@ Both of them are closed now, and the answers are in the code.
 2. **The branch — `feature/persisted-tui-state`.**  The work happens
    on a branch of its own, and the branch it starts from is
    **`feature/process-monitoring`**, and not `master`: the pane whose
-   state is remembered — *Agent Processes & Cost* — and the key that
+   state is remembered — *Processes Monitoring* — and the key that
    shows it (`Ctrl+R`) are on that branch, and `master` carries
    neither.  A branch that starts from `master` would put the state of
    a pane that does not exist there.

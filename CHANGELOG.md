@@ -1456,6 +1456,18 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+#### The pane of the processes is called *Processes Monitoring*
+
+- **The operator asked on 2026-12-03** for the name of the pane to be
+  simple: the *Agent Processes & Cost* pane is the *Processes Monitoring*
+  pane now, and the word *Cost* is gone from it.
+
+- **The name is one name.**  `PANEL_TITLE` in
+  `components/tui/process_view.py` is the name of the pane, and the
+  message of the toggle reads the constant instead of writing the name
+  a second time.  The name in the help, in the description of the
+  setting and in the documentation follows it.
+
 #### The skills of the agent are assets, and the folder of the project is local
 
 - **The operator said on 2026-12-01** that the folder of the skills of a

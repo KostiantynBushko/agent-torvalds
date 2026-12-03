@@ -64,7 +64,7 @@ PROCESS_ICON = "\u26a1"
 TITLE_GAP = " "
 
 #: The name of the pane, the way the operator reads it.
-PANEL_TITLE = "Agent Processes & Cost"
+PANEL_TITLE = "Processes Monitoring"
 
 #: The share of the width of the pane that the name takes.  The names
 #: of the processes are longer than the names of the measurements, and

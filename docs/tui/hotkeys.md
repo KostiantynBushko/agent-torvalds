@@ -23,7 +23,7 @@ panes of the sidebar out of the way when they are not needed.
 | Key | What it does | Where it is live |
 | :--- | :--- | :--- |
 | **`Ctrl+T`** | Show or hide the *Agent Telemetry & State* pane | always |
-| **`Ctrl+R`** | Show or hide the *Agent Processes & Cost* pane | always |
+| **`Ctrl+R`** | Show or hide the *Processes Monitoring* pane | always |
 | **`Ctrl+P`** | Show or hide the *Workflow & Tool Progress* pane | always |
 | **`Tab`** | Move the focus to the next pane | always |
 | **`Shift+Tab`** | Move the focus to the previous pane | always |
@@ -214,7 +214,7 @@ the way.
 
 The sidebar carries **three** panes: the progress pane above, and **two
 views of the bottom** — the *Agent Telemetry & State* pane and the
-*Agent Processes & Cost* pane.  The two views of the bottom **share the
+*Processes Monitoring* pane.  The two views of the bottom **share the
 place**, and only one of them is on the screen: `Ctrl+R` brings the
 processes and takes the place of the telemetry, and `Ctrl+T` brings the
 telemetry back and hides the processes.
@@ -319,7 +319,7 @@ changes nothing until a line is uncommented:
 # toggle_telemetry = "Ctrl+T"
 # Show or hide the *Workflow & Tool Progress* pane.
 # toggle_progress = "Ctrl+P"
-# Show or hide the *Agent Processes & Cost* pane.
+# Show or hide the *Processes Monitoring* pane.
 # toggle_process = "Ctrl+R"
 # Give the focus to the next pane.
 # focus_next = "Tab"
@@ -603,8 +603,8 @@ the rule the table is built by, and the test in §14 checks it.
 
 | Key | Action | What the operator sees |
 | :--- | :--- | :--- |
-| `Ctrl+T` | `toggle.telemetry` | the *Agent Telemetry & State* pane appears or disappears — and the *Agent Processes & Cost* pane leaves the place |
-| `Ctrl+R` | `toggle.process` | the *Agent Processes & Cost* pane appears or disappears — and the *Agent Telemetry & State* pane leaves the place |
+| `Ctrl+T` | `toggle.telemetry` | the *Agent Telemetry & State* pane appears or disappears — and the *Processes Monitoring* pane leaves the place |
+| `Ctrl+R` | `toggle.process` | the *Processes Monitoring* pane appears or disappears — and the *Agent Telemetry & State* pane leaves the place |
 | `Ctrl+P` | `toggle.progress` | the *Workflow & Tool Progress* pane appears or disappears |
 | `Tab` | `focus.next` | the focus moves to the next pane, and wraps around |
 | `Shift+Tab` | `focus.previous` | the focus moves to the previous pane — **where the terminal delivers it**; the cycle wraps, so this key is a convenience and not a necessity |

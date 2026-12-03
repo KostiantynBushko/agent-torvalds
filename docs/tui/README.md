@@ -44,7 +44,7 @@ This folder holds the documentation of that interface.
 
 ## The process pane
 
-The *Agent Processes & Cost* pane is the **second view of the bottom of
+The *Processes Monitoring* pane is the **second view of the bottom of
 the sidebar**.  It takes the place of the *Agent Telemetry & State* pane
 when the operator asks for it with `Ctrl+R`, and it is **hidden at the
 start**: a pane nobody asked for is a pane that takes the place of the

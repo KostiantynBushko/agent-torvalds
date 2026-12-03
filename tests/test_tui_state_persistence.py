@@ -1,7 +1,7 @@
 """
 The panes of the TUI are remembered between the runs.
 
-The operator asked for it: the *Agent Processes & Cost* pane is opened
+The operator asked for it: the *Processes Monitoring* pane is opened
 with a key, it is read while a long command runs, and the next start
 hid it again.  The state of the panes lives in a file of its own — the
 configuration file is the operator's — and the file of the project wins

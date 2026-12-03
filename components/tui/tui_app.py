@@ -65,7 +65,7 @@ from components.hitl_question_command import (
 from components.tui.log_routing import log_to_file
 from components.tui.markdown_view import MarkdownView
 from components.tui.progress_view import ProgressView
-from components.tui.process_view import ProcessView
+from components.tui.process_view import PANEL_TITLE, ProcessView
 from components.tui.telemetry_view import TelemetryView
 from components.tui.terminal_size import build_console
 from core.proc import ProcessMonitor, SystemMonitor
@@ -542,8 +542,8 @@ class TuiApp:
         self._toggle_pane("progress_pane", "Workflow & Tool Progress")
 
     def _hotkey_toggle_process(self) -> None:
-        """Show or hide the *Agent Processes & Cost* pane."""
-        self._toggle_sidebar_view("process_pane", "Agent Processes & Cost")
+        """Show or hide the *Processes Monitoring* pane."""
+        self._toggle_sidebar_view("process_pane", PANEL_TITLE)
 
     def _toggle_sidebar_view(self, pane: str, name: str) -> None:
         """Show or hide a view of the bottom of the sidebar.

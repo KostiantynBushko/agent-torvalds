@@ -2,7 +2,7 @@
 The state of the agent between the runs — ``~/.local/state/torvalds/state.json``.
 
 The operator asked for the panes of the TUI to be remembered: the
-*Agent Processes & Cost* pane is opened with a key, it is read while a
+*Processes Monitoring* pane is opened with a key, it is read while a
 long command runs, and the next start hid it again.  The state of the
 last run belongs in a file of its own, and the file of the XDG standard
 that is called **state** is the home of it.
