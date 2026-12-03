@@ -24,6 +24,7 @@ from rich.live import Live
 from components.command_registry import HelpOptions, build_help_markdown, is_help_command
 from components.config import config
 from components.config_view import handle_config_markdown
+from components.state_view import handle_state_markdown
 from components.file_logging import LogFileConfig
 from components.tui.layout_manager import (
     apply_pane_visibility,
@@ -876,6 +877,20 @@ class TuiApp:
             # "\config <setting> <value>" writes the value into it.
             self.state.set_markdown_content(
                 handle_config_markdown(config, argument.strip())
+            )
+            return
+
+        if name.lower() == "\\state":
+            # The effective state of the agent, and the file every value
+            # came from: "why is the pane the way it is?"
+            if self.state_store is None:
+                self.state.set_markdown_content(
+                    "**The state of the agent is not available.**"
+                )
+                return
+
+            self.state.set_markdown_content(
+                handle_state_markdown(self.state_store, argument.strip())
             )
             return
 

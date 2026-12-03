@@ -248,6 +248,27 @@ class Source:
     def project_state_file(path: Path) -> str:
         return f"project state file {path}"
 
+    @staticmethod
+    def short(source: str) -> str:
+        """The name of a source, without the path.
+
+        The table of the ``\\state`` command has a column that says
+        where every key came from, and the paths of the files have a
+        column of their own.  The first one says it in one word.
+
+        Args:
+            source: The source of a value -- ``state file <path>``.
+
+        Returns:
+            The name of the source -- ``the global file``, ``the
+            project file`` or ``the default``.
+        """
+        if source.startswith(Source.PROJECT_STATE_FILE):
+            return "the project file"
+        if source.startswith(Source.STATE_FILE):
+            return "the global file"
+        return "the default"
+
 
 # ---------------------------------------------------------------------------
 # The values

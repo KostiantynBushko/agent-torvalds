@@ -256,6 +256,37 @@ the operator — *"Agent is busy processing"*, *"Working in session …"* —
 are drawn in the **header**, so a notice is visible whatever the
 operator has hidden.
 
+### The panes are remembered between the runs
+
+A pane the operator opened is on the screen the next time.  The choice
+is written into the state file of the agent, and it is read when the
+agent starts.
+
+The state file is **not** the configuration file: the configuration is
+the operator's, it is read once, and the agent never writes into it.
+The state is what the agent remembers, and it is written while the
+agent runs.  It lives in `~/.local/state/torvalds/state.json`, and a
+project may have a file of its own in `.torvalds/state.json` — the file
+of the project wins over the global one.
+
+The operator does not have to remember where it is: the `\state` command
+shows the effective state, and the file every value came from.
+
+```
+\state
+```
+
+```
+## The state of the agent
+
+| key | value | it came from |
+|---|---|---|
+| `ui.progress_pane` | `false` | the project file |
+| `ui.sidebar_view` | `process` | the global file |
+```
+
+The document is **[The state file](../state.md)**.
+
 ## 6. Changing a binding
 
 The bindings live in the configuration file the agent already has, in a

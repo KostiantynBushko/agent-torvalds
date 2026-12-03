@@ -163,6 +163,38 @@ The order matters: a toggle writes the state that is on the screen, and
 the state on the screen is the one that was restored. A TUI that was
 not restored would write the default over the file of the operator.
 
+## The command
+
+`\state` is the mirror of `\config`: it shows the effective state, the
+file every key came from, the files themselves, and the file that is
+going to be written.  It is the answer to *"why is the pane the way it
+is?"* — and the question has to have an answer, or the state file is a
+mystery box.
+
+```
+THE COMMAND
+========================================================================
+## The state of the agent
+
+| key | value | it came from |
+|---|---|---|
+| `ui.sidebar_view` | `process` | the global file |
+
+### The files
+
+- the global file: .../state/state.json — it is there
+- the file of the project: .../project/.torvalds/state.json — it is not there
+- the file that is written: .../state/state.json
+========================================================================
+```
+
+The command **reads**.  The panes are changed with their keys — `Ctrl+R`
+and `Ctrl+T` — and the change is on the screen at once.  A second way
+to do the same thing is a second way to be wrong.
+
+It belongs to the TUI: the classic console has no panes, and it has
+nothing to remember.
+
 ## The probe
 
 ```
@@ -174,6 +206,9 @@ python investigate/tui-persisted-state/probe_persisted_state.py
 - `tests/test_state.py` — the store: the two files, the merge, the
   `null`, the problems, the environment, and the rule that the file of
   the project is never created.
+- `tests/test_state_view.py` — the table of the `\state` command, the
+  file every key came from, the file that is going to be written, and
+  the command in the document pane.
 - `tests/test_tui_state_persistence.py` — the six states round-trip,
   a value that cannot be used is refused, a key that is not there
   leaves the default alone, only the key that changed is written, a

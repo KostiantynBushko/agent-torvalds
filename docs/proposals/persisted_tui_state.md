@@ -353,6 +353,33 @@ picked up by them.
   the six states. **— done.**
 * **Phase 3 — the command and the documentation.** `\state`,
   `docs/configuration.md`, `docs/tui/hotkeys.md`, the changelog.
+  **— done.**
+
+### 9.1 What Phase 3 added
+
+* **The command `\state`** — `components/state_view.py`. The effective
+  state, the file every key came from, the files themselves, and the
+  file that is going to be written. One key in detail with
+  `\state <key>`.
+
+  The command **reads**. The panes are changed with their keys, and the
+  change is on the screen at once; a second way to do the same thing
+  is a second way to be wrong. It belongs to the TUI — the classic
+  console has no panes, and it has nothing to remember.
+
+* **The documentation** — `docs/state.md` is the document of the state
+  file, and `docs/configuration.md` gained a section that says why the
+  state is not in the configuration file. `docs/tui/hotkeys.md` says
+  that the panes are remembered, and where to see which file won.
+
+* **The short name of a source** — `Source.short()` in the store. The
+  table of the command has a column for the names of the files, and a
+  column that says where every key came from; the second one says it
+  in one word.
+
+* **The name of the global file** — `state.json`, beside the other
+  state the XDG standard keeps there. The question stays open for the
+  day the state grows past the TUI.
 
 ## 10. What is **not** in this change
 

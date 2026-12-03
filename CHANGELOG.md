@@ -54,11 +54,31 @@ All notable changes to this project are documented in this file.
   crash.**  The default stands, the TUI starts, and the operator is
   told what was refused and why.
 
+- **The `\state` command shows where every value came from.**  It is
+  the mirror of `\config`: the effective state, the file every key came
+  from, the files themselves, and the file that is going to be written.
+  One key in detail — `\state ui.sidebar_view` — answers the same
+  question for a single key.
+
+- **The command reads.**  The panes are changed with their keys —
+  `Ctrl+R` and `Ctrl+T` — and the change is on the screen at once. A
+  second way to do the same thing is a second way to be wrong.
+
+- **The command belongs to the TUI.**  The classic console has no
+  panes, and it has nothing to remember.
+
+- **The documentation:** `docs/state.md` — the state file, its
+  location, the two files and the one that wins, and the command; and
+  a section in `docs/configuration.md` that says why the state is not
+  in the configuration file.
+
 - **The tests:** `tests/test_state.py` — the store: the two files, the
   merge, the `null`, the problems, and the rule that the file of the
   project is never created; `tests/test_tui_state_persistence.py` — the
   six states round-trip, the refusals, the changed key, and the TUI
-  that goes on when a file cannot be written.
+  that goes on when a file cannot be written; `tests/test_state_view.py`
+  — the table of the command, the file every key came from, and the
+  command in the document pane.
 
 #### The process monitor — `core/proc`
 

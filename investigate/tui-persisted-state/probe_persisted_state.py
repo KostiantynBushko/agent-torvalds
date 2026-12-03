@@ -258,6 +258,26 @@ def a_value_that_cannot_be_used(work: Path) -> None:
     print()
 
 
+def the_command(work: Path) -> None:
+    """The ``\\state`` command, in the document pane of the real TUI."""
+    print("=" * 72)
+    print("THE COMMAND")
+    print("=" * 72)
+
+    store = State(
+        path=work / "state" / "state.json",
+        project_root=work / "project",
+        environ={},
+    )
+    app = a_session(store)
+    app._hotkey_toggle_process()
+
+    app.state.input_buffer = "\\state"
+    app._handle_enter_pressed()
+    print(app.state.markdown_content)
+    print()
+
+
 def main() -> int:
     """Run the probe."""
     work = Path(tempfile.mkdtemp(prefix="probe-persisted-state-"))
@@ -272,6 +292,7 @@ def main() -> int:
         the_project_of_its_own(work)
         the_six_states(work)
         a_value_that_cannot_be_used(work)
+        the_command(work)
 
         print("=" * 72)
         print("The end of the probe.")
