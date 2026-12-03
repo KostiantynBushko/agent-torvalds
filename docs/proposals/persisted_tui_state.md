@@ -410,21 +410,26 @@ picked up by them.
   not of the repository; the file of the project is the way a
   repository has a say in it.
 
-## 12. The questions that are still open
+## 12. The questions that were open
 
-1. **The name of the global file.** The recommendation:
-   `state.json`, beside the other state the XDG standard keeps there.
-   The alternative: `tui.json`, when the state grows past the TUI —
-   the chat session of the last run and the panes of the last run do
-   not belong in the same file forever.
-2. **The branch.** The work happens on a branch of its own, and the
-   name of the branch and the branch it starts from are the
-   operator's to name. The branch it starts from is
+Both of them are closed now, and the answers are in the code.
+
+1. **The name of the global file — `state.json`.**  It sits beside the
+   other state the XDG standard keeps there, and it carries the panes
+   of the last run.  The alternative — `tui.json`, for the day the
+   state grows past the TUI — is still the right answer *then*: the
+   chat session of the last run and the panes of the last run do not
+   belong in the same file forever.  It is not needed today, and the
+   file may be renamed when it is: the name is one constant
+   (`STATE_FILENAME`).
+
+2. **The branch — `feature/persisted-tui-state`.**  The work happens
+   on a branch of its own, and the branch it starts from is
    **`feature/process-monitoring`**, and not `master`: the pane whose
    state is remembered — *Agent Processes & Cost* — and the key that
    shows it (`Ctrl+R`) are on that branch, and `master` carries
-   neither. A branch that starts from `master` would put the state of a
-   pane that does not exist there.
+   neither.  A branch that starts from `master` would put the state of
+   a pane that does not exist there.
 
 ## 13. Phase 4 — the agent forgets on command
 
