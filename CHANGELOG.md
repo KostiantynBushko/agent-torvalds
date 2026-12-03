@@ -8,14 +8,6 @@ All notable changes to this project are documented in this file.
 
 #### The process monitor — `core/proc`
 
-- **The agent runs commands, and nothing in the project knew what they
-  cost.**  The CPU and the memory of the process the operator talks to
-  were never measured; the children the agent starts were counted
-  nowhere; and the one place the project did look at the machine —
-  `get_system_info()` — answered "how is the machine doing" by
-  **starting four processes** (`uname -a`, `lscpu`, `free -h`,
-  `df -h`).  It paid for the answer it gave.
-
 - **The module `core/proc` reads the tree and says what it costs.**  It
   reports the CPU, the memory, the I/O and the state of a process and
   of every process below it, and the total of the tree counts the
@@ -60,10 +52,6 @@ All notable changes to this project are documented in this file.
   **real tree**, where the CPU that is measured is compared with the
   CPU that `ps` reports, the way the probe of the investigation
   compares them.
-
-- **The evidence:** `investigate/process-monitoring/INVESTIGATION_REPORT.md`,
-  the proposal `docs/proposals/process_monitoring.md`, and the probe
-  `investigate/process-monitoring/probe_proc_capabilities.py`.
 
 #### The processes of the agent are on the screen — `Ctrl+R`
 
