@@ -58,10 +58,21 @@ from components.hitl_question_command import (
 from components.tui.log_routing import log_to_file
 from components.tui.markdown_view import MarkdownView
 from components.tui.progress_view import ProgressView
+from components.tui.process_view import ProcessView
 from components.tui.telemetry_view import TelemetryView
 from components.tui.terminal_size import build_console
+from core.proc import ProcessMonitor, SystemMonitor
 
 logger = logging.getLogger(__name__)
+
+
+#: How many seconds lie between two reads of the tree of the agent.
+#:
+#: The pane shows a share of the CPU, and a share that is read on
+#: every frame is a share nobody can read.  A second is short enough
+#: for the numbers to be alive, and long enough for the read to cost
+#: nothing: a sample of the tree is well under a millisecond.
+PROCESS_SAMPLE_INTERVAL = 1.0
 
 
 #: The default TUI help screen, generated from the central command registry.
@@ -123,6 +134,17 @@ class TuiApp:
         self.markdown_view = MarkdownView(self.console)
         self.progress_view = ProgressView()
         self.telemetry_view = TelemetryView()
+        self.process_view = ProcessView()
+
+        # The monitors of the tree of the agent, and of the machine it
+        # runs on.  A monitor keeps the sample before it: a share of
+        # the CPU is a difference between two samples, and the first
+        # sample of a monitor has no share.
+        self._process_monitor = ProcessMonitor()
+        self._system_monitor = SystemMonitor()
+        # What went wrong with the last read of the tree.  Empty when
+        # the tree was read.
+        self._process_error: str = ""
 
         # The bindings of the hot-keys.  They come from the file the
         # operator already has: the "[hotkeys]" section of it.  A chord
@@ -142,6 +164,8 @@ class TuiApp:
         self._session_task: Optional[asyncio.Task] = None
         self._chat_command_task: Optional[asyncio.Task] = None
         self._state_refresh_task: Optional[asyncio.Task] = None
+        # The job that reads the tree of the agent.
+        self._process_task: Optional[asyncio.Task] = None
 
         # The operator has not chosen the session yet.  The picker is in
         # the document pane, and the agent waits: a question typed before
@@ -213,6 +237,14 @@ class TuiApp:
                 self._live = live
                 tick_interval = 1.0 / self.target_fps
 
+                # The tree of the agent is read in the background, and
+                # the pane shows the last sample.  The read is cheap,
+                # and it is done away from the loop that paints the
+                # layout.
+                self._process_task = asyncio.create_task(
+                    self._sample_the_processes()
+                )
+
                 try:
                     while not self.state.exit_requested:
                         start_tick = time.monotonic()
@@ -241,6 +273,7 @@ class TuiApp:
                         self._session_task,
                         self._chat_command_task,
                         self._state_refresh_task,
+                        self._process_task,
                     ):
                         if task and not task.done():
                             task.cancel()
@@ -489,11 +522,64 @@ class TuiApp:
 
     def _hotkey_toggle_telemetry(self) -> None:
         """Show or hide the *Agent Telemetry & State* pane."""
-        self._toggle_pane("telemetry_pane", "Agent Telemetry & State")
+        self._toggle_sidebar_view("telemetry_pane", "Agent Telemetry & State")
 
     def _hotkey_toggle_progress(self) -> None:
         """Show or hide the *Workflow & Tool Progress* pane."""
         self._toggle_pane("progress_pane", "Workflow & Tool Progress")
+
+    def _hotkey_toggle_process(self) -> None:
+        """Show or hide the *Agent Processes & Cost* pane."""
+        self._toggle_sidebar_view("process_pane", "Agent Processes & Cost")
+
+    def _toggle_sidebar_view(self, pane: str, name: str) -> None:
+        """Show or hide a view of the bottom of the sidebar.
+
+        The two views share the place: showing one of them hides the
+        other one, and the focus follows the view the operator asked
+        for.
+
+        Args:
+            pane: The name of the pane in the layout.
+            name: The name of the pane, for the operator.
+        """
+        visible = self.state.toggle_sidebar_view(pane)
+        self._follow_the_focus(pane, visible)
+        self.state.show_notification(
+            f"The {name} pane is {'shown' if visible else 'hidden'}.",
+            duration=2.5,
+        )
+
+    def _follow_the_focus(self, pane: str, visible: bool) -> None:
+        """Give the focus to the view that is on the screen.
+
+        The focus was on the bottom of the sidebar, and the bottom of
+        the sidebar carries another view now: the focus follows it.
+        When the view is gone, the focus goes back to the document --
+        the pane the answer of the agent is written in.
+
+        The focus that was somewhere else stays where it is: the
+        operator is reading another pane, and the pane he asked for
+        waits for him.
+
+        Args:
+            pane: The name of the pane that was toggled.
+            visible: Whether the pane is on the screen now.
+        """
+        if self.state.focus not in (
+            hotkeys.FOCUS_TELEMETRY,
+            hotkeys.FOCUS_PROCESS,
+        ):
+            return
+
+        if not visible:
+            self.state.set_focus(hotkeys.FOCUS_DOCUMENT)
+            return
+
+        if pane == "process_pane":
+            self.state.set_focus(hotkeys.FOCUS_PROCESS)
+        else:
+            self.state.set_focus(hotkeys.FOCUS_TELEMETRY)
 
     def _toggle_pane(self, pane: str, name: str) -> None:
         """Show or hide a pane, and say what happened.
@@ -582,6 +668,38 @@ class TuiApp:
         if focus == hotkeys.FOCUS_DOCUMENT:
             return max(1, self.state.document_height)
         return max(1, self.state.scroll_of(focus).height)
+
+    async def _sample_the_processes(self) -> None:
+        """Read the tree of the agent, over and over again.
+
+        The read is done in a thread: the kernel is asked for the
+        numbers of the processes, and the loop that paints the layout
+        must not wait for it.
+
+        The tree that is read is the tree of the agent itself: the
+        process the TUI runs in, and every process below it -- the
+        commands the agent starts, and what they cost.
+
+        A tree that cannot be read is reported in the pane, and the
+        read goes on: the pane says what went wrong, and the next
+        sample may work.
+        """
+        while not self.state.exit_requested:
+            try:
+                snapshot = await asyncio.to_thread(self._process_monitor.sample)
+                system = await asyncio.to_thread(self._system_monitor.sample)
+            except Exception as exc:  # noqa: BLE001 - the pane says it
+                error = f"The tree could not be read: {exc}"
+                if error != self._process_error:
+                    logger.warning("%s", error)
+                self._process_error = error
+                self.state.set_process_sample(None, None, error)
+            else:
+                if self._process_error:
+                    logger.info("The tree of the processes is read again.")
+                self._process_error = ""
+                self.state.set_process_sample(snapshot, system, "")
+            await asyncio.sleep(PROCESS_SAMPLE_INTERVAL)
 
     def _report_startup_notices(self) -> None:
         """Tell the operator what the file of the configuration said.
@@ -1488,7 +1606,27 @@ class TuiApp:
         )
         self.layout["telemetry_pane"].update(telemetry_panel)
 
-        # 5. Footer Input Bar / HITL Modal
+        # 5. Process View (Sidebar Bottom)
+        #
+        # The pane takes the place of the telemetry pane: only one of
+        # the two is on the screen, and the state keeps them apart.
+        #
+        # The pane is not rendered while it is hidden: a pane nobody
+        # looks at is not painted on every frame.
+        if "process_pane" not in self.state.hidden_panes:
+            process_scroll = self.state.scroll_of(hotkeys.FOCUS_PROCESS)
+            process_scroll.height = pane_content_height(
+                self.layout, "process_pane"
+            )
+            process_panel = self.process_view.render(
+                self.state,
+                width=progress_pane_width(self.console.width),
+                scroll=process_scroll,
+                focused=self.state.focus == hotkeys.FOCUS_PROCESS,
+            )
+            self.layout["process_pane"].update(process_panel)
+
+        # 6. Footer Input Bar / HITL Modal
         remaining = self.state.get_hitl_time_remaining()
         width = self._input_width()
         footer_panel = render_footer(

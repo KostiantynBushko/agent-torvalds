@@ -39,7 +39,12 @@ SIDEBAR_RATIO = 35
 #: The panes of the sidebar, in the order they are drawn in it.  They
 #: are the panes the operator can hide, and the panes a sidebar that
 #: has no pane left leaves the layout with.
-SIDEBAR_PANES = ("progress_pane", "telemetry_pane")
+#:
+#: The **telemetry pane** and the **process pane** share the place at
+#: the bottom of the sidebar: only one of them is on the screen, and
+#: the one that is on the screen takes the half of the sidebar that
+#: belongs to it.  The state keeps the two of them apart.
+SIDEBAR_PANES = ("progress_pane", "telemetry_pane", "process_pane")
 
 #: The smallest a column of the body may be.  Rich gives a column that
 #: would be narrower than this its minimum, and the repository divides
@@ -267,7 +272,8 @@ def build_torvalds_layout() -> Layout:
     │   ├── markdown_pane (ratio: 65)
     │   └── sidebar (ratio: 35)
     │       ├── progress_pane (ratio: 1)
-    │       └── telemetry_pane (ratio: 1)
+    │       ├── telemetry_pane (ratio: 1)
+    │       └── process_pane (ratio: 1)
     └── footer (size: 3)
     
     Returns:
@@ -288,10 +294,14 @@ def build_torvalds_layout() -> Layout:
         Layout(name="sidebar", ratio=SIDEBAR_RATIO),
     )
 
-    # Sidebar vertical division: Background Progress (top) vs Telemetry (bottom)
+    # Sidebar vertical division: Background Progress (top) vs Telemetry
+    # (bottom).  The process pane takes the place of the telemetry pane
+    # when the operator asks for the processes: the two of them share
+    # the bottom of the sidebar, and only one of them is on the screen.
     root["sidebar"].split_column(
         Layout(name="progress_pane", ratio=1),
         Layout(name="telemetry_pane", ratio=1),
+        Layout(name="process_pane", ratio=1),
     )
 
     return root

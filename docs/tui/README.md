@@ -2,7 +2,12 @@
 
 `agent-torvalds-mw.py` is the multi-window console agent: a persistent
 terminal interface with a document pane, a progress pane, a telemetry
-pane and a command bar.
+pane, a process pane and a command bar.
+
+The **telemetry pane** and the **process pane** are the two views of the
+bottom of the sidebar: they share the place, and only one of them is on
+the screen.  `Ctrl+T` brings the telemetry, `Ctrl+R` brings the
+processes.
 
 This folder holds the documentation of that interface.
 
@@ -36,6 +41,36 @@ This folder holds the documentation of that interface.
 │ >>> [Enter to send]              [\stats | \tools | \keys | \exit]  │  command bar
 └──────────────────────────────────────────────────────────────────────┘
 ```
+
+## The process pane
+
+The *Agent Processes & Cost* pane is the **second view of the bottom of
+the sidebar**.  It takes the place of the *Agent Telemetry & State* pane
+when the operator asks for it with `Ctrl+R`, and it is **hidden at the
+start**: a pane nobody asked for is a pane that takes the place of the
+one they did ask for.
+
+It shows the **tree of the agent** — the agent itself and every process
+below it — with the CPU, the memory and the state of every one of them,
+and the machine they run on.
+
+| | What it carries |
+| :--- | :--- |
+| *Machine CPU* | the share of the machine, and the number of its cores |
+| *Machine Memory* | the memory it uses, and the memory it has |
+| *Load* | the load average of the machine |
+| *Agent CPU* | the share of **one core** the tree takes — the convention of `ps` and of `top` |
+| *Agent Memory* | the proportional size — the truthful one — and the resident size, the cheap one |
+| *Agent I/O* | the bytes the tree read, and the bytes it wrote |
+| *the tree* | every process of it: the pid, the name, the state, and what it costs |
+
+**A number that is not there is a dash, and not a zero.**  A share of the
+CPU is a difference between two samples, and the first sample of the
+tree has no sample before it: the pane shows a dash until the second
+sample gives the number a real one.
+
+The tree is read in the background, once a second, and the read is
+cheap: a sample of the tree costs well under a millisecond.
 
 ## The progress pane
 

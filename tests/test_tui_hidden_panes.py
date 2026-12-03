@@ -1,8 +1,13 @@
 """
 The panes of the TUI hide, and the layout survives it.
 
-The operator hides the panes of the sidebar with ``Ctrl+T`` and
-``Ctrl+P`` -- one of them, or the other one, or **both of them**.
+The operator hides the panes of the sidebar with ``Ctrl+T``, ``Ctrl+P``
+and ``Ctrl+R`` -- one of them, or the other ones, or **all of them**.
+
+The sidebar carries **three** panes: the progress pane, and the two
+views of the bottom -- the telemetry and the processes.  The two views
+of the bottom share the place, and only one of them is on the screen
+at a time.
 
 **Both of them were a crash.**  A Rich partition whose children are
 *all* invisible is a partition without a content of its own, and Rich
@@ -61,6 +66,10 @@ from components.tui.state_bridge import TuiState  # noqa: E402
 WIDTH = 120
 HEIGHT = 40
 
+#: Every pane of the sidebar, hidden.  The sidebar leaves the layout
+#: with its last pane, and it takes all of them to leave it.
+EVERY_PANE_HIDDEN = {"progress_pane", "telemetry_pane", "process_pane"}
+
 
 def a_console() -> Console:
     """A console of the size of a terminal."""
@@ -75,6 +84,7 @@ def a_layout() -> Layout:
         "markdown_pane",
         "progress_pane",
         "telemetry_pane",
+        "process_pane",
         "footer",
     ):
         layout[name].update(f"[{name}]")
@@ -133,7 +143,7 @@ class TestTheHiddenPanes:
         console = a_console()
         layout = a_layout()
 
-        apply_pane_visibility(layout, {"progress_pane", "telemetry_pane"})
+        apply_pane_visibility(layout, EVERY_PANE_HIDDEN)
 
         console.print(layout)
 
@@ -143,7 +153,7 @@ class TestTheHiddenPanes:
         console = a_console()
         layout = a_layout()
 
-        apply_pane_visibility(layout, {"progress_pane", "telemetry_pane"})
+        apply_pane_visibility(layout, EVERY_PANE_HIDDEN)
         console.print(layout)
 
         assert not layout["sidebar"].visible, (
@@ -158,7 +168,7 @@ class TestTheHiddenPanes:
         console = a_console()
         layout = a_layout()
 
-        apply_pane_visibility(layout, {"progress_pane", "telemetry_pane"})
+        apply_pane_visibility(layout, EVERY_PANE_HIDDEN)
         console.print(layout)
 
         region = region_of(layout, "markdown_pane")
@@ -169,18 +179,29 @@ class TestTheHiddenPanes:
         )
 
     def test_the_pane_that_is_left_takes_the_whole_sidebar(self):
-        """The space of a hidden pane goes to its sibling."""
+        """The space of a hidden pane goes to its sibling.
+
+        The two views of the bottom share the place: both of them have
+        to go for the progress pane to take the whole of the sidebar.
+        """
         console = a_console()
         layout = a_layout()
 
-        apply_pane_visibility(layout, {"telemetry_pane"})
+        apply_pane_visibility(layout, {"telemetry_pane", "process_pane"})
         console.print(layout)
 
         progress = region_of(layout, "progress_pane")
         telemetry = region_of(layout, "telemetry_pane")
+        # The document pane is as tall as the body, and the sidebar is
+        # as tall as the body too.
+        body = region_of(layout, "markdown_pane")
         assert telemetry is None, "the hidden pane was drawn"
         assert progress is not None
-        assert progress.height > 0
+        assert body is not None
+        assert progress.height == body.height, (
+            f"the progress pane is {progress.height} cells tall and the "
+            f"body is {body.height} cells tall"
+        )
 
     def test_no_drawn_partition_has_children_that_are_all_hidden(self):
         """The invariant that keeps Rich from drawing a partition as
@@ -198,7 +219,9 @@ class TestTheHiddenPanes:
             set(),
             {"progress_pane"},
             {"telemetry_pane"},
+            {"process_pane"},
             {"progress_pane", "telemetry_pane"},
+            {"progress_pane", "telemetry_pane", "process_pane"},
         ):
             apply_pane_visibility(layout, hidden)
             console.print(layout)
@@ -218,13 +241,13 @@ class TestTheHiddenPanes:
         console = a_console()
         layout = a_layout()
 
-        apply_pane_visibility(layout, {"progress_pane", "telemetry_pane"})
+        apply_pane_visibility(layout, EVERY_PANE_HIDDEN)
         console.print(layout)
         apply_pane_visibility(layout, set())
         console.print(layout)
 
         assert layout["sidebar"].visible
-        for name in ("progress_pane", "telemetry_pane"):
+        for name in ("progress_pane", "telemetry_pane", "process_pane"):
             assert region_of(layout, name) is not None, (
                 f"the {name} did not come back"
             )

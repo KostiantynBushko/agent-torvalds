@@ -65,6 +65,61 @@ All notable changes to this project are documented in this file.
   the proposal `docs/proposals/process_monitoring.md`, and the probe
   `investigate/process-monitoring/probe_proc_capabilities.py`.
 
+#### The processes of the agent are on the screen — `Ctrl+R`
+
+- **The operator asked on 2026-12-02** for a view of the processes, in
+  the place of the *Agent Telemetry & State* pane:
+
+  > *the next step is to create a new TUI view like "Agent Telemetry &
+  > State" for process info representation, this new window will be
+  > hiden by default and will be present only by hitting specifiec
+  > hotkey combination, adn it will replace the "Agent Telemetry &
+  > State" view so so by typing Ctrl+t wil hide process infor view abd
+  > vice-versa by typing special hotkey conbination*
+
+- **The new pane is the second view of the bottom of the sidebar.**  It
+  takes the place of the telemetry pane, and only one of the two is on
+  the screen: `Ctrl+R` brings the processes and the telemetry leaves the
+  place, and `Ctrl+T` brings the telemetry back and hides the
+  processes.
+
+- **The pane is hidden at the start.**  A pane nobody asked for is a
+  pane that takes the place of the one they did ask for, and the
+  operator asks for it with a key.
+
+- **The pane shows the tree of the agent** — the agent itself and every
+  process below it — with the CPU, the memory and the state of every
+  one of them, and the machine they run on:
+  - the share of the CPU of the tree, in the convention of `ps` and of
+    `top` — **one core is 100 %**;
+  - the memory of the tree with **both** numbers — the proportional
+    size, which is the truthful one, and the resident size, which is
+    the cheap one;
+  - every process of the tree, with its **pid**, its name and what it
+    costs — a pid is what the operator would give to a signal.
+
+- **A number that is not there is a dash, and not a zero.**  A share of
+  the CPU is a difference between two samples, and the first sample of
+  the tree has no sample before it: the pane shows a dash until the
+  second sample gives the number a real one.  A tree that cannot be
+  read is **said** in the pane, and not hidden.
+
+- **The tree is read in the background, once a second**, and the read
+  is cheap: a sample of the tree of the agent costs well under a
+  millisecond.
+
+- **The focus follows the view.**  The operator was reading the
+  telemetry and asked for the processes: the focus follows them, because
+  the keys of a pane are the keys of the pane that has the focus, and a
+  hidden pane has no keys.
+
+- **The key is `Ctrl+R`**, and it is in the `[hotkeys]` section of the
+  file of the configuration like every other one of them.
+
+- **The tests:** `tests/test_tui_process_view.py` — the two views of the
+  bottom of the sidebar, the focus that follows, the dash of a number
+  that is not there, and the tree in the pane.
+
 #### The tools that are loaded are named on the screen of the tools
 
 - **The operator asked on 2026-11-27** to see the tools that are

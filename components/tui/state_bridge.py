@@ -15,14 +15,23 @@ from components.hitl_timeout import NO_TIMEOUT, is_no_timeout, normalize_timeout
 from components.tui.hotkeys import (
     FOCUS_DOCUMENT,
     FOCUS_INPUT,
+    FOCUS_PROCESS,
     FOCUS_PROGRESS,
     FOCUS_TELEMETRY,
     PANE_OF_FOCUS,
     PANES,
 )
 from components.tui.pane_scroll import PaneScroll
+from core.proc.model import SystemSample, TreeSnapshot
 
 logger = logging.getLogger(__name__)
+
+#: The two views of the bottom of the sidebar.
+#:
+#: They share the place, and only one of them is on the screen at a
+#: time: the operator asks for the one he wants to read, and the other
+#: one leaves the place to it.
+SIDEBAR_VIEWS: tuple = ("telemetry_pane", "process_pane")
 
 #: How many tasks the stack of the run keeps.  The oldest one falls
 #: off the bottom of the stack when the stack is full: the pane shows
@@ -337,6 +346,15 @@ class TuiState:
         self.chat_session_type: str = ""
         self.chat_session_id: str = ""
 
+        # The tree of the processes of the agent, and the machine it
+        # runs on.  None until the first sample: the pane says so
+        # rather than showing a number it does not have.
+        self.process_snapshot: Optional[TreeSnapshot] = None
+        self.system_sample: Optional[SystemSample] = None
+        # What went wrong with the last read of the tree.  Empty when
+        # the tree was read.
+        self.process_error: str = ""
+
         # Interactive input bar state
         self.input_buffer: str = ""
         self.cursor_pos: int = 0
@@ -385,7 +403,12 @@ class TuiState:
         self.focus: str = FOCUS_DOCUMENT
         # The panes that are hidden.  A hidden pane is not in the focus
         # cycle, and the space it took goes to its sibling.
-        self.hidden_panes: Set[str] = set()
+        #
+        # The **process pane** is hidden at the start: it takes the
+        # place of the telemetry pane, and a pane nobody asked for is
+        # a pane that takes the place of the one they did ask for.
+        # The operator asks for it with a key.
+        self.hidden_panes: Set[str] = {"process_pane"}
         # The scroll of every pane that can be scrolled.  Every pane
         # carries its own: the operator reads the document pane and the
         # progress pane at the same time, and one window does not move
@@ -396,6 +419,7 @@ class TuiState:
             FOCUS_DOCUMENT: self.document_scroll,
             FOCUS_PROGRESS: PaneScroll(),
             FOCUS_TELEMETRY: PaneScroll(),
+            FOCUS_PROCESS: PaneScroll(),
         }
 
     # ----------------------------------------------------------------------
@@ -895,6 +919,55 @@ class TuiState:
         with self._lock:
             if pane in self.hidden_panes:
                 self.hidden_panes.discard(pane)
+            else:
+                self.hidden_panes.add(pane)
+            return pane not in self.hidden_panes
+
+    def set_process_sample(
+        self,
+        snapshot: Optional[TreeSnapshot],
+        system: Optional[SystemSample],
+        error: str = "",
+    ) -> None:
+        """Put the tree of the processes into the state.
+
+        Args:
+            snapshot: The sample of the tree, or None when there is
+                none.
+            system: The sample of the machine, or None when there is
+                none.
+            error: What went wrong with the read, and an empty string
+                when nothing did.
+        """
+        with self._lock:
+            self.process_snapshot = snapshot
+            self.system_sample = system
+            self.process_error = error
+
+    def toggle_sidebar_view(self, pane: str) -> bool:
+        """Show a view of the bottom of the sidebar, or hide it.
+
+        The two views of the bottom of the sidebar are **exclusive**:
+        the telemetry and the processes share the place, and the one
+        that is not on the screen is the one the operator did not ask
+        for.
+
+        Showing a view hides the other one, and hiding a view leaves
+        the place to the progress pane alone.
+
+        Args:
+            pane: The name of the pane in the layout — "telemetry_pane"
+                or "process_pane".
+
+        Returns:
+            True when the pane is visible after the change.
+        """
+        with self._lock:
+            if pane in self.hidden_panes:
+                self.hidden_panes.discard(pane)
+                for other in SIDEBAR_VIEWS:
+                    if other != pane:
+                        self.hidden_panes.add(other)
             else:
                 self.hidden_panes.add(pane)
             return pane not in self.hidden_panes
