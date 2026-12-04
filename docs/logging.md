@@ -28,6 +28,7 @@ The operator asked for it on 2026-10-27:
 11. [Verifying the installation](#11-verifying-the-installation)
 12. [The size of the context](#12-the-size-of-the-context)
 13. [The process monitor](#13-the-process-monitor)
+14. [What is not in the log](#14-what-is-not-in-the-log)
 
 ---
 
@@ -335,3 +336,38 @@ when the pane is not on the screen.
 
 Nothing is written at the INFO level: the pane reads the tree every
 second, and a line per sample would drown the log of the agent.
+
+---
+
+## 14. What is not in the log
+
+The log carries the history of the agent.  It does not carry the trace
+of the work of the libraries it uses.
+
+`markdown-it-py` — the parser that `rich` uses to render the markdown of
+the document pane — writes a DEBUG line for **every block rule it
+tries**:
+
+```
+entering fence: StateBlock(line=15,level=2,tokens=18), 15, 52, False
+entering blockquote: StateBlock(line=15,level=2,tokens=18), 15, 52, False
+```
+
+The TUI renders the document pane on **every frame** — 15 a second — and
+the markdown is parsed on every render.  With the root logger at the
+level of `--log-level`, those lines went into the file and into the
+stderr of the terminal: 759,598 of 776,554 lines of the log of the
+operator were `entering` lines, and the log rotated every minute.
+
+The level of the `markdown_it` logger tree is therefore lowered to
+**`WARNING`**.  The parent covers every child — `markdown_it.rules_block.*`
+— and the failures of the parser are still reported.
+
+**The level of the root logger is not touched.**  `--log-level DEBUG`
+still writes the debug of the agent; only the debug of the parser is
+gone.
+
+The list of the lowered loggers is `NOISY_LOGGERS` in
+`components/file_logging.py`, and the helper that lowers them is
+`quiet_noisy_loggers()` — called by `configure_logging()` in both
+orchestrators.

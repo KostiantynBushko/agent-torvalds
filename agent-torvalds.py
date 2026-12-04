@@ -258,6 +258,7 @@ from components.file_logging import (
     LogFileConfig,
     add_logging_arguments,
     build_file_handler,
+    quiet_noisy_loggers,
     resolve_config,
 )
 from components.spinner_controller import SpinnerController
@@ -531,6 +532,14 @@ def configure_logging(
         handlers=handlers,
         force=True,  # Reconfigure even if basicConfig was already called
     )
+
+    # The parser of the markdown writes a debug line for every rule it
+    # tries, and the TUI renders the document pane on every frame — so
+    # the log was almost nothing but those lines.  The parser is a
+    # third-party library: its debug output is not the history of the
+    # agent.  The level of the root logger stays what the operator asked
+    # for, and the level of the parser is lowered.
+    quiet_noisy_loggers()
 
 
 # Apply default logging configuration at module level

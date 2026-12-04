@@ -6,6 +6,42 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+#### The log is not filled with the debug entries of the parser
+
+- **The operator asked** — the log file was almost nothing but the same
+  line, over and over:
+
+  ```
+  entering fence: StateBlock(line=15,level=2,tokens=18), 15, 52, False
+  entering blockquote: StateBlock(line=15,level=2,tokens=18), 15, 52, False
+  ```
+
+  Across the live log and its five generations, **759,598 of 776,554
+  lines** were `entering` lines, and the log rotated every minute.
+
+- **The bug** — `markdown-it-py` writes a DEBUG line for every block
+  rule it tries, and the root logger sits at the level of `--log-level`.
+  Nothing lowered the level of the third-party logger, so every one of
+  those lines went into the file — and into the stderr of the terminal.
+  The TUI renders the document pane on **every frame** (15 a second),
+  and `rich` parses the markdown with `markdown_it` on every render, so
+  the count of the `entering` lines grew with the count of the frames
+  and not with the amount of work the agent did.
+
+- **The fix** — the level of the `markdown_it` logger tree is lowered to
+  `WARNING`.  The **parent** covers every child — `markdown_it.rules_block.*`
+  — and the level of the root logger stays what the operator asked for:
+  the debug of the agent is still written, and the debug of the parser is
+  not.  The place is `configure_logging()` in both orchestrators, and
+  the helper is `quiet_noisy_loggers()` in `components/file_logging.py`.
+
+- **The measurement** — a document rendered through `rich` at the DEBUG
+  level wrote **69 lines, all 69 of them `entering` lines**; after the
+  fix it writes **0**.  The number is pinned by the test, and it is the
+  number a reader can reproduce.
+
+- **The tests** — `tests/test_logging_noise.py`.
+
 #### The pane counts the threads that run, and not the threads that ended
 
 - **The operator asked** for the number of the threads of the tree to

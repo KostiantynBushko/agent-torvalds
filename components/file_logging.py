@@ -111,6 +111,8 @@ __all__ = [
     "ENV_LOG_MAX_SIZE",
     "ENV_LOG_SYMLINK",
     "LogFileConfig",
+    "NOISY_LOGGERS",
+    "NOISY_LOGGER_LEVEL",
     "SIZE_UNITS",
     "SymlinkedRotatingFileHandler",
     "add_logging_arguments",
@@ -119,6 +121,7 @@ __all__ = [
     "install_file_logging",
     "parse_size",
     "positive_int",
+    "quiet_noisy_loggers",
     "resolve_config",
     "size_argument",
 ]
@@ -599,6 +602,44 @@ def add_logging_arguments(
         help="The name of the symlink that points at the live log file "
              "(default: <stem>-current.log next to it).",
     )
+
+
+# ---------------------------------------------------------------------------
+# The noisy third-party loggers
+# ---------------------------------------------------------------------------
+
+#: The third-party logger trees that are lowered to ``WARNING``.
+#:
+#: ``markdown_it`` is the parser that ``rich`` uses to render the
+#: markdown of the document pane.  It writes a DEBUG line for every
+#: block rule it tries — ``entering paragraph``, ``entering fence``,
+#: ``entering list`` — and the TUI renders the document pane on every
+#: frame, so the log was almost nothing but those lines: 759,598 of
+#: 776,554 lines in the report of the operator, and a rotation of the
+#: log every minute.
+#:
+#: The parser is a third-party library, and its debug output is not the
+#: history of the agent.  The level of the **parent** is lowered, and
+#: the parent covers every child — ``markdown_it.rules_block.*``.
+NOISY_LOGGERS = ("markdown_it",)
+
+#: The level the noisy loggers are lowered to.  ``WARNING`` keeps the
+#: failures of the parser and drops the trace of its work.
+NOISY_LOGGER_LEVEL = logging.WARNING
+
+
+def quiet_noisy_loggers() -> None:
+    """Lower the level of the third-party loggers that are not the history.
+
+    The root logger keeps the level the operator asked for: the debug of
+    the agent is still written, and the debug of the parser is not.
+
+    The call is **idempotent** — it is made by every call of
+    ``configure_logging()``, and that function is called twice in each
+    orchestrator.
+    """
+    for name in NOISY_LOGGERS:
+        logging.getLogger(name).setLevel(NOISY_LOGGER_LEVEL)
 
 
 # ---------------------------------------------------------------------------
