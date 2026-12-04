@@ -8,82 +8,26 @@ All notable changes to this project are documented in this file.
 
 #### The log is not filled with the debug entries of the parser
 
-- **The user asked** — the log file was almost nothing but the same
-  line, over and over:
-
-  ```
-  entering fence: StateBlock(line=15,level=2,tokens=18), 15, 52, False
-  entering blockquote: StateBlock(line=15,level=2,tokens=18), 15, 52, False
-  ```
-
-  Across the live log and its five generations, **759,598 of 776,554
-  lines** were `entering` lines, and the log rotated every minute.
-
-- **The bug** — `markdown-it-py` writes a DEBUG line for every block
-  rule it tries, and the root logger sits at the level of `--log-level`.
-  Nothing lowered the level of the third-party logger, so every one of
-  those lines went into the file — and into the stderr of the terminal.
-  The TUI renders the document pane on **every frame** (15 a second),
-  and `rich` parses the markdown with `markdown_it` on every render, so
-  the count of the `entering` lines grew with the count of the frames
-  and not with the amount of work the agent did.
+- **The bug** — `markdown-it-py` writes a DEBUG line for every block rule
+  it tries, and the root logger sits at the level of `--log-level`, so
+  every one of them went into the file.  The log rotated every minute.
 
 - **The fix** — the level of the `markdown_it` logger tree is lowered to
-  `WARNING`.  The **parent** covers every child — `markdown_it.rules_block.*`
-  — and the level of the root logger stays what the user asked for:
-  the debug of the agent is still written, and the debug of the parser is
-  not.  The place is `configure_logging()` in both orchestrators, and
-  the helper is `quiet_noisy_loggers()` in `components/file_logging.py`.
-
-- **The measurement** — a document rendered through `rich` at the DEBUG
-  level wrote **69 lines, all 69 of them `entering` lines**; after the
-  fix it writes **0**.  The number is pinned by the test, and it is the
-  number a reader can reproduce.
-
-- **The tests** — `tests/test_logging_noise.py`.
+  `WARNING`.  The parent covers every child, and the root logger keeps
+  the level the user asked for.  A document rendered through `rich` at
+  the DEBUG level wrote **69 `entering` lines**; after the fix, **0**.
 
 #### The level of the third-party libraries is a setting of the file
 
-- **The user asked** — the logging of the third-party libraries to
-  be switched off **natively**, instead of through a helper that
-  enumerates the loggers of every library by name.
+- **The change** — `markdown-it-py` and `httpx` offer no switch of
+  their own, so the lever is the logging hierarchy.  The helper moves to
+  `components/third_party_logging.py` and the level becomes the setting
+  `logging.third_party_level` (`TORVALDS_LOG_THIRD_PARTY_LEVEL`),
+  never more verbose than the agent's level.
 
-- **The finding** — `markdown-it-py` offers **no** switch of its own:
-  no environment variable, no option, no setting of the parser.  The
-  same is true of `httpx`.  The lever is the **logging hierarchy of the
-  standard library**: a logger that is not given a level of its own
-  inherits the level of its parent, so the level of the **package** is
-  the level of every module of it.
-
-  ```python
-  logging.getLogger("markdown_it").setLevel(logging.WARNING)
-  ```
-
-  One call covers the twelve modules of the parser — and the ones a
-  later version of the library may add — without a list of names to
-  keep in step with the library.
-
-- **The change** — the helper moves to
-  `components/third_party_logging.py` and the level becomes the
-  setting `logging.third_party_level` (the environment variable
-  `TORVALDS_LOG_THIRD_PARTY_LEVEL`).  The user raises it when a
-  third-party library is the thing being debugged.
-
-- **The cap** — the level of the libraries is **never more verbose
-  than the level of the agent**.  The cap is not a nicety: the level of
-  a parent does not filter the records that reach it, so a library left
-  at `WARNING` would print its warnings under `--log-level ERROR`.
-
-- **The HTTP client** — `httpx` is lowered as well.  It writes one
-  INFO line for every request, and the agent makes a request for every
-  call to the model, so that line was in the log at the **default**
-  level, with no flag asked for.
-
-- **`llama_index` is not lowered** — its loggers describe the workflow
-  of the agent, and they are what the user reads when the agent
-  misbehaves.
-
-- **The tests** — `tests/test_logging_noise.py`.
+- **`httpx` is lowered as well** — it writes one INFO line per request.
+  **`llama_index` is not lowered** — its loggers describe the workflow
+  of the agent.  **The tests** — `tests/test_logging_noise.py`.
 
 #### The pane counts the threads that run, and not the threads that ended
 
