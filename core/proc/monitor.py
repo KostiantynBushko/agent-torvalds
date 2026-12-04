@@ -469,10 +469,11 @@ class ProcessMonitor:
         a shell with two busy children reads 200 %, exactly what ``ps``
         says for the two of them.
 
-        The threads of the tree are counted the same way: the threads
-        of the root and the threads of every descendant of it.  A
-        process that ended is reported with the numbers it had, and the
-        threads it had are among them.
+        The threads of the tree are the threads that are **running**:
+        the threads of the root and the threads of every descendant of
+        it.  A process that ended holds no thread - a zombie is dead
+        and waits to be reaped, and a process that is reported one last
+        time is gone - and the threads it had are not among them.
 
         A number that one of the processes could not give is a number
         the tree does not have either: the total is ``None``, and the
@@ -523,12 +524,22 @@ class ProcessMonitor:
             write_chars=_sum_io(alive, "write_chars"),
         )
 
+        # The threads of the tree are the threads that run.  A process
+        # that ended holds none: a zombie is dead and waits to be
+        # reaped, and a process that is reported one last time is
+        # gone.  The threads it had are not among them.
+        running = [
+            sample
+            for sample in samples
+            if not sample.exited and sample.state != _ZOMBIE
+        ]
+
         return Totals(
             cpu=cpu,
             memory=memory,
             io=io,
             process_count=len(samples),
-            thread_count=sum(sample.threads for sample in samples),
+            thread_count=sum(sample.threads for sample in running),
         )
 
     def sample_process(self, pid: int) -> Optional[ProcessSample]:

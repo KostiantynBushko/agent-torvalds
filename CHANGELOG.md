@@ -4,6 +4,30 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+#### The pane counts the threads that run, and not the threads that ended
+
+- **The operator asked** for the number of the threads of the tree to
+  be the number of the threads that are **alive** — a process that
+  ended holds no thread, and the threads it had are not among them.
+
+- **The bug** — `thread_count` in `core/proc` summed the threads of
+  every process the tree reported, the ones that ended included.  A
+  process that is reported one last time, with the numbers it had, was
+  counted with the threads it had, and a zombie — dead, and waiting to
+  be reaped — was counted as well.  The pane showed a number that grew
+  with the work the tree had done, and not with the work it was doing.
+
+- **The fix** — the total counts the threads of the processes that are
+  still running: a process that is not a zombie and that has not
+  exited.  The *Threads* row of the *Processes Monitoring* pane shows
+  the number of the module, and the pane does not add the dead threads
+  back.
+
+- **The tests** — `core/proc/tests/test_monitor.py`,
+  `tests/test_tui_process_view.py`.
+
 ### Added
 
 #### The pane of the processes counts the threads of the tree
@@ -13,9 +37,8 @@ All notable changes to this project are documented in this file.
 
 - **The total of the tree carries the threads** — `thread_count` in
   `core/proc`: the threads of the root and the threads of every
-  descendant of it.  The threads are counted the way the processes are
-  counted: a process that ended is reported with the numbers it had,
-  and the threads it had are among them.
+  descendant of it.  The threads are counted the way they run: only
+  the threads of the processes that are still running are counted.
 
 - **The pane shows the number** — the *Threads* row of the *Processes
   Monitoring* pane, right under the *Processes* row.

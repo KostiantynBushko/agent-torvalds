@@ -6,7 +6,8 @@ The pane shows the tree of the agent: the agent itself and every
 process below it, with the CPU, the memory and the state of every one
 of them - and the machine they run on.  The measurements of the tree
 carry the number of its processes and the number of its threads: the
-threads of the agent and the threads of every process below it.
+threads of the agent and the threads of every process below it - the
+ones that run.
 
 **The pane shows what the module reports, and nothing else.**  A
 number that the module could not read is a dash, and not a zero.  The
@@ -279,7 +280,9 @@ class ProcessView:
             # The threads of the tree: the threads of the agent and the
             # threads of every process below it.  The number is the
             # total of the tree, and not the number of the threads of
-            # one process.
+            # one process.  The module counts the threads that **run**:
+            # a process that ended holds none, and the pane does not
+            # add them back.
             rows.append(("Threads", str(total.thread_count)))
 
         if state.process_error:

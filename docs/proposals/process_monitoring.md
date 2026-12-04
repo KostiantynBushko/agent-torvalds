@@ -298,10 +298,12 @@ way it does.
 10. **The total counts the children.** `snapshot.total` is the sum over
     the root **and** every descendant — measured: a shell with two busy
     children reads 200 %, exactly what `ps` says for the two of them.
-11. **The threads are counted with the processes.** `thread_count` is
+11. **The threads are counted the way they run.** `thread_count` is
     the number of the threads of the root and of every descendant of it
-    — the tasks the tree runs. A process that ended is reported with the
-    numbers it had, and the threads it had are among them.
+    — the tasks the tree runs. A process that ended holds no thread: a
+    zombie is dead and waits to be reaped, and a process that is
+    reported one last time is gone. The threads it had are not among
+    them.
 
 ### 4.4 What it costs
 

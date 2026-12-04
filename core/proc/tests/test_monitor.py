@@ -174,8 +174,8 @@ def test_the_total_counts_the_threads_of_the_tree(tmp_path):
     assert snapshot.total.process_count == 3
 
 
-def test_a_process_that_ended_is_counted_with_the_threads_it_had(tmp_path):
-    """A process that is gone is reported with the numbers it had."""
+def test_a_process_that_ended_holds_no_thread(tmp_path):
+    """A process that is gone is reported, and it holds no thread."""
     builder = ProcBuilder(tmp_path / "proc")
     builder.process(100, threads=2, children=[200])
     builder.process(200, ppid=100, threads=3)
@@ -186,7 +186,24 @@ def test_a_process_that_ended_is_counted_with_the_threads_it_had(tmp_path):
     clock.advance(1.0)
     snapshot = monitor.sample()
 
-    assert snapshot.total.thread_count == 5
+    # The process is reported one last time, and the tree holds the
+    # two threads of the root only: the three threads of the process
+    # that ended are not among them.
+    assert snapshot.total.thread_count == 2
+    assert snapshot.total.process_count == 2
+
+
+def test_a_zombie_holds_no_thread(tmp_path):
+    """A zombie is dead and waits to be reaped: it holds no thread."""
+    builder = ProcBuilder(tmp_path / "proc")
+    builder.process(100, threads=2, children=[200])
+    builder.process(200, ppid=100, threads=3, state="Z")
+    monitor, _ = make_monitor(tmp_path / "proc")
+
+    snapshot = monitor.sample()
+
+    assert snapshot.total.thread_count == 2
+    assert snapshot.total.process_count == 2
 
 
 def test_the_depth_of_the_processes_is_the_depth_of_the_tree(tmp_path):

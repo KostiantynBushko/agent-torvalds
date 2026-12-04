@@ -508,6 +508,26 @@ class TestTheContent(unittest.TestCase):
         # have one each: the tree holds six threads.
         self.assertEqual("6", rows["Threads"])
 
+    def test_the_threads_that_ended_are_not_counted(self):
+        """The pane shows the threads that run: a process that ended
+        holds none, and the pane does not add them back."""
+        view = ProcessView()
+        snapshot = a_snapshot()
+        # A process of the tree ended: it is reported one last time,
+        # and the module counts the threads that run.
+        ended = replace(snapshot.processes[1], exited=True, threads=3)
+        processes = (snapshot.processes[0], ended, snapshot.processes[2])
+        total = replace(snapshot.total, thread_count=5)
+        snapshot = replace(snapshot, processes=processes, total=total)
+        state = a_state(snapshot, a_system())
+
+        rows = dict(view.summary_rows(state))
+
+        # The agent has four threads and the process below it one: the
+        # tree holds five threads that run.  The three threads of the
+        # process that ended are not among them.
+        self.assertEqual("5", rows["Threads"])
+
     def test_the_threads_are_read_with_the_processes(self):
         """The two numbers belong together: the processes of the tree
         and the threads they hold."""

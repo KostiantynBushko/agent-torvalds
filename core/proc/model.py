@@ -208,10 +208,11 @@ class Totals:
     #: The number of threads of the whole tree - the threads of the
     #: root and the threads of every descendant of it.
     #:
-    #: The threads are counted the way the processes are counted: the
-    #: processes the tree reports, the ones that ended included.  A
-    #: process that ended is reported with the numbers it had, and the
-    #: threads it had are among them.
+    #: The threads are counted the way they **run**: only the threads
+    #: of the processes that are still running are counted.  A process
+    #: that ended holds no thread - a zombie is dead and waits to be
+    #: reaped, and a process that is reported one last time is gone -
+    #: and the threads it had are not among them.
     thread_count: int
 
 

@@ -63,7 +63,7 @@ and the machine they run on.
 | *Agent Memory* | the proportional size — the truthful one — and the resident size, the cheap one |
 | *Agent I/O* | the bytes the tree read, and the bytes it wrote |
 | *Processes* | the number of the processes of the tree |
-| *Threads* | the number of the threads of the tree — the agent and every process below it |
+| *Threads* | the number of the threads that **run** in the tree — the agent and every process below it, the ones that ended left out |
 | *the tree* | every process of it: the pid, the name, the state, and what it costs |
 | *Update* | the cadence the tree is read with, and what the last read cost |
 
