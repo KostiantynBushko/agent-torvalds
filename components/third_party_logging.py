@@ -6,7 +6,7 @@ The agent is not the only one that writes to the log.  ``markdown-it-py``
 pane — writes a DEBUG line for **every block rule it tries**, and the
 TUI renders the document pane on every frame, so the log was almost
 nothing but those lines: 759,598 of 776,554 lines in the report of the
-operator, and a rotation of the log every minute.
+user, and a rotation of the log every minute.
 
 ``httpx`` — the HTTP client under ``ollama`` — writes one INFO line for
 every request, and the agent makes a request for every call to the
@@ -34,7 +34,7 @@ level of the **handler** that writes it.  A third-party logger left at
 WARNING would print its warnings under ``--log-level ERROR``.
 
 The level is a **setting of the configuration file**
-(``logging.third_party_level``), so the operator can turn the trace of
+(``logging.third_party_level``), so the user can turn the trace of
 a library back on when that library is the thing being debugged.
 
 Category: Infrastructure / Logging
@@ -63,7 +63,7 @@ __all__ = [
 #: version of the library may add.
 #:
 #: ``llama_index`` is **not** in the list.  Its loggers describe the
-#: workflow of the agent itself, and they are what the operator reads
+#: workflow of the agent itself, and they are what the user reads
 #: when the agent misbehaves.
 THIRD_PARTY_LOGGERS = ("markdown_it", "httpx", "httpcore")
 
@@ -81,7 +81,7 @@ def _configured_level() -> int:
 def quiet_third_party_loggers(level: Optional[int] = None) -> None:
     """Lower the level of the third-party loggers that are not the history.
 
-    The root logger keeps the level the operator asked for: the debug of
+    The root logger keeps the level the user asked for: the debug of
     the agent is still written, and the debug of the parser is not.
 
     The level of the third-party loggers is **capped by the level of the

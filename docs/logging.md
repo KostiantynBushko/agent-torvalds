@@ -357,7 +357,7 @@ The TUI renders the document pane on **every frame** — 15 a second — and
 the markdown is parsed on every render.  With the root logger at the
 level of `--log-level`, those lines went into the file and into the
 stderr of the terminal: 759,598 of 776,554 lines of the log of the
-operator were `entering` lines, and the log rotated every minute.
+user were `entering` lines, and the log rotated every minute.
 
 The level of the `markdown_it` logger tree is therefore lowered to
 **`WARNING`**.  The parent covers every child — `markdown_it.rules_block.*`
@@ -389,7 +389,7 @@ third_party_level = "WARNING"
 `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`.  The environment
 variable `TORVALDS_LOG_THIRD_PARTY_LEVEL` overrides the file.
 
-The operator raises it when a third-party library is the thing being
+The user raises it when a third-party library is the thing being
 debugged — `TORVALDS_LOG_THIRD_PARTY_LEVEL=DEBUG` brings the trace of
 the parser back for one run.
 
@@ -400,5 +400,5 @@ print its warnings under `--log-level ERROR`.  The libraries never speak
 louder than the agent itself.
 
 `llama_index` is **not** lowered.  Its loggers describe the workflow of
-the agent, and they are what the operator reads when the agent
+the agent, and they are what the user reads when the agent
 misbehaves.

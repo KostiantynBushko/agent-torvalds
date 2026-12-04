@@ -537,7 +537,7 @@ def configure_logging(
     # for every request they make, and the TUI renders the document pane
     # on every frame — so the log was almost nothing but those lines.
     # Their trace is not the history of the agent.  The level of the root
-    # logger stays what the operator asked for, and the level of the
+    # logger stays what the user asked for, and the level of the
     # libraries is lowered — never below the level of the agent.
     quiet_third_party_loggers()
 

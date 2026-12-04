@@ -193,7 +193,7 @@ that overrides it.
 The **`logging`** section holds the level of the agent, the file the log
 goes into, and the level of the **third-party libraries** —
 `markdown_it`, `httpx` and `httpcore`.  Their trace is not the history
-of the agent, so it is lowered to `WARNING`; the operator raises it
+of the agent, so it is lowered to `WARNING`; the user raises it
 when a third-party library is the thing being debugged.  The level of
 the libraries is never more verbose than the level of the agent — see
 [`docs/logging.md`](logging.md).

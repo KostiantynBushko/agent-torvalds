@@ -1,7 +1,7 @@
 """
 The log is not filled with the debug entries of the parser.
 
-The operator asked for it on 2026-12-04 (issue #130): the log file was
+The user asked for it on 2026-12-04 (issue #130): the log file was
 almost nothing but the same line, over and over.
 
     entering fence: StateBlock(line=15,level=2,tokens=18), 15, 52, False
@@ -24,7 +24,7 @@ What is pinned here:
 - the third-party level is **capped by the root level** — a library
   that was set to WARNING must not print a warning under
   ``--log-level ERROR``;
-- the level is a **setting of the configuration file**, so the operator
+- the level is a **setting of the configuration file**, so the user
   can turn the trace of a library back on when that library is the
   thing being debugged;
 - **both** orchestrators apply the fix in ``configure_logging()`` — the
@@ -118,7 +118,7 @@ class TestTheParserIsLowered(LoggingNoiseTestCase):
                 )
 
     def test_the_root_logger_keeps_its_level(self):
-        """The debug of the agent is still what the operator asked for."""
+        """The debug of the agent is still what the user asked for."""
         self._root.setLevel(logging.DEBUG)
         quiet_third_party_loggers()
         self.assertEqual(self._root.level, logging.DEBUG)
@@ -184,7 +184,7 @@ class TestTheLevelIsCappedByTheRoot(LoggingNoiseTestCase):
 
         The level of a parent does not filter the records that reach it:
         a record is filtered by the level of the logger that **emitted**
-        it.  Without the cap, the operator asks for ERROR and gets a
+        it.  Without the cap, the user asks for ERROR and gets a
         warning.
         """
         stream = io.StringIO()
@@ -218,7 +218,7 @@ class TestTheLevelIsCappedByTheRoot(LoggingNoiseTestCase):
 
 
 class TestTheLevelIsASetting(LoggingNoiseTestCase):
-    """The operator can turn the trace of a library back on."""
+    """The user can turn the trace of a library back on."""
 
     def test_the_setting_exists(self):
         from components.config import SETTINGS
@@ -235,7 +235,7 @@ class TestTheLevelIsASetting(LoggingNoiseTestCase):
         self.assertEqual(setting.default, "WARNING")
 
     def test_the_environment_variable_turns_the_trace_back_on(self):
-        """The operator debugs a library with the variable alone."""
+        """The user debugs a library with the variable alone."""
         import os
 
         from components.config import Config
@@ -353,7 +353,7 @@ class TestTheOrchestratorsApplyTheFix(LoggingNoiseTestCase):
             logging.WARNING,
         )
 
-    def test_the_root_logger_still_takes_the_level_of_the_operator(self):
+    def test_the_root_logger_still_takes_the_level_of_the_user(self):
         module = self._orchestrator(*self.ORCHESTRATORS[0])
         module.configure_logging("DEBUG")
         self.assertEqual(self._root.level, logging.DEBUG)

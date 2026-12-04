@@ -8,7 +8,7 @@ All notable changes to this project are documented in this file.
 
 #### The log is not filled with the debug entries of the parser
 
-- **The operator asked** — the log file was almost nothing but the same
+- **The user asked** — the log file was almost nothing but the same
   line, over and over:
 
   ```
@@ -30,7 +30,7 @@ All notable changes to this project are documented in this file.
 
 - **The fix** — the level of the `markdown_it` logger tree is lowered to
   `WARNING`.  The **parent** covers every child — `markdown_it.rules_block.*`
-  — and the level of the root logger stays what the operator asked for:
+  — and the level of the root logger stays what the user asked for:
   the debug of the agent is still written, and the debug of the parser is
   not.  The place is `configure_logging()` in both orchestrators, and
   the helper is `quiet_noisy_loggers()` in `components/file_logging.py`.
@@ -44,7 +44,7 @@ All notable changes to this project are documented in this file.
 
 #### The level of the third-party libraries is a setting of the file
 
-- **The operator asked** — the logging of the third-party libraries to
+- **The user asked** — the logging of the third-party libraries to
   be switched off **natively**, instead of through a helper that
   enumerates the loggers of every library by name.
 
@@ -66,7 +66,7 @@ All notable changes to this project are documented in this file.
 - **The change** — the helper moves to
   `components/third_party_logging.py` and the level becomes the
   setting `logging.third_party_level` (the environment variable
-  `TORVALDS_LOG_THIRD_PARTY_LEVEL`).  The operator raises it when a
+  `TORVALDS_LOG_THIRD_PARTY_LEVEL`).  The user raises it when a
   third-party library is the thing being debugged.
 
 - **The cap** — the level of the libraries is **never more verbose
@@ -80,7 +80,7 @@ All notable changes to this project are documented in this file.
   level, with no flag asked for.
 
 - **`llama_index` is not lowered** — its loggers describe the workflow
-  of the agent, and they are what the operator reads when the agent
+  of the agent, and they are what the user reads when the agent
   misbehaves.
 
 - **The tests** — `tests/test_logging_noise.py`.

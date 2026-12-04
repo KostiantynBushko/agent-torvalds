@@ -486,7 +486,7 @@ SETTINGS: tuple[Setting, ...] = (
             "Log the size of the prompt with every request to the model."),
     # The level of the third-party libraries -- the parser of the
     # markdown, the HTTP client under the model server.  Their trace is
-    # not the history of the agent, so it is lowered; the operator can
+    # not the history of the agent, so it is lowered; the user can
     # raise it when a third-party library is the thing being debugged.
     # The level is never more verbose than the level of the agent.
     Setting("logging.third_party_level", "TORVALDS_LOG_THIRD_PARTY_LEVEL",
