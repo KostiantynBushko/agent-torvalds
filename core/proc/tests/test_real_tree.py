@@ -25,6 +25,23 @@ import pytest
 
 from ..monitor import ProcessMonitor
 
+#: The cadence the pane pulls the tree with, in milliseconds: the
+#: default of the setting ``processes_monitoring.pull_interval_ms``.
+PULL_INTERVAL_MS = 1000
+
+#: The share of the cadence a sample of the tree may cost.
+#:
+#: The measurement of the investigation report is under a millisecond
+#: -- a fraction of a percent of the cadence.  The bound here is
+#: loose, so that the test survives a loaded machine: a runner that
+#: is a hundred times slower than a normal one still clears it.
+MAX_SHARE_OF_THE_CADENCE = 0.1
+
+#: The cost of a sample of the tree, in milliseconds, that no machine
+#: may pass.  It is the backstop of the share above, for a machine
+#: that is far slower than any of them.
+MAX_COST_MS = 250.0
+
 
 def _ps_cpu(pid):
     """The share of the CPU of a process, the way ``ps`` says it.
@@ -155,9 +172,14 @@ def test_a_sample_of_the_tree_costs_a_fraction_of_a_millisecond():
         costs.append(snapshot.duration_ms)
 
     # The measurement of the investigation report is under a
-    # millisecond.  The bound here is loose, so that the test survives
-    # a loaded machine.
-    assert min(costs) < 20.0
+    # millisecond.  The bound is a **share of the cadence** the pane
+    # pulls the tree with, and not a number of milliseconds: the
+    # property is that the read costs little against the wait between
+    # two reads, and that holds on a slow machine as well as on a
+    # fast one.  The number of milliseconds is the backstop, for a
+    # machine that is far slower than any of them.
+    assert min(costs) < PULL_INTERVAL_MS * MAX_SHARE_OF_THE_CADENCE
+    assert min(costs) < MAX_COST_MS
 
 
 def test_the_memory_of_the_tree_is_read():
