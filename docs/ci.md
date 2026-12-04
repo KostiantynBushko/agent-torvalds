@@ -102,13 +102,9 @@ release that changes a failure would make the gate report it as new
 breakage — a false alarm that teaches people to ignore the gate. Pinning
 the environment keeps the baseline meaningful.
 
-Three declared requirements are deliberately **not** in the lock, because
+Two declared requirements are deliberately **not** in the lock, because
 the baseline was recorded without them:
 
-* `llama-index-llms-llama-cpp` pulls `llama-cpp-python`, which has no
-  prebuilt wheel and is compiled from source; the test suite does not need
-  it, and building it on every runner would cost minutes and add a
-  toolchain dependency to CI;
 * `asyncssh` — the SSH toolkit is not in `master` yet;
 * `routeros_api` — the MikroTik toolkit's tests skip without it.
 

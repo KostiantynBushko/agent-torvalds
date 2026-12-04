@@ -260,6 +260,7 @@ from components.file_logging import (
     build_file_handler,
     resolve_config,
 )
+from components.third_party_logging import quiet_third_party_loggers
 from components.spinner_controller import SpinnerController
 from components.state_handler import StateHandler
 from components.event_consumer import EventConsumer
@@ -531,6 +532,14 @@ def configure_logging(
         handlers=handlers,
         force=True,  # Reconfigure even if basicConfig was already called
     )
+
+    # The third-party libraries write a line for every rule they try and
+    # for every request they make, and the TUI renders the document pane
+    # on every frame — so the log was almost nothing but those lines.
+    # Their trace is not the history of the agent.  The level of the root
+    # logger stays what the user asked for, and the level of the
+    # libraries is lowered — never below the level of the agent.
+    quiet_third_party_loggers()
 
 
 # Apply default logging configuration at module level

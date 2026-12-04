@@ -515,8 +515,8 @@ def test_the_star_import_of_the_adapter_still_works():
     """``from ... import *`` must bring in the tool functions.
 
     The toolkit used to be a single module, so a star import of it was
-    the natural way to reach the functions - and ``agent-torvalds-cpp.py``
-    still does exactly that.  That has to keep working.
+    the natural way to reach the functions.  The adapter is a public
+    surface, and a star import of it has to keep working.
     """
     result = subprocess.run(
         [
@@ -542,9 +542,9 @@ def test_the_star_import_yields_exactly_the_tool_surface():
     leaked the modules it had imported (``os``, ``shutil``, ``platform``,
     ``Path``).  The adapter declares ``__all__``, so the leak is gone.
 
-    That is a deliberate change, and it is safe: the only star import of
-    the toolkit in the repository is in ``agent-torvalds-cpp.py``, and it
-    uses none of the leaked names.
+    That is a deliberate change, and it is safe: the adapter declares
+    the surface it publishes, and a caller that star-imports it gets the
+    tools and not the modules behind them.
     """
     result = subprocess.run(
         [

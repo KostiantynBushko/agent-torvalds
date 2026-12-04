@@ -4,7 +4,60 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Removed
+
+#### The llama.cpp orchestrator is gone
+
+- **The file is deleted** — `agent-torvalds-cpp.py` was a third
+  orchestrator, the one that ran the agent on a local GGUF model through
+  `llama.cpp`.  It was an artifact of the work on the local model, and
+  the agent runs on Ollama.
+
+- **The dependency goes with it** — `llama-index-llms-llama-cpp` was
+  declared in `requirements.txt` for that file alone, and it was the one
+  requirement that pulled `llama-cpp-python`: no prebuilt wheel, compiled
+  from source, so a C/C++ toolchain had to be on the machine to install
+  it.  The requirement is gone, and the note in `requirements-ci.lock`
+  and in `docs/ci.md` that named it as deliberately absent from the lock
+  is gone with it.
+
+- **The two tests that read the file are gone** —
+  `tests/test_llm_errors.py` held one that read the source of the
+  orchestrator to prove that its chat path holds the message and not the
+  frames, and `toolkits/db-toolkit/tests/test_package_layout.py` held
+  one that read it to prove that it star-imports the database adapter.
+  Both read a file that is not there any more, and both were deleted
+  with it.  The star import itself is still a contract of the adapters,
+  and the tests that hold it are still there.
+
+- **The documentation follows** — `README.md`, `chat_manager/README.md`
+  and the wiki (`wiki/Architecture.md`) named the orchestrator; they do
+  not any more.
+
 ### Fixed
+
+#### The log is not filled with the debug entries of the parser
+
+- **The bug** — `markdown-it-py` writes a DEBUG line for every block rule
+  it tries, and the root logger sits at the level of `--log-level`, so
+  every one of them went into the file.  The log rotated every minute.
+
+- **The fix** — the level of the `markdown_it` logger tree is lowered to
+  `WARNING`.  The parent covers every child, and the root logger keeps
+  the level the user asked for.  A document rendered through `rich` at
+  the DEBUG level wrote **69 `entering` lines**; after the fix, **0**.
+
+#### The level of the third-party libraries is a setting of the file
+
+- **The change** — `markdown-it-py` and `httpx` offer no switch of
+  their own, so the lever is the logging hierarchy.  The helper moves to
+  `components/third_party_logging.py` and the level becomes the setting
+  `logging.third_party_level` (`TORVALDS_LOG_THIRD_PARTY_LEVEL`),
+  never more verbose than the agent's level.
+
+- **`httpx` is lowered as well** — it writes one INFO line per request.
+  **`llama_index` is not lowered** — its loggers describe the workflow
+  of the agent.  **The tests** — `tests/test_logging_noise.py`.
 
 #### The pane counts the threads that run, and not the threads that ended
 

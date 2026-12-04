@@ -505,8 +505,8 @@ def test_the_adapter_publishes_exactly_those_tools():
 def test_the_star_import_of_the_adapter_still_works():
     """``from ... import *`` must bring in the tool functions.
 
-    ``agent-torvalds-cpp.py`` imports the adapter with a star, so the
-    star has to keep yielding the tool functions.
+    The adapter is a public surface, and a star import of it has to keep
+    yielding the tool functions.
     """
     result = subprocess.run(
         [

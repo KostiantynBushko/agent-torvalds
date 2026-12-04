@@ -7,15 +7,9 @@
 # change the failure set and the gate would report it as new breakage.
 #
 # The lock mirrors the environment the baseline was recorded in, which is
-# what makes the baseline reproducible.  Three declared requirements are
+# what makes the baseline reproducible.  Two declared requirements are
 # deliberately absent, because the baseline was recorded without them:
 #
-#   llama-index-llms-llama-cpp  pulls llama-cpp-python, which has no
-#                                prebuilt wheel and is compiled from
-#                                source; the test suite does not need it,
-#                                and building it on every runner would
-#                                cost minutes and add a toolchain
-#                                dependency to CI.
 #   asyncssh                   the SSH toolkit is not in master yet.
 #   routeros_api               the MikroTik toolkit's tests skip without it.
 #

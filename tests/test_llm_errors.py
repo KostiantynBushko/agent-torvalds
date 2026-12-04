@@ -533,11 +533,3 @@ def test_the_chat_path_of_the_multi_window_holds_no_traceback():
 
     assert "traceback.format_exc()" not in source
     assert "describe(e, provider_of_the_llm" in source
-
-
-def test_the_chat_path_of_the_cpp_agent_holds_no_traceback():
-    """The llama.cpp chat holds the message, not the frames."""
-    source = (ROOT / "agent-torvalds-cpp.py").read_text(encoding="utf-8")
-
-    assert "traceback.format_exc()" not in source
-    assert "describe(e, provider_of_the_llm" in source

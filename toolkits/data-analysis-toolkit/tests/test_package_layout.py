@@ -631,7 +631,6 @@ _OLD_IMPORT_SITES = (
     "agent-torvalds-mw.py",
     "agent_tool_retriever.py",
     "agent_tool_selection.py",
-    "agent-torvalds-cpp.py",
 )
 
 

@@ -1441,7 +1441,6 @@ manager.shutdown()
 | agent_tool_selection.py        # The startup tool menu, and the category selection
 | agent-torvalds.py              # Main orchestrator (the actual agent)
 | agent-torvalds-mw.py           # Multi-window console agent (the TUI variant)
-| agent-torvalds-cpp.py          # C++ toolkit integration
 | conftest.py                    # The repository-root pytest fixtures
 | db_toolkit_config.yaml         # Database configuration
 | setup_postgres_db.sql          # The database schema
