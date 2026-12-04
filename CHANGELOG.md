@@ -6,6 +6,23 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+#### The pane of the processes counts the threads of the tree
+
+- **The operator asked** for the number of the threads the tree of the
+  agent uses — the tasks the agent and the processes below it run.
+
+- **The total of the tree carries the threads** — `thread_count` in
+  `core/proc`: the threads of the root and the threads of every
+  descendant of it.  The threads are counted the way the processes are
+  counted: a process that ended is reported with the numbers it had,
+  and the threads it had are among them.
+
+- **The pane shows the number** — the *Threads* row of the *Processes
+  Monitoring* pane, right under the *Processes* row.
+
+- **The tests** — `core/proc/tests/test_monitor.py`,
+  `tests/test_tui_process_view.py`.
+
 #### The cadence of the read of the tree is a setting of the file
 
 - **The operator asked** for the interval between two reads of the tree

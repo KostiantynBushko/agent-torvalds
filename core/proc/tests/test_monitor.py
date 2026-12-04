@@ -160,6 +160,35 @@ def test_the_tree_counts_the_children(tmp_path):
     assert snapshot.total.cpu.utime_ticks == 90
 
 
+def test_the_total_counts_the_threads_of_the_tree(tmp_path):
+    """The threads of the root and of every child are counted."""
+    builder = ProcBuilder(tmp_path / "proc")
+    builder.process(100, threads=4, children=[200, 300])
+    builder.process(200, ppid=100, threads=2)
+    builder.process(300, ppid=100, threads=1)
+    monitor, _ = make_monitor(tmp_path / "proc")
+
+    snapshot = monitor.sample()
+
+    assert snapshot.total.thread_count == 7
+    assert snapshot.total.process_count == 3
+
+
+def test_a_process_that_ended_is_counted_with_the_threads_it_had(tmp_path):
+    """A process that is gone is reported with the numbers it had."""
+    builder = ProcBuilder(tmp_path / "proc")
+    builder.process(100, threads=2, children=[200])
+    builder.process(200, ppid=100, threads=3)
+    monitor, clock = make_monitor(tmp_path / "proc")
+
+    monitor.sample()
+    builder.remove(200)
+    clock.advance(1.0)
+    snapshot = monitor.sample()
+
+    assert snapshot.total.thread_count == 5
+
+
 def test_the_depth_of_the_processes_is_the_depth_of_the_tree(tmp_path):
     """The root is at the depth zero."""
     builder = ProcBuilder(tmp_path / "proc")

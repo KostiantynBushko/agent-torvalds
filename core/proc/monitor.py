@@ -469,6 +469,11 @@ class ProcessMonitor:
         a shell with two busy children reads 200 %, exactly what ``ps``
         says for the two of them.
 
+        The threads of the tree are counted the same way: the threads
+        of the root and the threads of every descendant of it.  A
+        process that ended is reported with the numbers it had, and the
+        threads it had are among them.
+
         A number that one of the processes could not give is a number
         the tree does not have either: the total is ``None``, and the
         warning of the snapshot says why.
@@ -523,6 +528,7 @@ class ProcessMonitor:
             memory=memory,
             io=io,
             process_count=len(samples),
+            thread_count=sum(sample.threads for sample in samples),
         )
 
     def sample_process(self, pid: int) -> Optional[ProcessSample]:

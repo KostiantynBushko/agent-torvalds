@@ -143,6 +143,7 @@ def a_process(
     rss=6 * 1024 ** 2,
     state="S",
     depth=0,
+    threads=1,
 ):
     """One process of the tree.
 
@@ -154,6 +155,7 @@ def a_process(
         rss: The resident size.
         state: The state of the process.
         depth: The depth of the process in the tree.
+        threads: The number of the threads of the process.
 
     Returns:
         The sample of the process.
@@ -166,7 +168,7 @@ def a_process(
         state=state,
         uid=1000,
         gid=1000,
-        threads=1,
+        threads=threads,
         cpu=a_cpu(percent),
         memory=a_memory(pss, rss),
         io=IoCounters(
@@ -193,7 +195,7 @@ def a_snapshot(percent=4.2):
     """
     processes = (
         a_process(ROOT_PID, "python3", percent, 412 * 1024 ** 2, 980 * 1024 ** 2,
-                  state="R", depth=0),
+                  state="R", depth=0, threads=4),
         a_process(4243, "bash", 0.1, 4 * 1024 ** 2, 6 * 1024 ** 2, depth=1),
         a_process(4244, "rg", None, None, 12 * 1024 ** 2, state="D", depth=1),
     )
@@ -207,6 +209,7 @@ def a_snapshot(percent=4.2):
             write_chars=None,
         ),
         process_count=len(processes),
+        thread_count=sum(process.threads for process in processes),
     )
     return TreeSnapshot(
         taken_at=1.0,
@@ -492,6 +495,33 @@ class TestTheContent(unittest.TestCase):
 
         self.assertIn("pss", rows["Agent Memory"])
         self.assertIn("rss", rows["Agent Memory"])
+
+    def test_the_threads_of_the_tree_are_shown(self):
+        """The threads of the agent and of every process below it are
+        counted, and the pane shows the total of them."""
+        view = ProcessView()
+        state = a_state(a_snapshot(), a_system())
+
+        rows = dict(view.summary_rows(state))
+
+        # The agent has four threads, and the two processes below it
+        # have one each: the tree holds six threads.
+        self.assertEqual("6", rows["Threads"])
+
+    def test_the_threads_are_read_with_the_processes(self):
+        """The two numbers belong together: the processes of the tree
+        and the threads they hold."""
+        view = ProcessView()
+        state = a_state(a_snapshot(), a_system())
+
+        rows = view.summary_rows(state)
+        labels = [label for label, _ in rows]
+
+        self.assertIn("Processes", labels)
+        self.assertEqual(
+            labels.index("Threads"),
+            labels.index("Processes") + 1,
+        )
 
     def test_the_tree_is_in_the_pane(self):
         """Every process of the tree, with its pid."""

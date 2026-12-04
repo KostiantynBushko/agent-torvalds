@@ -141,6 +141,7 @@ print(snapshot.total.cpu.percent)             # 12.5 — percent of ONE core
 print(snapshot.total.memory.pss_bytes)        # the truthful total of the tree
 print(snapshot.total.memory.rss_bytes)        # the cheap total — it double counts
 print(len(snapshot.processes))                # the process and its children
+print(snapshot.total.thread_count)            # the threads of the whole tree
 
 for process in snapshot.processes:
     print(process.pid, process.name, process.state, process.cpu.percent)
@@ -207,6 +208,7 @@ class Totals:
     memory: MemoryUsage
     io: IoCounters
     process_count: int
+    thread_count: int
 
 
 @dataclass(frozen=True)
@@ -296,6 +298,10 @@ way it does.
 10. **The total counts the children.** `snapshot.total` is the sum over
     the root **and** every descendant — measured: a shell with two busy
     children reads 200 %, exactly what `ps` says for the two of them.
+11. **The threads are counted with the processes.** `thread_count` is
+    the number of the threads of the root and of every descendant of it
+    — the tasks the tree runs. A process that ended is reported with the
+    numbers it had, and the threads it had are among them.
 
 ### 4.4 What it costs
 

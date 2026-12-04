@@ -22,6 +22,7 @@ print(snapshot.total.cpu.percent)             # percent of ONE core
 print(snapshot.total.memory.pss_bytes)        # the truthful total of the tree
 print(snapshot.total.memory.rss_bytes)        # the cheap total — it double counts
 print(len(snapshot.processes))                # the process and its children
+print(snapshot.total.thread_count)            # the threads of the whole tree
 
 for process in snapshot.processes:
     print(process.pid, process.name, process.state, process.cpu.percent)
@@ -80,6 +81,10 @@ way it does.
    `/proc` itself is not there.
 9. **The total counts the children.**  `snapshot.total` is the sum over
    the root **and** every descendant.
+10. **The threads are counted with the processes.**  `thread_count` is
+    the number of the threads of the root and of every descendant of it
+    — the tasks the tree runs.  A process that ended is reported with
+    the numbers it had, and the threads it had are among them.
 
 ## The two numbers of the memory
 

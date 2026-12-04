@@ -62,6 +62,8 @@ and the machine they run on.
 | *Agent CPU* | the share of **one core** the tree takes — the convention of `ps` and of `top` |
 | *Agent Memory* | the proportional size — the truthful one — and the resident size, the cheap one |
 | *Agent I/O* | the bytes the tree read, and the bytes it wrote |
+| *Processes* | the number of the processes of the tree |
+| *Threads* | the number of the threads of the tree — the agent and every process below it |
 | *the tree* | every process of it: the pid, the name, the state, and what it costs |
 | *Update* | the cadence the tree is read with, and what the last read cost |
 

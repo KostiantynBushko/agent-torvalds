@@ -205,6 +205,15 @@ class Totals:
     #: The number of processes in the tree.
     process_count: int
 
+    #: The number of threads of the whole tree - the threads of the
+    #: root and the threads of every descendant of it.
+    #:
+    #: The threads are counted the way the processes are counted: the
+    #: processes the tree reports, the ones that ended included.  A
+    #: process that ended is reported with the numbers it had, and the
+    #: threads it had are among them.
+    thread_count: int
+
 
 @dataclass(frozen=True)
 class TreeSnapshot:

@@ -21,6 +21,7 @@ The interface:
     print(snapshot.total.memory.pss_bytes)        # the truthful total of the tree
     print(snapshot.total.memory.rss_bytes)        # the cheap total - it double counts
     print(len(snapshot.processes))                # the process and its children
+    print(snapshot.total.thread_count)            # the threads of the whole tree
 
     for process in snapshot.processes:
         print(process.pid, process.name, process.state, process.cpu.percent)
