@@ -624,7 +624,6 @@ _OLD_IMPORT_SITES = (
     "agent-torvalds-mw.py",
     "agent_tool_retriever.py",
     "agent_tool_selection.py",
-    "agent-torvalds-cpp.py",
 )
 
 
@@ -669,17 +668,3 @@ def test_the_call_sites_import_the_adapter_behind_a_guard():
         assert "except Exception" in source, (
             f"{name} imports the database toolkit without a guard"
         )
-
-
-def test_the_cpp_orchestrator_still_imports_the_operations():
-    """The C++ orchestrator star-imports the adapter.
-
-    It used to star-import the loose module, and the tools it names in
-    its tool list come from the other toolkits - the database tools were
-    never among them.  What matters is that the star import keeps
-    working.
-    """
-    source = (REPO_ROOT / "agent-torvalds-cpp.py").read_text(encoding="utf-8")
-    assert "from toolkits.db_toolkit.agent_db_toolkit import *" in source, (
-        "the C++ orchestrator does not star-import the database adapter"
-    )

@@ -4,6 +4,36 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Removed
+
+#### The llama.cpp orchestrator is gone
+
+- **The file is deleted** — `agent-torvalds-cpp.py` was a third
+  orchestrator, the one that ran the agent on a local GGUF model through
+  `llama.cpp`.  It was an artifact of the work on the local model, and
+  the agent runs on Ollama.
+
+- **The dependency goes with it** — `llama-index-llms-llama-cpp` was
+  declared in `requirements.txt` for that file alone, and it was the one
+  requirement that pulled `llama-cpp-python`: no prebuilt wheel, compiled
+  from source, so a C/C++ toolchain had to be on the machine to install
+  it.  The requirement is gone, and the note in `requirements-ci.lock`
+  and in `docs/ci.md` that named it as deliberately absent from the lock
+  is gone with it.
+
+- **The two tests that read the file are gone** —
+  `tests/test_llm_errors.py` held one that read the source of the
+  orchestrator to prove that its chat path holds the message and not the
+  frames, and `toolkits/db-toolkit/tests/test_package_layout.py` held
+  one that read it to prove that it star-imports the database adapter.
+  Both read a file that is not there any more, and both were deleted
+  with it.  The star import itself is still a contract of the adapters,
+  and the tests that hold it are still there.
+
+- **The documentation follows** — `README.md`, `chat_manager/README.md`
+  and the wiki (`wiki/Architecture.md`) named the orchestrator; they do
+  not any more.
+
 ### Fixed
 
 #### The log is not filled with the debug entries of the parser

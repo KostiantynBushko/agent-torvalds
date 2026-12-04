@@ -1008,7 +1008,7 @@ User settings:
 
 ## Agent Integration
 
-The integration lives in `agent-torvalds.py`, `agent-torvalds-mw.py` and `agent-torvalds-cpp.py`.
+The integration lives in `agent-torvalds.py` and `agent-torvalds-mw.py`.
 
 ### Wiring
 
