@@ -18,17 +18,28 @@ The rules the module keeps:
   reports the difference.
 * **The root of ``/proc`` is a parameter**, so the module can be
   tested against a synthetic ``/proc``.
+* **The machine writes to the log under the DEBUG level, and nothing
+  else.**  The module is a library: it never configures the logging
+  and it never adds a handler.
 
 Category: Core
 Retriever Keywords: system, cpu, memory, load, uptime, proc, telemetry
 """
 
+import logging
 import os
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
 from .model import SystemSample
 from .reader import DEFAULT_PROC_ROOT, parse_size, read_text
+
+#: The logger of the module.
+#:
+#: The module is a **library**: it never configures the logging, it
+#: never adds a handler, and it never writes a record above the
+#: **DEBUG** level.
+logger = logging.getLogger(__name__)
 
 #: The names of the files of the machine.
 _STAT_FILE = "stat"
@@ -53,6 +64,7 @@ def _read_cpu_ticks(path: Path) -> Optional[Tuple[int, int]]:
     """
     text = read_text(path)
     if text is None:
+        logger.debug("The ticks of the CPU of the machine could not be read.")
         return None
     for line in text.splitlines():
         if not line.startswith("cpu "):
@@ -74,6 +86,7 @@ def _read_cpu_ticks(path: Path) -> Optional[Tuple[int, int]]:
         if len(ticks) > 4:
             idle += ticks[4]
         return total, idle
+    logger.debug("The file of the CPU of the machine holds no line of the CPU.")
     return None
 
 
@@ -90,6 +103,7 @@ def _read_meminfo(path: Path) -> Dict[str, int]:
     """
     text = read_text(path)
     if text is None:
+        logger.debug("The memory of the machine could not be read.")
         return {}
     values: Dict[str, int] = {}
     for line in text.splitlines():
@@ -115,6 +129,7 @@ def _read_load_average(path: Path) -> Tuple[float, float, float]:
     """
     text = read_text(path)
     if text is None:
+        logger.debug("The load average of the machine could not be read.")
         return (0.0, 0.0, 0.0)
     fields = text.split()
     values = []
@@ -139,6 +154,7 @@ def _read_uptime(path: Path) -> float:
     """
     text = read_text(path)
     if text is None:
+        logger.debug("The uptime of the machine could not be read.")
         return 0.0
     fields = text.split()
     if not fields:
@@ -249,15 +265,30 @@ class SystemMonitor:
             self._previous_ticks = ticks
 
         if percent is None:
-            return sample
-        return SystemSample(
-            cpu_percent=percent,
-            cpu_count=sample.cpu_count,
-            load_average=sample.load_average,
-            memory_total_bytes=sample.memory_total_bytes,
-            memory_available_bytes=sample.memory_available_bytes,
-            memory_used_bytes=sample.memory_used_bytes,
-            swap_total_bytes=sample.swap_total_bytes,
-            swap_used_bytes=sample.swap_used_bytes,
-            uptime_seconds=sample.uptime_seconds,
-        )
+            result = sample
+        else:
+            result = SystemSample(
+                cpu_percent=percent,
+                cpu_count=sample.cpu_count,
+                load_average=sample.load_average,
+                memory_total_bytes=sample.memory_total_bytes,
+                memory_available_bytes=sample.memory_available_bytes,
+                memory_used_bytes=sample.memory_used_bytes,
+                swap_total_bytes=sample.swap_total_bytes,
+                swap_used_bytes=sample.swap_used_bytes,
+                uptime_seconds=sample.uptime_seconds,
+            )
+
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.debug(
+                "The machine: cpu=%s, load=%s, memory=%s of %s bytes, "
+                "swap=%s of %s bytes, uptime=%s seconds.",
+                "none" if result.cpu_percent is None else f"{result.cpu_percent:.2f}%",
+                ", ".join(f"{value:.2f}" for value in result.load_average),
+                result.memory_used_bytes,
+                result.memory_total_bytes,
+                result.swap_used_bytes,
+                result.swap_total_bytes,
+                int(result.uptime_seconds),
+            )
+        return result

@@ -105,6 +105,18 @@ The total of a number that one of the processes could not give is
 `None` — a partial sum that is passed off as a total would be a lie —
 and the warning of the snapshot says which process is missing what.
 
+## The logging
+
+The module writes under the **DEBUG** level, and no other.  It is a
+**library**: it never configures the logging, never adds a handler.
+The application decides the level: `python agent-torvalds.py --log-level DEBUG`.
+
+* `core.proc.monitor` — the tree, the cost of the sample, the warnings
+* `core.proc.reader` — the tree read, the processes gone, the fields unreadable
+* `core.proc.system` — the machine: CPU, load, memory, swap
+
+At INFO nothing is written: the pane reads the tree every second.
+
 ## The seam
 
 The module is built on a **seam**, so that the backend can be replaced

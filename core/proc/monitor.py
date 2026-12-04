@@ -28,11 +28,17 @@ The rules the monitor keeps:
    still its own.
 7. **The total counts the children.**  The total of the tree is the
    total of the agent and of everything it started.
+8. **The monitor writes to the log under the DEBUG level, and nothing
+   else.**  The module is a library: it never configures the logging
+   and it never adds a handler.  The application decides the level,
+   and the operator who wants to see the records of the monitor asks
+   for the DEBUG level.
 
 Category: Core
 Retriever Keywords: monitor, process tree, cpu, memory, telemetry, snapshot
 """
 
+import logging
 import os
 import time
 from dataclasses import dataclass
@@ -47,6 +53,15 @@ from .model import (
     TreeSnapshot,
 )
 from .reader import DEFAULT_PROC_ROOT, ProcessReader, ProcfsReader, RawProcess
+
+#: The logger of the module.
+#:
+#: The module is a **library**: it never configures the logging, it
+#: never adds a handler, and it never writes a record above the
+#: **DEBUG** level.  The application decides the level, and the
+#: operator who wants to see the records of the monitor asks for the
+#: DEBUG level.
+logger = logging.getLogger(__name__)
 
 #: The state of a process that ended and waits to be reaped.
 _ZOMBIE = "Z"
@@ -200,16 +215,68 @@ class ProcessMonitor:
         }
         self._previous_time = started
 
+        duration_ms = (self._clock() - started) * 1000.0
+        self._log_the_sample(total, warnings, duration_ms, warm)
+
         return TreeSnapshot(
             taken_at=started,
             wall_time=wall_time,
             root_pid=self._root_pid,
             processes=tuple(samples),
             total=total,
-            duration_ms=(self._clock() - started) * 1000.0,
+            duration_ms=duration_ms,
             warnings=tuple(warnings),
             warm=warm,
         )
+
+    def _log_the_sample(
+        self,
+        total: Totals,
+        warnings: Sequence[str],
+        duration_ms: float,
+        warm: bool,
+    ) -> None:
+        """Write what the sample says to the log.
+
+        The records are **DEBUG**: the pane of the processes reads the
+        tree every second, and a line per sample above that level
+        would drown the log of the agent.  The operator who wants to
+        see them asks for the DEBUG level.
+
+        The warnings of the snapshot are written as well: they are the
+        things the module could not do - a pid that was reused, a
+        process that ended, a field that could not be read.
+
+        Args:
+            total: The total of the tree.
+            warnings: The warnings of the snapshot.
+            duration_ms: What the sample cost, in milliseconds.
+            warm: Whether the sample had a sample before it.
+        """
+        if not logger.isEnabledFor(logging.DEBUG):
+            # The pane reads the tree every second: when the level is
+            # off, the cost of the logging is one check and nothing
+            # else.
+            return
+
+        logger.debug(
+            "The tree of %s: processes=%s, threads=%s, cpu=%s, "
+            "rss=%s bytes, pss=%s bytes.",
+            self._root_pid,
+            total.process_count,
+            total.thread_count,
+            "none" if total.cpu.percent is None else f"{total.cpu.percent:.2f}%",
+            total.memory.rss_bytes,
+            total.memory.pss_bytes,
+        )
+        logger.debug(
+            "The sample of the tree of %s took %.3f ms (warm=%s).",
+            self._root_pid,
+            duration_ms,
+            warm,
+        )
+        for warning in warnings:
+            logger.debug("The tree of %s: %s", self._root_pid, warning)
 
     def _depths(self, by_pid: Dict[int, RawProcess]) -> Dict[int, int]:
         """The depth of every process of the tree.
@@ -279,6 +346,11 @@ class ProcessMonitor:
                 warnings.append(
                     f"pid {pid} was re-parented and is no longer below the root"
                 )
+                logger.debug(
+                    "The pid %s was re-parented and is no longer below the root %s.",
+                    pid,
+                    self._root_pid,
+                )
                 self._last[pid] = sample
                 continue
 
@@ -309,6 +381,7 @@ class ProcessMonitor:
                     )
                 )
             warnings.append(f"pid {pid} exited")
+            logger.debug("The pid %s exited and is reported one last time.", pid)
             del self._known[pid]
             self._last.pop(pid, None)
 
@@ -353,6 +426,9 @@ class ProcessMonitor:
         if unreadable:
             names = ", ".join(sorted(unreadable))
             warnings.append(f"pid {raw.pid}: the fields {names} could not be read")
+            logger.debug(
+                "The pid %s: the fields %s could not be read.", raw.pid, names
+            )
 
         return ProcessSample(
             pid=raw.pid,
@@ -402,6 +478,11 @@ class ProcessMonitor:
             if previous_start != raw.start_time_ticks:
                 # The kernel gave the pid to another process.
                 warnings.append(f"pid {raw.pid} was reused by another process")
+                logger.debug(
+                    "The pid %s was reused by another process - the share is "
+                    "not computed.",
+                    raw.pid,
+                )
             else:
                 elapsed = now - self._previous_time
                 if elapsed > 0:
@@ -558,8 +639,10 @@ class ProcessMonitor:
         """
         raw = self._reader.read_process(pid)
         if raw is None:
+            logger.debug("The pid %s is gone and may not be looked at.", pid)
             return None
         warnings: List[str] = []
+        logger.debug("The pid %s is looked at on its own.", pid)
         return self._sample_of(raw, 0, False, self._clock(), warnings)
 
     def children(self, pid: int) -> List[int]:
@@ -585,6 +668,7 @@ class ProcessMonitor:
             pid: The identifier of the process.
         """
         self._tracked.add(int(pid))
+        logger.debug("The pid %s is held on to.", int(pid))
 
     def untrack(self, pid: int) -> None:
         """Let a process go that the caller held on to.
@@ -593,6 +677,7 @@ class ProcessMonitor:
             pid: The identifier of the process.
         """
         self._tracked.discard(int(pid))
+        logger.debug("The pid %s is let go.", int(pid))
 
     def reset(self) -> None:
         """Forget the sample before, so that the next one has no share.
@@ -603,6 +688,10 @@ class ProcessMonitor:
         """
         self._previous.clear()
         self._previous_time = None
+        logger.debug(
+            "The monitor of the tree of %s forgets the sample before.",
+            self._root_pid,
+        )
 
     def stream(self, interval: float = 1.0) -> Iterator[TreeSnapshot]:
         """Sample the tree over and over again.
@@ -616,6 +705,9 @@ class ProcessMonitor:
         Yields:
             The snapshot of the tree, every interval.
         """
+        logger.debug(
+            "The tree of %s is streamed every %s seconds.", self._root_pid, interval
+        )
         while True:
             yield self.sample()
             time.sleep(interval)

@@ -30,6 +30,13 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+#### The process monitor writes to the log — under the DEBUG level
+
+- **The module writes to the log** — `core/proc`, at the **DEBUG**
+  level and no other, and it adds no handler.
+
+- **The tests** — `core/proc/tests/test_logging.py`.
+
 #### The pane of the processes counts the threads of the tree
 
 - **The operator asked** for the number of the threads the tree of the

@@ -40,11 +40,15 @@ The rules the reader keeps:
   per thread, under ``/proc/<pid>/task/<tid>/children``.  The module
   does **not** scan the whole of ``/proc``: the walk of the children
   files is two orders of magnitude cheaper than the scan.
+* **The reader writes to the log under the DEBUG level, and nothing
+  else.**  The module is a library: it never configures the logging
+  and it never adds a handler.
 
 Category: Core
 Retriever Keywords: proc, reader, procfs, backend, seam, telemetry
 """
 
+import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -59,6 +63,13 @@ except ImportError:  # pragma: no cover - Python below 3.8
         """A stand-in for the decorator of the protocol, for old Python."""
         return cls
 
+
+#: The logger of the module.
+#:
+#: The module is a **library**: it never configures the logging, it
+#: never adds a handler, and it never writes a record above the
+#: **DEBUG** level.
+logger = logging.getLogger(__name__)
 
 #: The root of the process filesystem of the machine.  It is the default
 #: of the reader and the only place in the module where it is named.
@@ -594,6 +605,7 @@ class ProcfsReader:
             entries = sorted(os.listdir(task_dir))
         except OSError:
             unreadable.add("children")
+            logger.debug("The children of the pid %s could not be read.", pid)
             return ()
 
         children: List[int] = []
@@ -614,6 +626,7 @@ class ProcfsReader:
 
         if not read_any:
             unreadable.add("children")
+            logger.debug("The children of the pid %s could not be read.", pid)
             return ()
         return tuple(dict.fromkeys(children))
 
@@ -638,9 +651,11 @@ class ProcfsReader:
 
         text = read_text(directory / _STAT_FILE)
         if text is None:
+            logger.debug("The pid %s is gone and may not be looked at.", pid)
             return None
         stat = parse_stat(text)
         if stat is None:
+            logger.debug("The file of the state of the pid %s is malformed.", pid)
             return None
 
         status: Dict[str, str] = {}
@@ -693,6 +708,13 @@ class ProcfsReader:
             unreadable.add("involuntary_switches")
 
         children = self._children_or_unreadable(pid, unreadable)
+
+        if unreadable:
+            logger.debug(
+                "The pid %s: the fields %s could not be read.",
+                pid,
+                ", ".join(sorted(unreadable)),
+            )
 
         return RawProcess(
             pid=stat.pid,
@@ -861,6 +883,7 @@ class ProcfsReader:
             # the process is the first one that is walked.
             stack.extend(reversed(raw.children))
 
+        logger.debug("The tree of %s is read: processes=%s.", root_pid, len(collected))
         return collected
 
 

@@ -27,6 +27,7 @@ The operator asked for it on 2026-10-27:
 10. [The known limitations](#10-the-known-limitations)
 11. [Verifying the installation](#11-verifying-the-installation)
 12. [The size of the context](#12-the-size-of-the-context)
+13. [The process monitor](#13-the-process-monitor)
 
 ---
 
@@ -311,3 +312,26 @@ written differs.
 The switches above turn the **log** off.  They do not turn the panel
 off: an operator who does not want the size of the prompt in the log
 file still wants to see it while the agent works.
+
+---
+
+## 13. The process monitor
+
+The process monitor — `core/proc` — writes to the log under the
+**DEBUG** level, and under no other level.
+
+It is a library: it never configures the logging, it never adds a
+handler, and it never writes a record above the DEBUG level.  The
+records are found when the operator asks for them:
+
+```bash
+python agent-torvalds.py --log-level DEBUG
+```
+
+What is written is the shape of the tree of the agent, the cost of the
+sample, the warnings of the snapshot, and the state of the machine.
+The pane of the processes shows the same numbers; the log carries them
+when the pane is not on the screen.
+
+Nothing is written at the INFO level: the pane reads the tree every
+second, and a line per sample would drown the log of the agent.

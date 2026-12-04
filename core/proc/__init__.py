@@ -39,6 +39,10 @@ and the machine are written against the protocol, not against the
 reader, so a backend that is built in another language replaces the
 reader and nothing else.
 
+The module writes to the log under the **DEBUG** level, and under no
+other level: it is a library, it never configures the logging, and it
+never adds a handler.  The application decides the level.
+
 Category: Core
 Retriever Keywords: process, telemetry, cpu, memory, io, tree, monitor
 """
