@@ -24,6 +24,13 @@ from rich.live import Live
 from components.command_registry import HelpOptions, build_help_markdown, is_help_command
 from components.config import config
 from components.config_view import handle_config_markdown
+from components.state import Source
+from components.state_view import (
+    handle_state_markdown,
+    parse_state_command,
+    render_forget_hint_markdown,
+    render_forgotten_markdown,
+)
 from components.file_logging import LogFileConfig
 from components.tui.layout_manager import (
     apply_pane_visibility,
@@ -39,7 +46,12 @@ from components.tui.layout_manager import (
     sidebar_is_visible,
     check_terminal_size,
 )
-from components.tui.state_bridge import TuiState, TuiEventAdapter, TuiInputModule
+from components.tui.state_bridge import (
+    ProcessPull,
+    TuiEventAdapter,
+    TuiInputModule,
+    TuiState,
+)
 from components.tui import hotkeys
 from components.tui.input_reader import NonBlockingInputReader, PastedText
 from components.tui.input_text import (
@@ -58,10 +70,75 @@ from components.hitl_question_command import (
 from components.tui.log_routing import log_to_file
 from components.tui.markdown_view import MarkdownView
 from components.tui.progress_view import ProgressView
+from components.tui.process_view import PANEL_TITLE, ProcessView
 from components.tui.telemetry_view import TelemetryView
 from components.tui.terminal_size import build_console
+from core.proc import ProcessMonitor, SystemMonitor
 
 logger = logging.getLogger(__name__)
+
+
+#: How many seconds lie between two reads of the tree of the agent.
+#:
+#: The pane shows a share of the CPU, and a share that is read on
+#: every frame is a share nobody can read.  A second is short enough
+#: for the numbers to be alive, and long enough for the read to cost
+#: nothing: a sample of the tree is well under a millisecond.
+PROCESS_SAMPLE_INTERVAL = 1.0
+
+#: The setting of the file that holds the cadence of the read.
+#:
+#: The value of the setting is in **milliseconds** -- the unit the
+#: operator counts in -- and the agent counts in seconds.
+PULL_INTERVAL_SETTING = "processes_monitoring.pull_interval_ms"
+
+#: The shortest cadence the TUI accepts, in milliseconds.
+#:
+#: A read that is faster than this costs more than it tells: the tree
+#: of the agent is read, and the read is what the pane waits for.
+MINIMUM_PULL_INTERVAL_MS = 10
+
+
+def resolve_pull_interval(settings: Any = None) -> float:
+    """The cadence the tree of the agent is read with, in seconds.
+
+    The file carries the cadence in **milliseconds**, and the agent
+    counts in seconds.  A value the file cannot carry is refused by
+    the configuration itself, and the default of the setting stands.
+    A value that is **too short** is refused here -- with a warning,
+    and the default stands: a read that is faster than
+    ``MINIMUM_PULL_INTERVAL_MS`` costs more than it tells.
+
+    Args:
+        settings: The configuration of the agent.  None means the
+            configuration of the running agent.
+
+    Returns:
+        The cadence of the read, in seconds.
+    """
+    source = config if settings is None else settings
+    try:
+        millis = int(source.get(PULL_INTERVAL_SETTING))
+    except (KeyError, TypeError, ValueError):
+        logger.warning(
+            "the cadence of the read of the tree is not a number - the "
+            "default of %s seconds stands",
+            PROCESS_SAMPLE_INTERVAL,
+        )
+        return PROCESS_SAMPLE_INTERVAL
+
+    if millis < MINIMUM_PULL_INTERVAL_MS:
+        logger.warning(
+            "the cadence of the read of the tree is %s milliseconds, and the "
+            "shortest one the TUI accepts is %s - the default of %s seconds "
+            "stands",
+            millis,
+            MINIMUM_PULL_INTERVAL_MS,
+            PROCESS_SAMPLE_INTERVAL,
+        )
+        return PROCESS_SAMPLE_INTERVAL
+
+    return millis / 1000.0
 
 
 #: The default TUI help screen, generated from the central command registry.
@@ -97,6 +174,7 @@ class TuiApp:
         project_manager_enabled: bool = True,
         log_config: Optional[LogFileConfig] = None,
         select_session_at_startup: bool = False,
+        state_store: Optional[Any] = None,
     ):
         # The console asks the terminal for its size: the LINES and the
         # COLUMNS of the environment are a snapshot the shell exported,
@@ -108,6 +186,11 @@ class TuiApp:
         # The log file the agent writes into while the TUI is up.  When
         # it is None the default of the project is used.
         self.log_config = log_config
+        # The file that carries the state of the panes between the runs.
+        # It is None when the TUI remembers nothing -- and that is what
+        # the tests of the TUI do, so that they never touch a file of
+        # the operator.
+        self.state_store = state_store
         self.state = state or TuiState()
         self.agent = agent
         self.prompt_handler_fn = prompt_handler_fn
@@ -123,6 +206,24 @@ class TuiApp:
         self.markdown_view = MarkdownView(self.console)
         self.progress_view = ProgressView()
         self.telemetry_view = TelemetryView()
+        self.process_view = ProcessView()
+
+        # The monitors of the tree of the agent, and of the machine it
+        # runs on.  A monitor keeps the sample before it: a share of
+        # the CPU is a difference between two samples, and the first
+        # sample of a monitor has no share.
+        self._process_monitor = ProcessMonitor()
+        self._system_monitor = SystemMonitor()
+        # What went wrong with the last read of the tree.  Empty when
+        # the tree was read.
+        self._process_error: str = ""
+
+        # The cadence the tree of the agent is read with.  It comes
+        # from the file the operator already has -- the
+        # "[processes_monitoring]" section of it -- and it is in
+        # milliseconds there.  A cadence that is too short to be worth
+        # the cost is refused: with a warning, and the default stands.
+        self._pull_interval = resolve_pull_interval(config)
 
         # The bindings of the hot-keys.  They come from the file the
         # operator already has: the "[hotkeys]" section of it.  A chord
@@ -142,6 +243,8 @@ class TuiApp:
         self._session_task: Optional[asyncio.Task] = None
         self._chat_command_task: Optional[asyncio.Task] = None
         self._state_refresh_task: Optional[asyncio.Task] = None
+        # The job that reads the tree of the agent.
+        self._process_task: Optional[asyncio.Task] = None
 
         # The operator has not chosen the session yet.  The picker is in
         # the document pane, and the agent waits: a question typed before
@@ -213,6 +316,14 @@ class TuiApp:
                 self._live = live
                 tick_interval = 1.0 / self.target_fps
 
+                # The tree of the agent is read in the background, and
+                # the pane shows the last sample.  The read is cheap,
+                # and it is done away from the loop that paints the
+                # layout.
+                self._process_task = asyncio.create_task(
+                    self._sample_the_processes()
+                )
+
                 try:
                     while not self.state.exit_requested:
                         start_tick = time.monotonic()
@@ -241,6 +352,7 @@ class TuiApp:
                         self._session_task,
                         self._chat_command_task,
                         self._state_refresh_task,
+                        self._process_task,
                     ):
                         if task and not task.done():
                             task.cancel()
@@ -489,11 +601,66 @@ class TuiApp:
 
     def _hotkey_toggle_telemetry(self) -> None:
         """Show or hide the *Agent Telemetry & State* pane."""
-        self._toggle_pane("telemetry_pane", "Agent Telemetry & State")
+        self._toggle_sidebar_view("telemetry_pane", "Agent Telemetry & State")
 
     def _hotkey_toggle_progress(self) -> None:
         """Show or hide the *Workflow & Tool Progress* pane."""
         self._toggle_pane("progress_pane", "Workflow & Tool Progress")
+
+    def _hotkey_toggle_process(self) -> None:
+        """Show or hide the *Processes Monitoring* pane."""
+        self._toggle_sidebar_view("process_pane", PANEL_TITLE)
+
+    def _toggle_sidebar_view(self, pane: str, name: str) -> None:
+        """Show or hide a view of the bottom of the sidebar.
+
+        The two views share the place: showing one of them hides the
+        other one, and the focus follows the view the operator asked
+        for.
+
+        Args:
+            pane: The name of the pane in the layout.
+            name: The name of the pane, for the operator.
+        """
+        before = self.state.pane_state()
+        visible = self.state.toggle_sidebar_view(pane)
+        self._follow_the_focus(pane, visible)
+        self.state.show_notification(
+            f"The {name} pane is {'shown' if visible else 'hidden'}.",
+            duration=2.5,
+        )
+        self._save_pane_state(before, self.state.pane_state())
+
+    def _follow_the_focus(self, pane: str, visible: bool) -> None:
+        """Give the focus to the view that is on the screen.
+
+        The focus was on the bottom of the sidebar, and the bottom of
+        the sidebar carries another view now: the focus follows it.
+        When the view is gone, the focus goes back to the document --
+        the pane the answer of the agent is written in.
+
+        The focus that was somewhere else stays where it is: the
+        operator is reading another pane, and the pane he asked for
+        waits for him.
+
+        Args:
+            pane: The name of the pane that was toggled.
+            visible: Whether the pane is on the screen now.
+        """
+        if self.state.focus not in (
+            hotkeys.FOCUS_TELEMETRY,
+            hotkeys.FOCUS_PROCESS,
+        ):
+            return
+
+        if not visible:
+            self.state.set_focus(hotkeys.FOCUS_DOCUMENT)
+            return
+
+        if pane == "process_pane":
+            self.state.set_focus(hotkeys.FOCUS_PROCESS)
+        else:
+            self.state.set_focus(hotkeys.FOCUS_TELEMETRY)
 
     def _toggle_pane(self, pane: str, name: str) -> None:
         """Show or hide a pane, and say what happened.
@@ -506,10 +673,131 @@ class TuiApp:
             pane: The name of the pane in the layout.
             name: The name of the pane, for the operator.
         """
+        before = self.state.pane_state()
         visible = self.state.toggle_pane(pane)
         self.state.show_notification(
             f"The {name} pane is {'shown' if visible else 'hidden'}.",
             duration=2.5,
+        )
+        self._save_pane_state(before, self.state.pane_state())
+
+    def _save_pane_state(
+        self,
+        before: Dict[str, Any],
+        after: Dict[str, Any],
+    ) -> None:
+        """Write the state of the panes into the file that carries it.
+
+        Only the keys that **changed** are written.  A value that was
+        inherited from the global file is never copied into the file of
+        the project: the moment it is copied there, it shadows the
+        global file, and a change of the global file stops reaching the
+        project.
+
+        A file that cannot be written is a **warning**, not a failure:
+        the TUI keeps running, and the operator is told.
+
+        Args:
+            before: The state of the panes before the change.
+            after: The state of the panes after it.
+        """
+        store = self.state_store
+        if store is None:
+            return
+
+        changed = {
+            key: value
+            for key, value in after.items()
+            if before.get(key) != value
+        }
+        if not changed:
+            return
+
+        problem = ""
+        try:
+            for key, value in changed.items():
+                store.set(key, value)
+            reported = store.save()
+            if reported:
+                problem = reported
+        except Exception as exc:  # pragma: no cover - the TUI goes on
+            problem = f"the state of the panes was not written: {exc}"
+
+        if problem:
+            logger.warning("%s", problem)
+            self.state.show_notification(problem, duration=5.0)
+
+    def _handle_state_command(self, argument: str) -> None:
+        """The ``\\state`` command — the effective state, and the forget.
+
+        Args:
+            argument: What came after the command.
+        """
+        store = self.state_store
+        if store is None:
+            self.state.set_markdown_content(
+                "**The state of the agent is not available.**"
+            )
+            return
+
+        verb, subject = parse_state_command(argument)
+
+        if verb == "show":
+            self.state.set_markdown_content(
+                handle_state_markdown(store, subject)
+            )
+            return
+
+        self._forget_state(subject)
+
+    def _forget_state(self, subject: str) -> None:
+        """Forget what the agent remembers.
+
+        The key is removed from every file that carries it, and the panes
+        follow the state: the operator sees the result at once, and the
+        next start agrees with it.
+
+        Args:
+            subject: The key to forget, or ``all`` for every key.
+        """
+        store = self.state_store
+        if store is None:
+            return
+
+        if not subject:
+            self.state.set_markdown_content(render_forget_hint_markdown())
+            return
+
+        # Where every key came from, before the forget: the answer says
+        # it, and the file it is gone from is the one the operator knows.
+        sources = {
+            row.key: Source.short(row.source) for row in store.effective()
+        }
+
+        everything = subject.lower() == "all"
+        if everything:
+            forgotten = store.forget_all()
+        else:
+            forgotten = [subject] if store.forget(subject) else []
+
+        problem = store.save()
+
+        # The panes follow the state: what is on the screen is what the
+        # files say, and the next start agrees with it.
+        for found in self.state.restore_panes(store):
+            store.problems.append(found)
+
+        if problem:
+            self.state.show_notification(problem, duration=6.0)
+
+        self.state.set_markdown_content(
+            render_forgotten_markdown(
+                store,
+                forgotten,
+                sources,
+                problem,
+                everything=everything,
+            )
         )
 
     def _hotkey_focus_next(self) -> None:
@@ -583,6 +871,66 @@ class TuiApp:
             return max(1, self.state.document_height)
         return max(1, self.state.scroll_of(focus).height)
 
+    async def _sample_the_processes(self) -> None:
+        """Read the tree of the agent, over and over again.
+
+        The read is done in a thread: the kernel is asked for the
+        numbers of the processes, and the loop that paints the layout
+        must not wait for it.
+
+        The tree that is read is the tree of the agent itself: the
+        process the TUI runs in, and every process below it -- the
+        commands the agent starts, and what they cost.
+
+        A tree that cannot be read is reported in the pane, and the
+        read goes on: the pane says what went wrong, and the next
+        sample may work.
+
+        Every pull is measured, and the measurement is put into the
+        state: the pane says how fresh the tree is, and what it costs
+        to keep it fresh.
+        """
+        while not self.state.exit_requested:
+            pull = await self._pull_the_processes()
+            self.state.set_process_pull(pull)
+            await asyncio.sleep(self._pull_interval)
+
+    async def _pull_the_processes(self) -> ProcessPull:
+        """One pull of the tree of the agent, and what it cost.
+
+        The pull is the read of the tree, the read of the machine, and
+        the putting of both into the state.  The three are measured
+        with the clock of the process, and the cost of them is what
+        the pane shows in its *Update* row.
+
+        The cost of the painting of the frame is **not** measured here:
+        the pane is painted on every frame, whether a pull happened
+        or not, and that cost belongs to every pane and not to the
+        pull.
+
+        Returns:
+            What the pull cost, and the cadence it runs with.
+        """
+        started = time.monotonic()
+        try:
+            snapshot = await asyncio.to_thread(self._process_monitor.sample)
+            system = await asyncio.to_thread(self._system_monitor.sample)
+        except Exception as exc:  # noqa: BLE001 - the pane says it
+            error = f"The tree could not be read: {exc}"
+            if error != self._process_error:
+                logger.warning("%s", error)
+            self._process_error = error
+            self.state.set_process_sample(None, None, error)
+        else:
+            if self._process_error:
+                logger.info("The tree of the processes is read again.")
+            self._process_error = ""
+            self.state.set_process_sample(snapshot, system, "")
+        return ProcessPull(
+            interval_seconds=self._pull_interval,
+            duration_ms=(time.monotonic() - started) * 1000.0,
+        )
+
     def _report_startup_notices(self) -> None:
         """Tell the operator what the file of the configuration said.
 
@@ -593,10 +941,15 @@ class TuiApp:
         for problem in self.hotkeys.problems:
             logger.warning("The hot-key was refused: %s", problem)
 
-        if self.hotkeys.problems:
-            self.state.show_notification(
-                "  ".join(self.hotkeys.problems), duration=12.0
-            )
+        notices = list(self.hotkeys.problems)
+
+        if self.state_store is not None:
+            for problem in self.state_store.problems:
+                logger.warning("The state of the panes: %s", problem)
+                notices.append(problem)
+
+        if notices:
+            self.state.show_notification("  ".join(notices), duration=12.0)
             return
 
         if config.created is not None:
@@ -698,6 +1051,13 @@ class TuiApp:
             self.state.set_markdown_content(
                 handle_config_markdown(config, argument.strip())
             )
+            return
+
+        if name.lower() == "\\state":
+            # The effective state of the agent, and the file every value
+            # came from: "why is the pane the way it is?" — and the verb
+            # that makes the agent forget.
+            self._handle_state_command(argument.strip())
             return
 
         if cmd_lower == "\\toggle-hitl" and self.hitl_toggle:
@@ -1488,7 +1848,27 @@ class TuiApp:
         )
         self.layout["telemetry_pane"].update(telemetry_panel)
 
-        # 5. Footer Input Bar / HITL Modal
+        # 5. Process View (Sidebar Bottom)
+        #
+        # The pane takes the place of the telemetry pane: only one of
+        # the two is on the screen, and the state keeps them apart.
+        #
+        # The pane is not rendered while it is hidden: a pane nobody
+        # looks at is not painted on every frame.
+        if "process_pane" not in self.state.hidden_panes:
+            process_scroll = self.state.scroll_of(hotkeys.FOCUS_PROCESS)
+            process_scroll.height = pane_content_height(
+                self.layout, "process_pane"
+            )
+            process_panel = self.process_view.render(
+                self.state,
+                width=progress_pane_width(self.console.width),
+                scroll=process_scroll,
+                focused=self.state.focus == hotkeys.FOCUS_PROCESS,
+            )
+            self.layout["process_pane"].update(process_panel)
+
+        # 6. Footer Input Bar / HITL Modal
         remaining = self.state.get_hitl_time_remaining()
         width = self._input_width()
         footer_panel = render_footer(

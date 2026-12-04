@@ -428,17 +428,28 @@ class TestTheHiddenPane(unittest.TestCase):
             layout.map[layout["telemetry_pane"]]
 
     def test_the_sibling_takes_the_space(self):
+        """A hidden pane leaves the layout, and the sibling takes it.
+
+        The bottom of the sidebar carries **two** views, and they
+        share the place: hiding both of them leaves the whole of the
+        sidebar to the progress pane.
+        """
         layout, console = self._regions()
 
         before = layout.map[layout["progress_pane"]].region
         layout["telemetry_pane"].visible = False
+        layout["process_pane"].visible = False
         console.render_lines(
             layout, console.options.update_dimensions(120, 40)
         )
         after = layout.map[layout["progress_pane"]].region
+        # The document pane is as tall as the body, and the sidebar is
+        # as tall as the body too: the progress pane takes the whole
+        # of it.
+        body = layout.map[layout["markdown_pane"]].region
 
         self.assertEqual(before.width, after.width)
-        self.assertEqual(after.height, before.height * 2)
+        self.assertEqual(after.height, body.height)
 
     def test_the_content_height_is_the_one_the_layout_uses(self):
         layout, console = self._regions()

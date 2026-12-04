@@ -15,13 +15,15 @@ hot-key is added.
 
 ## 1. The keys at a glance
 
-The TUI has four panes and one command bar.  The hot-keys move the focus
-between the panes, scroll what is inside them, and take the two panes of
-the sidebar out of the way when they are not needed.
+The TUI has a document pane, a command bar, and a sidebar that carries
+the progress pane and **two views of its bottom**.  The hot-keys move
+the focus between the panes, scroll what is inside them, and take the
+panes of the sidebar out of the way when they are not needed.
 
 | Key | What it does | Where it is live |
 | :--- | :--- | :--- |
 | **`Ctrl+T`** | Show or hide the *Agent Telemetry & State* pane | always |
+| **`Ctrl+R`** | Show or hide the *Processes Monitoring* pane | always |
 | **`Ctrl+P`** | Show or hide the *Workflow & Tool Progress* pane | always |
 | **`Tab`** | Move the focus to the next pane | always |
 | **`Shift+Tab`** | Move the focus to the previous pane | always |
@@ -87,6 +89,10 @@ lists the commands.
   the tools the agent runs;
 * the **telemetry pane** — below the sidebar; the counters, the size of
   the prompt, the tools the agent has;
+* the **process pane** — the **other view of the bottom of the sidebar**;
+  the tree of the processes of the agent, and what they cost.  It
+  **shares the place** with the telemetry pane, and only one of the two
+  is on the screen;
 * the **command bar** — at the bottom; where the operator types.
 
 ## 3. Moving the focus
@@ -102,6 +108,10 @@ appeared only after `Tab`, and the TUI had no default selected window.)
 ```
 command bar → document → progress → telemetry → command bar → …
 ```
+
+The **process pane** takes the place of the telemetry pane in that cycle
+when it is the one on the screen: a hidden pane is not in the cycle
+(§3), and the process pane is hidden at the start.
 
 `Shift+Tab` walks the same cycle backwards.  It is a convenience: the
 legacy Windows console does not deliver it, and the wrap around means
@@ -199,15 +209,28 @@ scrolled keeps the newest task.
 
 ## 5. Hiding a pane
 
-`Ctrl+T` and `Ctrl+P` take the two panes of the sidebar out of the way.
+`Ctrl+T`, `Ctrl+P` and `Ctrl+R` take the panes of the sidebar out of
+the way.
+
+The sidebar carries **three** panes: the progress pane above, and **two
+views of the bottom** — the *Agent Telemetry & State* pane and the
+*Processes Monitoring* pane.  The two views of the bottom **share the
+place**, and only one of them is on the screen: `Ctrl+R` brings the
+processes and takes the place of the telemetry, and `Ctrl+T` brings the
+telemetry back and hides the processes.
+
+The processes are **hidden at the start**.  A pane nobody asked for is a
+pane that takes the place of the one they did ask for, and the operator
+asks for it with a key.
 
 When a pane is hidden, **the space goes to its sibling**: hiding the
 telemetry pane gives the whole sidebar to the progress pane.
 
-| | Before | After `Ctrl+T` |
+| | Before | After `Ctrl+T` and `Ctrl+R` |
 | :--- | :--- | :--- |
 | progress pane | 42 × 17 | 42 × 34 |
 | telemetry pane | 42 × 17 | *not on the screen* |
+| process pane | *not on the screen* | *not on the screen* |
 
 The same key brings the pane back, in the place it was.
 
@@ -233,6 +256,46 @@ the operator — *"Agent is busy processing"*, *"Working in session …"* —
 are drawn in the **header**, so a notice is visible whatever the
 operator has hidden.
 
+### The panes are remembered between the runs
+
+A pane the operator opened is on the screen the next time.  The choice
+is written into the state file of the agent, and it is read when the
+agent starts.
+
+The state file is **not** the configuration file: the configuration is
+the operator's, it is read once, and the agent never writes into it.
+The state is what the agent remembers, and it is written while the
+agent runs.  It lives in `~/.local/state/torvalds/state.json`, and a
+project may have a file of its own in `.torvalds/state.json` — the file
+of the project wins over the global one.
+
+The operator does not have to remember where it is: the `\state` command
+shows the effective state, and the file every value came from.
+
+And the operator can make the agent forget:
+
+```
+\state forget ui.sidebar_view
+```
+
+The key is removed from every file that carries it, and the panes go
+back to where the project shipped them.
+
+```
+\state
+```
+
+```
+## The state of the agent
+
+| key | value | it came from |
+|---|---|---|
+| `ui.progress_pane` | `false` | the project file |
+| `ui.sidebar_view` | `process` | the global file |
+```
+
+The document is **[The state file](../state.md)**.
+
 ## 6. Changing a binding
 
 The bindings live in the configuration file the agent already has, in a
@@ -256,6 +319,8 @@ changes nothing until a line is uncommented:
 # toggle_telemetry = "Ctrl+T"
 # Show or hide the *Workflow & Tool Progress* pane.
 # toggle_progress = "Ctrl+P"
+# Show or hide the *Processes Monitoring* pane.
+# toggle_process = "Ctrl+R"
 # Give the focus to the next pane.
 # focus_next = "Tab"
 # Give the focus to the previous pane.
@@ -354,8 +419,9 @@ costs:
 the kernel, `S` and `Q` by the flow control, `D` by the exit path, `W`
 by the terminals that close a pane on it.)
 
-The default bindings of §1 use two of them — `Ctrl+T` and `Ctrl+P` — and
-three plain keys that no terminal takes: `Tab`, `Shift+Tab` and `Esc`.
+The default bindings of §1 use three of them — `Ctrl+T`, `Ctrl+P` and
+`Ctrl+R` — and three plain keys that no terminal takes: `Tab`,
+`Shift+Tab` and `Esc`.
 
 **A refusal is a refusal of the *binding*, not of the letter.**  The
 operator may bind `Ctrl+Y`, or `Ctrl+G`, or `Ctrl+K` — anything that is
@@ -537,7 +603,8 @@ the rule the table is built by, and the test in §14 checks it.
 
 | Key | Action | What the operator sees |
 | :--- | :--- | :--- |
-| `Ctrl+T` | `toggle.telemetry` | the *Agent Telemetry & State* pane appears or disappears |
+| `Ctrl+T` | `toggle.telemetry` | the *Agent Telemetry & State* pane appears or disappears — and the *Processes Monitoring* pane leaves the place |
+| `Ctrl+R` | `toggle.process` | the *Processes Monitoring* pane appears or disappears — and the *Agent Telemetry & State* pane leaves the place |
 | `Ctrl+P` | `toggle.progress` | the *Workflow & Tool Progress* pane appears or disappears |
 | `Tab` | `focus.next` | the focus moves to the next pane, and wraps around |
 | `Shift+Tab` | `focus.previous` | the focus moves to the previous pane — **where the terminal delivers it**; the cycle wraps, so this key is a convenience and not a necessity |
@@ -553,10 +620,12 @@ the rule the table is built by, and the test in §14 checks it.
 
 **Why these and not others:**
 
-* **`Ctrl+T` and `Ctrl+P`** are two chords from the letters that are
-  left (§8), and they are mnemonics — *T*elemetry, *P*rogress.  The
-  application already uses `Ctrl+C` and `Ctrl+D`, so the letters the
-  operator's fingers already know are taken.
+* **`Ctrl+T`, `Ctrl+P` and `Ctrl+R`** are three chords from the letters
+  that are left (§8), and they are mnemonics — *T*elemetry, *P*rogress,
+  p*R*ocess.  The application already uses `Ctrl+C` and `Ctrl+D`, so the
+  letters the operator's fingers already know are taken.  `P` is the
+  progress pane, and the *R* of the processes is the letter that is
+  left of the word.
 * **`Tab`** is the most discoverable key there is, and it costs nothing
   today: the reader names it `TAB`, the application drops it, and it is
   not a printable character, so it cannot eat what the operator types.
@@ -695,8 +764,8 @@ drawing never ends (`RecursionError`).  The rule the layout keeps is:
 > one **visible** child.
 
 `apply_pane_visibility()` in `components/tui/layout_manager.py` is where
-the rule is kept: the two panes of the sidebar hide as they always did,
-and the sidebar hides with the last of them — so the document pane takes
+the rule is kept: the panes of the sidebar hide as they always did, and
+the sidebar hides with the last of them — so the document pane takes
 the whole of the body:
 
 ```
@@ -704,6 +773,20 @@ both panes shown     markdown_pane 78×28    progress_pane 42×14    telemetry_p
 one pane hidden      markdown_pane 78×28    progress_pane 42×28    telemetry_pane (not in the map)
 both panes hidden    markdown_pane 120×28   progress_pane (not in the map)
                                                  telemetry_pane (not in the map)
+```
+
+**The two views of the bottom share the place.**  The sidebar carries
+three partitions, and the telemetry pane and the process pane are two of
+them: only one of the two is on the screen, and the state keeps them
+apart — `toggle_sidebar_view()` in `components/tui/state_bridge.py`
+shows one and hides the other.  The space of the one that is hidden
+goes to the pane that is left, and the halves of the sidebar are the
+halves they always were:
+
+```
+at the start    markdown_pane 78×34   progress_pane 42×17   telemetry_pane 42×17   process_pane (not in the map)
+the processes   markdown_pane 78×34   progress_pane 42×17   telemetry_pane (not in the map)   process_pane 42×17
+both hidden     markdown_pane 78×34   progress_pane 42×34   telemetry_pane (not in the map)   process_pane (not in the map)
 ```
 
 The tests are `tests/test_tui_hidden_panes.py`, and the evidence is
@@ -985,6 +1068,8 @@ pane would therefore **silence every message the TUI gives the operator**
 | `components/tui/pane_scroll.py` | `PaneScroll` — the offset, the anchor, the clamping |
 | `tests/test_tui_hotkeys.py` | the matcher, the routing, the priority over the input |
 | `tests/test_tui_pane_scroll.py` | the offset, the anchor, the clamping, the hidden pane |
+| `components/tui/process_view.py` | the pane of the processes of the agent |
+| `tests/test_tui_process_view.py` | the two views of the bottom of the sidebar, and the content of the pane |
 
 **Changed**
 
@@ -1161,8 +1246,8 @@ hot-keys are **not** in the `\help` screen.  They have their own command,
 
 **16.5 Which keys may be bound at all.**  *Decided: the ones the operating
 system does not take* (§8).  The safe letters are
-`A B E F G K L N O P R T U V X Y`, and the set of §11.3 uses two of them
-plus three plain keys.  The test in §15 refuses any binding that the
+`A B E F G K L N O P R T U V X Y`, and the set of §11.3 uses three of
+them plus three plain keys.  The test in §15 refuses any binding that the
 terminal, the kernel or the desktop would eat.
 
 **16.6 How the selected pane is shown.**  *Decided: the bright border, the
@@ -1181,6 +1266,38 @@ the old key is freed.*  A value replaces the default of that action; an
 empty value unbinds it; a chord the operating system takes, a chord that
 does not parse and a chord that two actions ask for are **refused**, with
 a warning, and the default stands.  A refusal never stops the TUI.
+
+**16.9 The processes take the place of the telemetry.**  *Decided
+2026-12-02: the tree of the processes of the agent is a second view of
+the bottom of the sidebar, and the two views are exclusive.*
+
+The operator asked on 2026-12-02 for a view of the processes, in the
+place of the *Agent Telemetry & State* pane:
+
+> the next step is to create a new TUI view like "Agent Telemetry &
+> State" for process info representation, this new window will be hiden
+> by default and will be present only by hitting specifiec hotkey
+> combination, adn it will replace the "Agent Telemetry & State" view
+> so so by typing Ctrl+t wil hide process infor view abd vice-versa by
+> typing special hotkey conbination
+
+Three things are asked for at once, and the pane answers all three:
+
+* the new view is **like** the telemetry pane — the same place, the same
+  icon, the same way of being read;
+* it is **hidden at the start**, and a key brings it: a pane nobody
+  asked for is a pane that takes the place of the one they did ask for;
+* the two views are **exclusive** — `Ctrl+T` hides the processes and
+  brings the telemetry back, and the key of the processes hides the
+  telemetry.
+
+The key is `Ctrl+R`: the letters that are left are §8, `P` is the
+progress pane, and the *R* of the processes is what is left of the word.
+
+**The focus follows the view.**  The operator was reading the telemetry
+and asked for the processes: the focus follows them, because the keys of
+a pane are the keys of the pane that has the focus, and a hidden pane
+has no keys.
 
 ## 17. The plan of the work
 

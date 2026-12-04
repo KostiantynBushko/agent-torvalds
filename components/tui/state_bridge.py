@@ -15,14 +15,58 @@ from components.hitl_timeout import NO_TIMEOUT, is_no_timeout, normalize_timeout
 from components.tui.hotkeys import (
     FOCUS_DOCUMENT,
     FOCUS_INPUT,
+    FOCUS_PROCESS,
     FOCUS_PROGRESS,
     FOCUS_TELEMETRY,
     PANE_OF_FOCUS,
     PANES,
 )
 from components.tui.pane_scroll import PaneScroll
+from core.proc.model import SystemSample, TreeSnapshot
 
 logger = logging.getLogger(__name__)
+
+#: The two views of the bottom of the sidebar.
+#:
+#: They share the place, and only one of them is on the screen at a
+#: time: the operator asks for the one he wants to read, and the other
+#: one leaves the place to it.
+SIDEBAR_VIEWS: tuple = ("telemetry_pane", "process_pane")
+
+#: The names the state file uses for the views of the bottom of the
+#: sidebar.
+#:
+#: The name of a view is the one the operator reads on the screen, and
+#: not the name of the pane in the layout: the file of the state is
+#: read by a human as well, and by an agent of another version.
+SIDEBAR_VIEW_TELEMETRY = "telemetry"
+SIDEBAR_VIEW_PROCESS = "process"
+SIDEBAR_VIEW_NONE = "none"
+
+#: The panes that are hidden when a view of the bottom of the sidebar
+#: is on the screen.
+#:
+#: ``"none"`` is a value and not a mistake: the operator may hide both
+#: views, and the layout has to survive it.
+HIDDEN_BY_VIEW: Dict[str, tuple] = {
+    SIDEBAR_VIEW_TELEMETRY: ("process_pane",),
+    SIDEBAR_VIEW_PROCESS: ("telemetry_pane",),
+    SIDEBAR_VIEW_NONE: ("telemetry_pane", "process_pane"),
+}
+
+#: The keys of the state file that carry the panes.
+KEY_SIDEBAR_VIEW = "ui.sidebar_view"
+KEY_PROGRESS_PANE = "ui.progress_pane"
+
+#: The panes that are hidden when the agent starts.
+#:
+#: The telemetry is on the screen, the progress pane is on the screen,
+#: and the processes are hidden: the pane the operator opens with a
+#: key.
+#:
+#: It is the base the state is applied on top of, and it is what the
+#: panes go back to when the agent forgets what it remembered.
+DEFAULT_HIDDEN_PANES: Set[str] = {"process_pane"}
 
 #: How many tasks the stack of the run keeps.  The oldest one falls
 #: off the bottom of the stack when the stack is full: the pane shows
@@ -56,6 +100,30 @@ class ToolExecutionRecord:
     arguments: Dict[str, Any] = field(default_factory=dict)
     error_message: str = ""
     tool_id: str = ""
+
+
+@dataclass(frozen=True)
+class ProcessPull:
+    """What one pull of the process information cost.
+
+    The **interval** is the cadence the TUI is configured with: the
+    time between two pulls of the tree.  The **duration** is what the
+    last pull cost -- the read of the tree, the read of the machine,
+    and the putting of both into the state.
+
+    The record is frozen: it is a measurement, and a measurement that
+    is changed after the fact is not a measurement.  It lives in the
+    TUI layer and not in ``core/proc``: the cadence and the cost of
+    the update of the state are the business of the TUI, and the
+    module reads the kernel.
+
+    Attributes:
+        interval_seconds: The time between two pulls, in seconds.
+        duration_ms: What the last pull cost, in milliseconds.
+    """
+
+    interval_seconds: float
+    duration_ms: float
 
 
 class TaskStack:
@@ -337,6 +405,19 @@ class TuiState:
         self.chat_session_type: str = ""
         self.chat_session_id: str = ""
 
+        # The tree of the processes of the agent, and the machine it
+        # runs on.  None until the first sample: the pane says so
+        # rather than showing a number it does not have.
+        self.process_snapshot: Optional[TreeSnapshot] = None
+        self.system_sample: Optional[SystemSample] = None
+        # What went wrong with the last read of the tree.  Empty when
+        # the tree was read.
+        self.process_error: str = ""
+        # What the last pull of the tree cost.  None until the first
+        # pull: the pane says so rather than showing a cost it does
+        # not have.
+        self.process_pull: Optional[ProcessPull] = None
+
         # Interactive input bar state
         self.input_buffer: str = ""
         self.cursor_pos: int = 0
@@ -385,7 +466,12 @@ class TuiState:
         self.focus: str = FOCUS_DOCUMENT
         # The panes that are hidden.  A hidden pane is not in the focus
         # cycle, and the space it took goes to its sibling.
-        self.hidden_panes: Set[str] = set()
+        #
+        # The **process pane** is hidden at the start: it takes the
+        # place of the telemetry pane, and a pane nobody asked for is
+        # a pane that takes the place of the one they did ask for.
+        # The operator asks for it with a key.
+        self.hidden_panes: Set[str] = set(DEFAULT_HIDDEN_PANES)
         # The scroll of every pane that can be scrolled.  Every pane
         # carries its own: the operator reads the document pane and the
         # progress pane at the same time, and one window does not move
@@ -396,6 +482,7 @@ class TuiState:
             FOCUS_DOCUMENT: self.document_scroll,
             FOCUS_PROGRESS: PaneScroll(),
             FOCUS_TELEMETRY: PaneScroll(),
+            FOCUS_PROCESS: PaneScroll(),
         }
 
     # ----------------------------------------------------------------------
@@ -898,6 +985,156 @@ class TuiState:
             else:
                 self.hidden_panes.add(pane)
             return pane not in self.hidden_panes
+
+    def set_process_sample(
+        self,
+        snapshot: Optional[TreeSnapshot],
+        system: Optional[SystemSample],
+        error: str = "",
+    ) -> None:
+        """Put the tree of the processes into the state.
+
+        Args:
+            snapshot: The sample of the tree, or None when there is
+                none.
+            system: The sample of the machine, or None when there is
+                none.
+            error: What went wrong with the read, and an empty string
+                when nothing did.
+        """
+        with self._lock:
+            self.process_snapshot = snapshot
+            self.system_sample = system
+            self.process_error = error
+
+    def set_process_pull(self, pull: Optional[ProcessPull]) -> None:
+        """Put the cost of the last pull of the tree into the state.
+
+        The pane shows what the pull cost, and the cadence it runs
+        with: the operator watches the tree, and the two numbers say
+        how fresh it is and what it costs to keep it fresh.
+
+        Args:
+            pull: What the last pull cost, or None when there has not
+                been one yet.
+        """
+        with self._lock:
+            self.process_pull = pull
+
+    def toggle_sidebar_view(self, pane: str) -> bool:
+        """Show a view of the bottom of the sidebar, or hide it.
+
+        The two views of the bottom of the sidebar are **exclusive**:
+        the telemetry and the processes share the place, and the one
+        that is not on the screen is the one the operator did not ask
+        for.
+
+        Showing a view hides the other one, and hiding a view leaves
+        the place to the progress pane alone.
+
+        Args:
+            pane: The name of the pane in the layout — "telemetry_pane"
+                or "process_pane".
+
+        Returns:
+            True when the pane is visible after the change.
+        """
+        with self._lock:
+            if pane in self.hidden_panes:
+                self.hidden_panes.discard(pane)
+                for other in SIDEBAR_VIEWS:
+                    if other != pane:
+                        self.hidden_panes.add(other)
+            else:
+                self.hidden_panes.add(pane)
+            return pane not in self.hidden_panes
+
+    def pane_state(self) -> Dict[str, Any]:
+        """The state of the panes, in the words of the state file.
+
+        The two keys are the ones the file of the state carries: the
+        view of the bottom of the sidebar that is on the screen, and
+        whether the progress pane is on the screen.
+
+        The names are the ones the operator reads, and not the names of
+        the panes in the layout.  The file of the state may be written
+        by hand, and it has to be readable by a human.
+
+        Returns:
+            The two keys, and their values.
+        """
+        hidden = self.hidden_panes
+
+        if "telemetry_pane" in hidden and "process_pane" in hidden:
+            view = SIDEBAR_VIEW_NONE
+        elif "process_pane" in hidden:
+            # The telemetry is the one that is on the screen.
+            view = SIDEBAR_VIEW_TELEMETRY
+        else:
+            view = SIDEBAR_VIEW_PROCESS
+
+        return {
+            KEY_SIDEBAR_VIEW: view,
+            KEY_PROGRESS_PANE: "progress_pane" not in hidden,
+        }
+
+    def restore_panes(self, state: Any) -> List[str]:
+        """Apply the panes of the state.
+
+        The panes the state carries are applied **on top of the
+        default**: a key the state does not carry leaves the default
+        alone, and a key it carries as ``null`` falls back to the
+        default and not to the global file.
+
+        The base is the default and not the panes that are on the
+        screen: the method is called twice — when the agent starts, and
+        when the agent forgets what it remembered — and the second
+        call has to go back to where the first one started.
+
+        A value that cannot be used is a **problem**, not a failure:
+        the default stands, and the operator is told.
+
+        Args:
+            state: The state of the agent -- a
+                ``components.state.State``.
+
+        Returns:
+            The problems the state carried.
+        """
+        problems: List[str] = []
+
+        hidden = set(DEFAULT_HIDDEN_PANES)
+
+        view = state.get(KEY_SIDEBAR_VIEW)
+        if view is not None:
+            panes = HIDDEN_BY_VIEW.get(str(view))
+            if panes is None:
+                problems.append(
+                    f"the state asks for the view {view!r} — it is not one "
+                    f"of {', '.join(HIDDEN_BY_VIEW)} — the default stands"
+                )
+            else:
+                for pane in SIDEBAR_VIEWS:
+                    hidden.discard(pane)
+                hidden.update(panes)
+
+        progress = state.get(KEY_PROGRESS_PANE)
+        if progress is not None:
+            if not isinstance(progress, bool):
+                problems.append(
+                    f"the state asks for {KEY_PROGRESS_PANE} = "
+                    f"{progress!r} — it must be true or false — the "
+                    f"default stands"
+                )
+            elif progress:
+                hidden.discard("progress_pane")
+            else:
+                hidden.add("progress_pane")
+
+        with self._lock:
+            self.hidden_panes = hidden
+
+        return problems
 
     def scroll_of(self, focus: str) -> PaneScroll:
         """The scroll of a pane.

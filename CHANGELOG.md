@@ -4,7 +4,211 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+#### The pane counts the threads that run, and not the threads that ended
+
+- **The operator asked** for the number of the threads of the tree to
+  be the number of the threads that are **alive** — a process that
+  ended holds no thread, and the threads it had are not among them.
+
+- **The bug** — `thread_count` in `core/proc` summed the threads of
+  every process the tree reported, the ones that ended included.  A
+  process that is reported one last time, with the numbers it had, was
+  counted with the threads it had, and a zombie — dead, and waiting to
+  be reaped — was counted as well.  The pane showed a number that grew
+  with the work the tree had done, and not with the work it was doing.
+
+- **The fix** — the total counts the threads of the processes that are
+  still running: a process that is not a zombie and that has not
+  exited.  The *Threads* row of the *Processes Monitoring* pane shows
+  the number of the module, and the pane does not add the dead threads
+  back.
+
+- **The tests** — `core/proc/tests/test_monitor.py`,
+  `tests/test_tui_process_view.py`.
+
 ### Added
+
+#### The process monitor writes to the log — under the DEBUG level
+
+- **The module writes to the log** — `core/proc`, at the **DEBUG**
+  level and no other, and it adds no handler.
+
+- **The tests** — `core/proc/tests/test_logging.py`.
+
+#### The pane of the processes counts the threads of the tree
+
+- **The operator asked** for the number of the threads the tree of the
+  agent uses — the tasks the agent and the processes below it run.
+
+- **The total of the tree carries the threads** — `thread_count` in
+  `core/proc`: the threads of the root and the threads of every
+  descendant of it.  The threads are counted the way they run: only
+  the threads of the processes that are still running are counted.
+
+- **The pane shows the number** — the *Threads* row of the *Processes
+  Monitoring* pane, right under the *Processes* row.
+
+- **The tests** — `core/proc/tests/test_monitor.py`,
+  `tests/test_tui_process_view.py`.
+
+#### The cadence of the read of the tree is a setting of the file
+
+- **The operator asked** for the interval between two reads of the tree
+  of the agent to be a setting of the configuration file, and for the
+  value of it to be in **milliseconds**.
+
+- **The setting** — `processes_monitoring.pull_interval_ms` in the file,
+  and `TORVALDS_PROCESSES_MONITORING_PULL_INTERVAL` in the environment.
+  The file speaks in the unit the operator counts in, and the agent
+  converts it into the seconds its own clock wants.  The default is
+  1000 — a second, which is what the agent has always used.
+
+- **A cadence that is too short is refused** — under 10 ms, with a
+  warning, and the default stands: a read that is faster than that
+  costs more than it tells.
+
+- **The pane says the cadence it runs with** — in seconds when it is a
+  second or more, and in milliseconds when it is not, so that a cadence
+  of 250 ms is not rounded away to 0.2 s.
+
+- **The tests** — `tests/test_config.py`, `tests/test_tui_process_view.py`.
+
+#### The panes of the TUI are remembered — the state of the agent is a file
+
+- **The operator asked on 2026-12-02** for the panes to be remembered
+  between the runs.
+
+- **The state of the agent is a file of its own** —
+  `~/.local/state/torvalds/state.json`.  The project may have one —
+  `<project>/.torvalds/state.json` — which wins, key by key, and is
+  never created.
+
+- **The names are the ones the operator reads** — `sidebar_view`:
+  `telemetry`, `process` or `none`; `progress_pane`: `true` or
+  `false`.  The panes are restored before the first toggle and saved
+  when they change; a bad value is refused with a word.
+
+- **`\state`** — the effective state and where it came from.
+  **`\state forget`** — the agent forgets on command, and the panes
+  follow.
+
+- **The documentation** — `docs/state.md`.  **The tests** —
+  `tests/test_state.py`, `tests/test_tui_state_persistence.py`.
+
+#### The process monitor — `core/proc`
+
+- **The module `core/proc` reads the tree and says what it costs.**  It
+  reports the CPU, the memory, the I/O and the state of a process and
+  of every process below it, and the total of the tree counts the
+  children with the process.
+
+- **The rules the interface keeps are the reason it looks the way it
+  does:**
+  - a **share needs two samples** — the first one has `percent = None`
+    and `warm = False`, and the module never invents a zero for a
+    number it does not have;
+  - **one core is 100 %**, the convention of `ps` and of `top`;
+  - **a field that may not be read is `None`**, the sample carries
+    `complete = False` and the snapshot carries a warning;
+  - **the identity of a process is `(pid, start_time_ticks)`** — a pid
+    the kernel gave to another process is not the process it was;
+  - **a zombie holds nothing** — its memory is zero and it is left out
+    of the memory of the tree, and the CPU it burned is still its own;
+  - **a process that was re-parented stays in the tree** — the kernel
+    gives the children of a dead process to the nearest subreaper, and
+    the child that keeps working is exactly the one a naive reading of
+    `/proc` loses;
+  - **a process that is gone is reported one last time**, with the
+    numbers it had — a command that ran and ended still shows what it
+    cost.
+
+- **The memory of a tree has two numbers, and they are not the same.**
+  `pss_bytes` is the truthful total; `rss_bytes` is the cheap one, and
+  it counts the shared pages once per process — in the measurement of
+  the investigation, two processes that shared an interpreter counted
+  19 540 kB of RSS and 7 393 kB of PSS, a factor of **2.6**.  Both are
+  carried, and the README of the module says which is which.
+
+- **The module is built on a seam.**  `ProcessReader` is the protocol a
+  backend implements, and the reader of `/proc` is the reference
+  implementation of it.  The reader returns **raw facts** and never an
+  interpretation; the model, the monitor and the machine are written
+  against the protocol, not against the reader.  A backend built in
+  another language replaces the reader and nothing else.
+
+- **The tests are of two kinds:** against a **synthetic** `/proc` — a
+  directory of files, and not one process is started — and against a
+  **real tree**, where the CPU that is measured is compared with the
+  CPU that `ps` reports, the way the probe of the investigation
+  compares them.
+
+#### The processes of the agent are on the screen — `Ctrl+R`
+
+- **The operator asked on 2026-12-02** for a view of the processes, in
+  the place of the *Agent Telemetry & State* pane:
+
+  > *the next step is to create a new TUI view like "Agent Telemetry &
+  > State" for process info representation, this new window will be
+  > hiden by default and will be present only by hitting specifiec
+  > hotkey combination, adn it will replace the "Agent Telemetry &
+  > State" view so so by typing Ctrl+t wil hide process infor view abd
+  > vice-versa by typing special hotkey conbination*
+
+- **The new pane is the second view of the bottom of the sidebar.**  It
+  takes the place of the telemetry pane, and only one of the two is on
+  the screen: `Ctrl+R` brings the processes and the telemetry leaves the
+  place, and `Ctrl+T` brings the telemetry back and hides the
+  processes.
+
+- **The pane is hidden at the start.**  A pane nobody asked for is a
+  pane that takes the place of the one they did ask for, and the
+  operator asks for it with a key.
+
+- **The pane shows the tree of the agent** — the agent itself and every
+  process below it — with the CPU, the memory and the state of every
+  one of them, and the machine they run on:
+  - the share of the CPU of the tree, in the convention of `ps` and of
+    `top` — **one core is 100 %**;
+  - the memory of the tree with **both** numbers — the proportional
+    size, which is the truthful one, and the resident size, which is
+    the cheap one;
+  - every process of the tree, with its **pid**, its name and what it
+    costs — a pid is what the operator would give to a signal.
+
+- **A number that is not there is a dash, and not a zero.**  A share of
+  the CPU is a difference between two samples, and the first sample of
+  the tree has no sample before it: the pane shows a dash until the
+  second sample gives the number a real one.  A tree that cannot be
+  read is **said** in the pane, and not hidden.
+
+- **The tree is read in the background**, and the read is cheap: a
+  sample of the tree of the agent costs well under a millisecond.  How
+  often it happens is a setting of the file —
+  `processes_monitoring.pull_interval_ms`.
+
+- **The pane says what it costs to be fresh.**  The *Update* row
+  carries the cadence the tree is read with, and what the last pull
+  cost — the read of the tree, the read of the machine, and the
+  putting of both into the state.  Before the first pull the row is a
+  dash: a cost that has not been measured is not a number.  The
+  painting of the frame is **not** part of it — the pane is painted
+  on every frame, whether a pull happened or not, and that cost
+  belongs to every pane and not to the pull.
+
+- **The focus follows the view.**  The operator was reading the
+  telemetry and asked for the processes: the focus follows them, because
+  the keys of a pane are the keys of the pane that has the focus, and a
+  hidden pane has no keys.
+
+- **The key is `Ctrl+R`**, and it is in the `[hotkeys]` section of the
+  file of the configuration like every other one of them.
+
+- **The tests:** `tests/test_tui_process_view.py` — the two views of the
+  bottom of the sidebar, the focus that follows, the dash of a number
+  that is not there, the tree in the pane, and the update row with the
+  measurement of the pull behind it.
 
 #### The tools that are loaded are named on the screen of the tools
 
@@ -1330,7 +1534,64 @@ All notable changes to this project are documented in this file.
   path of a home directory.  The body of `develop` takes **926 tokens**,
   and the catalog of the five skills takes **209**.
 
+#### The failure that comes in the body of a 200 is measured
+
+- **The model server carried a failure in the body of a successful
+  response**, and the request was not sent again.  The run ended there,
+  the session was torn down, and the work that was in progress went with
+  it.  The issue is
+  [#127](https://github.com/KostiantynBushko/agent-torvalds/issues/127);
+  the first occurrence of the same failure is
+  [#85](https://github.com/KostiantynBushko/agent-torvalds/issues/85).
+
+- **What is wrong** — `is_transient()` decides on the status, and a
+  failure that came in the body of a 200 carries **no status at all**:
+  the Ollama client raises the error of the body with the status it
+  defaults to, `-1`, and `status_code_of()` reads a status only when it
+  is a positive number.  So the agent sees no status, and the request is
+  not sent again.  The same fault delivered as a status **is** sent
+  again, and the run answers — the only difference between the two is
+  the way the server carried the failure.
+
+- **What was measured** — the probe is read-only and talks to no server:
+  the model server is replaced by a fake client that fails the way the
+  real one failed.  For the failure of the body of a 200 the probe counts
+  **1** request sent and no answer; for the same fault delivered as a
+  status it counts **2** requests and an answer.
+
+- **The rule of the retry does not read the body** — and the body is the
+  only witness that says where the fault was.  *"model requires more
+  system memory"* is a condition of a local model, and it is said again
+  in exactly the same words on the next attempt; *"Internal Server
+  Error"* is a fault of the server, and it was on the other side of the
+  internet — the message the operator was told named the local server
+  instead.  The two failures are told apart by nothing, and the text of
+  the body is thrown away.
+
+- **The change is not made here** — the rule has to read the body, the
+  message has to name the backend that failed, and the tests have to
+  hold both: the body error of the upstream is sent again, and the body
+  error of a local model is not.  The fix belongs on a branch of its
+  own, with its own tests; this branch carries the evidence and the
+  probe.
+
+- **The evidence** —
+  `investigate/ollama-body-error-retry/INVESTIGATION_REPORT.md`, and the
+  probe `investigate/ollama-body-error-retry/probe_body_error_retry.py`.
+
 ### Changed
+
+#### The pane of the processes is called *Processes Monitoring*
+
+- **The operator asked on 2026-12-03** for the name of the pane to be
+  simple: the *Agent Processes & Cost* pane is the *Processes Monitoring*
+  pane now, and the word *Cost* is gone from it.
+
+- **The name is one name.**  `PANEL_TITLE` in
+  `components/tui/process_view.py` is the name of the pane, and the
+  message of the toggle reads the constant instead of writing the name
+  a second time.  The name in the help, in the description of the
+  setting and in the documentation follows it.
 
 #### The skills of the agent are assets, and the folder of the project is local
 

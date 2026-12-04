@@ -128,3 +128,7 @@ pr-body-backup-2026-10-27/
 # rule covers the folder of this repository and the folder of every
 # project inside it.
 **/.torvalds/skills/
+
+# The skills of the project — the procedures the agent loads on demand.
+# They are local to this machine, and they are never published.
+.torvalds/skills/

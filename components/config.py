@@ -485,6 +485,18 @@ SETTINGS: tuple[Setting, ...] = (
             True, KIND_BOOLEAN,
             "Log the size of the prompt with every request to the model."),
 
+    # -- the monitoring of the processes ---------------------------------
+    #
+    # The cadence the tree of the agent is read with.  The value is in
+    # **milliseconds**: the file speaks in the unit the operator counts
+    # in, and the agent converts it into the seconds its own clock
+    # wants.  A cadence that is too short to be worth the cost is
+    # refused by the TUI -- with a warning, and the default stands.
+    Setting("processes_monitoring.pull_interval_ms",
+            "TORVALDS_PROCESSES_MONITORING_PULL_INTERVAL",
+            1000, KIND_INTEGER,
+            "How often the tree of the agent is read, in milliseconds."),
+
     # -- the hot-keys of the TUI -----------------------------------------
     #
     # The chords the TUI is driven with.  They live in the file the
@@ -506,6 +518,9 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("hotkeys.toggle_progress", None,
             "Ctrl+P", KIND_STRING,
             "Show or hide the *Workflow & Tool Progress* pane."),
+    Setting("hotkeys.toggle_process", None,
+            "Ctrl+R", KIND_STRING,
+            "Show or hide the *Processes Monitoring* pane."),
     Setting("hotkeys.focus_next", None,
             "Tab", KIND_STRING,
             "Give the focus to the next pane."),

@@ -68,8 +68,17 @@ FOCUS_PROGRESS = "progress"
 #: The focus of the telemetry pane — the one below the sidebar.
 FOCUS_TELEMETRY = "telemetry"
 
+#: The focus of the process pane — the one that takes the place of
+#: the telemetry pane when the operator asks for the processes.
+FOCUS_PROCESS = "process"
+
 #: The panes of the TUI, in the order of the focus cycle.
-PANES: Tuple[str, ...] = (FOCUS_DOCUMENT, FOCUS_PROGRESS, FOCUS_TELEMETRY)
+PANES: Tuple[str, ...] = (
+    FOCUS_DOCUMENT,
+    FOCUS_PROGRESS,
+    FOCUS_TELEMETRY,
+    FOCUS_PROCESS,
+)
 
 #: The marker of the pane that has the focus.
 #:
@@ -93,6 +102,7 @@ PANE_OF_FOCUS: Dict[str, str] = {
     FOCUS_DOCUMENT: "markdown_pane",
     FOCUS_PROGRESS: "progress_pane",
     FOCUS_TELEMETRY: "telemetry_pane",
+    FOCUS_PROCESS: "process_pane",
 }
 
 
@@ -101,6 +111,7 @@ PANE_OF_FOCUS: Dict[str, str] = {
 # ---------------------------------------------------------------------------
 
 ACTION_TOGGLE_TELEMETRY = "toggle.telemetry"
+ACTION_TOGGLE_PROCESS = "toggle.process"
 ACTION_TOGGLE_PROGRESS = "toggle.progress"
 ACTION_FOCUS_NEXT = "focus.next"
 ACTION_FOCUS_PREVIOUS = "focus.previous"
@@ -453,13 +464,25 @@ HOT_KEYS: Tuple[HotKey, ...] = (
     HotKey(
         keys="CTRL_T",
         action=ACTION_TOGGLE_TELEMETRY,
-        description="Show or hide the *Agent Telemetry & State* pane",
+        description=(
+            "Show or hide the *Agent Telemetry & State* pane — it shares "
+            "the place with the processes"
+        ),
         scope=SCOPE_GLOBAL,
     ),
     HotKey(
         keys="CTRL_P",
         action=ACTION_TOGGLE_PROGRESS,
         description="Show or hide the *Workflow & Tool Progress* pane",
+        scope=SCOPE_GLOBAL,
+    ),
+    HotKey(
+        keys="CTRL_R",
+        action=ACTION_TOGGLE_PROCESS,
+        description=(
+            "Show or hide the *Processes Monitoring* pane — it shares "
+            "the place with the telemetry"
+        ),
         scope=SCOPE_GLOBAL,
     ),
     HotKey(
@@ -793,6 +816,8 @@ def keys_markdown(resolved: Optional[Resolved] = None) -> str:
             "tools the agent runs |",
             "| *Agent Telemetry & State* | the counters, the size of the "
             "prompt, the tools the agent has |",
+            "| *Processes Monitoring* | the tree of the processes of the "
+            "agent, and what they cost |",
             "",
             "`Tab` moves the focus from pane to pane, and the cycle wraps "
             "around.  The pane that has the focus carries a brighter "
@@ -833,6 +858,7 @@ __all__ = [
     "ACTION_SCROLL_PAGE_DOWN",
     "ACTION_SCROLL_PAGE_UP",
     "ACTION_SCROLL_UP",
+    "ACTION_TOGGLE_PROCESS",
     "ACTION_TOGGLE_PROGRESS",
     "ACTION_TOGGLE_TELEMETRY",
     "ALL_KEYS",
@@ -841,6 +867,7 @@ __all__ = [
     "FOCUS_GAP",
     "FOCUS_INPUT",
     "FOCUS_MARKER",
+    "FOCUS_PROCESS",
     "FOCUS_PROGRESS",
     "FOCUS_TELEMETRY",
     "HOT_KEYS",

@@ -255,6 +255,50 @@ class TestThePrecedence(TempDirCase):
 
 
 # ---------------------------------------------------------------------------
+# The cadence of the read of the tree
+# ---------------------------------------------------------------------------
+
+class TestTheCadenceOfTheRead(TempDirCase):
+    """The cadence the tree of the agent is read with, in milliseconds."""
+
+    KEY = "processes_monitoring.pull_interval_ms"
+
+    def test_the_default_is_a_second(self):
+        """A second is short enough for the numbers to be alive."""
+        config = self.config("")
+
+        self.assertEqual(1000, config.get(self.KEY))
+
+    def test_the_file_carries_the_cadence_in_milliseconds(self):
+        config = self.config("[processes_monitoring]\npull_interval_ms = 250\n")
+
+        self.assertEqual(250, config.get(self.KEY))
+
+    def test_the_environment_wins_over_the_file(self):
+        config = self.config(
+            "[processes_monitoring]\npull_interval_ms = 250\n",
+            environ={"TORVALDS_PROCESSES_MONITORING_PULL_INTERVAL": "500"},
+        )
+
+        self.assertEqual(500, config.get(self.KEY))
+
+    def test_a_value_that_is_not_a_number_is_a_warning(self):
+        """The file cannot make the agent read the tree in no time."""
+        config = self.config('[processes_monitoring]\npull_interval_ms = "soon"\n')
+
+        self.assertEqual(1000, config.get(self.KEY))
+        self.assertTrue(config.problems)
+
+    def test_the_section_is_in_the_template(self):
+        config = Config(path=self.tmp / "config.toml", environ={})
+
+        text = config.default_template()
+
+        self.assertIn("[processes_monitoring]", text)
+        self.assertIn("# pull_interval_ms = 1000", text)
+
+
+# ---------------------------------------------------------------------------
 # The degradation
 # ---------------------------------------------------------------------------
 

@@ -56,7 +56,10 @@ WIDTHS = (80, 100, 120, 140, 160, 200)
 
 #: The panes of the sidebar, and the state the operator puts them in when
 #: the document pane is alone in the body.
-NO_SIDEBAR = ("progress_pane", "telemetry_pane")
+#:
+#: The sidebar carries three panes: the progress pane, and the two
+#: views of the bottom - the telemetry and the processes.
+NO_SIDEBAR = ("progress_pane", "telemetry_pane", "process_pane")
 
 #: A paragraph long enough to fill a line at every width that is
 #: measured, and to take several lines.
@@ -136,8 +139,9 @@ def the_document(console_width: int, hidden=()) -> tuple[int, int, int]:
     """
     console = a_console(console_width)
     app = an_app(console)
-    for pane in hidden:
-        app.state.toggle_pane(pane)
+    # The panes are **set**, and not toggled: the process pane is
+    # hidden at the start, and a toggle would show it again.
+    app.state.hidden_panes = set(hidden)
 
     app._update_layout_panes()
     console.render_lines(
@@ -198,6 +202,7 @@ class TestTheWidthOfTheDocumentPane:
         assert sidebar_is_visible(set())
         assert sidebar_is_visible({"progress_pane"})
         assert sidebar_is_visible({"telemetry_pane"})
+        assert sidebar_is_visible({"process_pane"})
         assert not sidebar_is_visible(set(NO_SIDEBAR))
 
 
@@ -279,8 +284,9 @@ class TestTheScrollOfTheDocumentPane:
         before = app.state.total_rendered_lines
         assert app.state.scroll_offset > 0, "the document has one screen of text"
 
-        for pane in NO_SIDEBAR:
-            app.state.toggle_pane(pane)
+        # The panes are **set**, and not toggled: the process pane is
+        # hidden at the start, and a toggle would show it again.
+        app.state.hidden_panes = set(NO_SIDEBAR)
         app._update_layout_panes()
 
         assert app.state.total_rendered_lines < before, (
@@ -298,8 +304,9 @@ class TestTheScrollOfTheDocumentPane:
         app._update_layout_panes()
 
         app.state.scroll_offset = app.state.max_scroll()
-        for pane in NO_SIDEBAR:
-            app.state.toggle_pane(pane)
+        # The panes are **set**, and not toggled: the process pane is
+        # hidden at the start, and a toggle would show it again.
+        app.state.hidden_panes = set(NO_SIDEBAR)
         app._update_layout_panes()
 
         assert app.state.scroll_offset <= app.state.max_scroll()

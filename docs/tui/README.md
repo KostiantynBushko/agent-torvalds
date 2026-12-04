@@ -2,7 +2,12 @@
 
 `agent-torvalds-mw.py` is the multi-window console agent: a persistent
 terminal interface with a document pane, a progress pane, a telemetry
-pane and a command bar.
+pane, a process pane and a command bar.
+
+The **telemetry pane** and the **process pane** are the two views of the
+bottom of the sidebar: they share the place, and only one of them is on
+the screen.  `Ctrl+T` brings the telemetry, `Ctrl+R` brings the
+processes.
 
 This folder holds the documentation of that interface.
 
@@ -36,6 +41,54 @@ This folder holds the documentation of that interface.
 │ >>> [Enter to send]              [\stats | \tools | \keys | \exit]  │  command bar
 └──────────────────────────────────────────────────────────────────────┘
 ```
+
+## The process pane
+
+The *Processes Monitoring* pane is the **second view of the bottom of
+the sidebar**.  It takes the place of the *Agent Telemetry & State* pane
+when the operator asks for it with `Ctrl+R`, and it is **hidden at the
+start**: a pane nobody asked for is a pane that takes the place of the
+one they did ask for.
+
+It shows the **tree of the agent** — the agent itself and every process
+below it — with the CPU, the memory and the state of every one of them,
+and the machine they run on.
+
+| | What it carries |
+| :--- | :--- |
+| *Machine CPU* | the share of the machine, and the number of its cores |
+| *Machine Memory* | the memory it uses, and the memory it has |
+| *Load* | the load average of the machine |
+| *Agent CPU* | the share of **one core** the tree takes — the convention of `ps` and of `top` |
+| *Agent Memory* | the proportional size — the truthful one — and the resident size, the cheap one |
+| *Agent I/O* | the bytes the tree read, and the bytes it wrote |
+| *Processes* | the number of the processes of the tree |
+| *Threads* | the number of the threads that **run** in the tree — the agent and every process below it, the ones that ended left out |
+| *the tree* | every process of it: the pid, the name, the state, and what it costs |
+| *Update* | the cadence the tree is read with, and what the last read cost |
+
+**A number that is not there is a dash, and not a zero.**  A share of the
+CPU is a difference between two samples, and the first sample of the
+tree has no sample before it: the pane shows a dash until the second
+sample gives the number a real one.
+
+The tree is read in the background, and the read is cheap: a sample of
+the tree costs well under a millisecond.  The cadence is a setting of
+the configuration file —
+`[processes_monitoring] pull_interval_ms = 1000` — and it is in
+**milliseconds**: the file speaks in the unit the operator counts in,
+and the agent converts it into the seconds its own clock wants.  A
+cadence under 10 ms is refused with a warning, and the default stands.
+
+The **Update** row says how fresh the tree is and what it costs to keep
+it fresh: the cadence the tree is read with — in seconds when it is a
+second or more, and in milliseconds when it is not, so that a cadence of
+250 ms is not rounded away to 0.2 s — and what the last pull
+cost -- the read of the tree, the read of the machine, and the putting
+of both into the state.  Before the first pull the row is a dash: a
+cost that has not been measured is not a number.  The painting of the
+frame is **not** part of it -- the pane is painted on every frame,
+whether a pull happened or not, and that cost belongs to every pane.
 
 ## The progress pane
 
@@ -93,6 +146,7 @@ exist.
 | | |
 | :--- | :--- |
 | The configuration file | [../configuration.md](../configuration.md) |
+| The state file — what the agent remembers | [../state.md](../state.md) |
 | The logging | [../logging.md](../logging.md) |
 | The skills | [../skills.md](../skills.md) |
 | The design proposals | [../proposals/](../proposals/) |

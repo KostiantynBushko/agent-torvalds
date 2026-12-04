@@ -19,11 +19,12 @@ when it is broken.
 4. [What the file holds](#4-what-the-file-holds)
 5. [The template](#5-the-template)
 6. [`\config` — where every value came from](#6-config--where-every-value-came-from)
-7. [What the file must not hold](#7-what-the-file-must-not-hold)
-8. [The toolkit configuration files](#8-the-toolkit-configuration-files)
-9. [What happens when the file is broken](#9-what-happens-when-the-file-is-broken)
-10. [The environment variables](#10-the-environment-variables)
-11. [Verifying the installation](#11-verifying-the-installation)
+7. [The state file — what the agent remembers](#7-the-state-file--what-the-agent-remembers)
+8. [What the file must not hold](#8-what-the-file-must-not-hold)
+9. [The toolkit configuration files](#9-the-toolkit-configuration-files)
+10. [What happens when the file is broken](#10-what-happens-when-the-file-is-broken)
+11. [The environment variables](#11-the-environment-variables)
+12. [Verifying the installation](#12-verifying-the-installation)
 
 ---
 
@@ -178,11 +179,24 @@ enabled = true
 dirs = "~/.config/torvalds/skills:./skills"
 catalog_in_prompt = false
 body_token_limit = 2000
+
+[processes_monitoring]
+pull_interval_ms = 1000
 ```
 
-Six sections: **`llm`**, **`agent`**, **`hitl`**, **`stats`**, **`logging`**
-and **`skills`**. Every setting is documented in `--write-default-config`,
-with the environment variable that overrides it.
+Seven sections: **`llm`**, **`agent`**, **`hitl`**, **`stats`**,
+**`logging`**, **`skills`** and **`processes_monitoring`**. Every setting
+is documented in `--write-default-config`, with the environment variable
+that overrides it.
+
+The **`processes_monitoring`** section holds the cadence of the read of
+the tree of the agent, in **milliseconds**:
+`pull_interval_ms = 1000` is a read every second, and it is what the
+*Update* row of the *Processes Monitoring* pane shows.  The file speaks
+in the unit the operator counts in, and the agent converts it into the
+seconds its own clock wants.  A cadence that is **too short** — under
+10 ms — is refused with a warning, and the default stands: a read that
+is faster than that costs more than it tells.
 
 The **`skills`** section holds the procedures the agent loads on demand —
 see [`docs/skills.md`](skills.md). The one that matters most is
@@ -323,7 +337,27 @@ ones that are resolved while the agent runs apply at once.
 
 ---
 
-## 7. What the file must not hold
+## 7. The state file — what the agent remembers
+
+This file is the operator's. The state of the agent — the panes of the
+TUI, and everything else it remembers between the runs — is **not** in
+it. It has a file of its own, `~/.local/state/torvalds/state.json`, and
+a document of its own: **[The state file](state.md)**.
+
+| | The configuration file | The state file |
+|---|---|---|
+| **Who owns it** | the operator | the agent |
+| **When it is read** | once, when the agent starts | at the start, and after every change |
+| **When it is written** | never, by the agent | when the operator changes something |
+| **What it holds** | the settings of the agent | what the agent remembers |
+
+The `\state` command is the mirror of `\config`: it shows the
+effective state, and the file every value came from. It belongs to the
+TUI — the classic console has no panes, and it has nothing to remember.
+
+---
+
+## 8. What the file must not hold
 
 **Secrets.** The database password is an environment variable today, and
 that is the right call: a file is easier to copy around, and `0600` on a
@@ -335,7 +369,7 @@ scratch file. The configuration is read once, when the agent starts.
 
 ---
 
-## 8. The toolkit configuration files
+## 9. The toolkit configuration files
 
 Two toolkits read a YAML file of their own:
 
@@ -367,7 +401,7 @@ always been, and migrating them is a separate piece of work.
 
 ---
 
-## 9. What happens when the file is broken
+## 10. What happens when the file is broken
 
 **Nothing stops.** A missing file is not an error — it is the normal
 state of a fresh installation. A broken file is a **warning**, and the
@@ -390,7 +424,7 @@ not again every time the setting is resolved.
 
 ---
 
-## 10. The environment variables
+## 11. The environment variables
 
 The file did not replace them. They are still the layer above the file,
 and they are still the right place for a secret.
@@ -403,10 +437,11 @@ and they are still the right place for a secret.
 | `stats` | `TORVALDS_STATS_ENABLED`, `TORVALDS_STATS_FORMAT`, `TORVALDS_STATS_VERBOSE`, `TORVALDS_STATS_PERSIST`, `TORVALDS_STATS_MAX_HISTORY` |
 | `logging` | `TORVALDS_LOG_FILE`, `TORVALDS_LOG_DIR`, `TORVALDS_LOG_MAX_SIZE`, `TORVALDS_LOG_MAX_FILES`, `TORVALDS_LOG_SYMLINK` |
 | `skills` | `TORVALDS_SKILLS_ENABLED`, `TORVALDS_SKILLS_DIRS`, `TORVALDS_SKILLS_CATALOG_IN_PROMPT`, `TORVALDS_SKILLS_BODY_TOKEN_LIMIT` |
+| `processes_monitoring` | `TORVALDS_PROCESSES_MONITORING_PULL_INTERVAL` |
 
 ---
 
-## 11. Verifying the installation
+## 12. Verifying the installation
 
 ```bash
 # The unit tests.
