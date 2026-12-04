@@ -42,6 +42,49 @@ All notable changes to this project are documented in this file.
 
 - **The tests** — `tests/test_logging_noise.py`.
 
+#### The level of the third-party libraries is a setting of the file
+
+- **The operator asked** — the logging of the third-party libraries to
+  be switched off **natively**, instead of through a helper that
+  enumerates the loggers of every library by name.
+
+- **The finding** — `markdown-it-py` offers **no** switch of its own:
+  no environment variable, no option, no setting of the parser.  The
+  same is true of `httpx`.  The lever is the **logging hierarchy of the
+  standard library**: a logger that is not given a level of its own
+  inherits the level of its parent, so the level of the **package** is
+  the level of every module of it.
+
+  ```python
+  logging.getLogger("markdown_it").setLevel(logging.WARNING)
+  ```
+
+  One call covers the twelve modules of the parser — and the ones a
+  later version of the library may add — without a list of names to
+  keep in step with the library.
+
+- **The change** — the helper moves to
+  `components/third_party_logging.py` and the level becomes the
+  setting `logging.third_party_level` (the environment variable
+  `TORVALDS_LOG_THIRD_PARTY_LEVEL`).  The operator raises it when a
+  third-party library is the thing being debugged.
+
+- **The cap** — the level of the libraries is **never more verbose
+  than the level of the agent**.  The cap is not a nicety: the level of
+  a parent does not filter the records that reach it, so a library left
+  at `WARNING` would print its warnings under `--log-level ERROR`.
+
+- **The HTTP client** — `httpx` is lowered as well.  It writes one
+  INFO line for every request, and the agent makes a request for every
+  call to the model, so that line was in the log at the **default**
+  level, with no flag asked for.
+
+- **`llama_index` is not lowered** — its loggers describe the workflow
+  of the agent, and they are what the operator reads when the agent
+  misbehaves.
+
+- **The tests** — `tests/test_logging_noise.py`.
+
 #### The pane counts the threads that run, and not the threads that ended
 
 - **The operator asked** for the number of the threads of the tree to

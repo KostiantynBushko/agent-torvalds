@@ -484,6 +484,16 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("logging.context_size", "TORVALDS_LOG_CONTEXT_SIZE",
             True, KIND_BOOLEAN,
             "Log the size of the prompt with every request to the model."),
+    # The level of the third-party libraries -- the parser of the
+    # markdown, the HTTP client under the model server.  Their trace is
+    # not the history of the agent, so it is lowered; the operator can
+    # raise it when a third-party library is the thing being debugged.
+    # The level is never more verbose than the level of the agent.
+    Setting("logging.third_party_level", "TORVALDS_LOG_THIRD_PARTY_LEVEL",
+            "WARNING", KIND_STRING,
+            "The level of the third-party libraries: markdown_it, httpx and "
+            "httpcore. Their trace is not the history of the agent.",
+            choices=("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")),
 
     # -- the monitoring of the processes ---------------------------------
     #

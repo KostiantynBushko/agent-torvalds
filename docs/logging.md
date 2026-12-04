@@ -367,7 +367,38 @@ The level of the `markdown_it` logger tree is therefore lowered to
 still writes the debug of the agent; only the debug of the parser is
 gone.
 
-The list of the lowered loggers is `NOISY_LOGGERS` in
-`components/file_logging.py`, and the helper that lowers them is
-`quiet_noisy_loggers()` — called by `configure_logging()` in both
+`httpx` — the HTTP client under the model server — is lowered as well.
+It writes one INFO line for every request, and the agent makes a
+request for every call to the model, so that line was in the log at the
+**default** level, with no flag asked for.
+
+The list of the lowered loggers is `THIRD_PARTY_LOGGERS` in
+`components/third_party_logging.py`, and the helper that lowers them is
+`quiet_third_party_loggers()` — called by `configure_logging()` in both
 orchestrators.
+
+### The level of the libraries
+
+The level is a **setting of the configuration file**:
+
+```toml
+[logging]
+third_party_level = "WARNING"
+```
+
+`DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`.  The environment
+variable `TORVALDS_LOG_THIRD_PARTY_LEVEL` overrides the file.
+
+The operator raises it when a third-party library is the thing being
+debugged — `TORVALDS_LOG_THIRD_PARTY_LEVEL=DEBUG` brings the trace of
+the parser back for one run.
+
+The level of the libraries is **never more verbose than the level of
+the agent**.  The cap is not a nicety: the level of a parent does not
+filter the records that reach it, so a library left at `WARNING` would
+print its warnings under `--log-level ERROR`.  The libraries never speak
+louder than the agent itself.
+
+`llama_index` is **not** lowered.  Its loggers describe the workflow of
+the agent, and they are what the operator reads when the agent
+misbehaves.

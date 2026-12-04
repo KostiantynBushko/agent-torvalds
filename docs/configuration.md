@@ -173,6 +173,7 @@ dir = "~/.torvalds/logs"
 max_size = "10MB"
 max_files = 5
 symlink = "agent-current.log"
+third_party_level = "WARNING"
 
 [skills]
 enabled = true
@@ -188,6 +189,14 @@ Seven sections: **`llm`**, **`agent`**, **`hitl`**, **`stats`**,
 **`logging`**, **`skills`** and **`processes_monitoring`**. Every setting
 is documented in `--write-default-config`, with the environment variable
 that overrides it.
+
+The **`logging`** section holds the level of the agent, the file the log
+goes into, and the level of the **third-party libraries** —
+`markdown_it`, `httpx` and `httpcore`.  Their trace is not the history
+of the agent, so it is lowered to `WARNING`; the operator raises it
+when a third-party library is the thing being debugged.  The level of
+the libraries is never more verbose than the level of the agent — see
+[`docs/logging.md`](logging.md).
 
 The **`processes_monitoring`** section holds the cadence of the read of
 the tree of the agent, in **milliseconds**:
@@ -435,7 +444,7 @@ and they are still the right place for a secret.
 | `agent` | `TORVALDS_SIMILARITY_TOP_K`, `TORVALDS_EVENT_STREAMING`, `TORVALDS_VERBOSE_EVENTS`, `TORVALDS_PROMPT_INJECTION`, `TORVALDS_INCLUDE_RECOMMENDATIONS`, `TORVALDS_PROMPT_TEMPLATE`, `TORVALDS_CONTEXT_GUARD` |
 | `hitl` | `TORVALDS_HITL_ENABLED`, `TORVALDS_HITL_METHOD`, `TORVALDS_HITL_TIMEOUT`, `TORVALDS_HITL_DEFAULT_ANSWER`, `TORVALDS_HITL_RUNTIME_TOGGLE` |
 | `stats` | `TORVALDS_STATS_ENABLED`, `TORVALDS_STATS_FORMAT`, `TORVALDS_STATS_VERBOSE`, `TORVALDS_STATS_PERSIST`, `TORVALDS_STATS_MAX_HISTORY` |
-| `logging` | `TORVALDS_LOG_FILE`, `TORVALDS_LOG_DIR`, `TORVALDS_LOG_MAX_SIZE`, `TORVALDS_LOG_MAX_FILES`, `TORVALDS_LOG_SYMLINK` |
+| `logging` | `TORVALDS_LOG_FILE`, `TORVALDS_LOG_DIR`, `TORVALDS_LOG_MAX_SIZE`, `TORVALDS_LOG_MAX_FILES`, `TORVALDS_LOG_SYMLINK`, `TORVALDS_LOG_THIRD_PARTY_LEVEL` |
 | `skills` | `TORVALDS_SKILLS_ENABLED`, `TORVALDS_SKILLS_DIRS`, `TORVALDS_SKILLS_CATALOG_IN_PROMPT`, `TORVALDS_SKILLS_BODY_TOKEN_LIMIT` |
 | `processes_monitoring` | `TORVALDS_PROCESSES_MONITORING_PULL_INTERVAL` |
 
