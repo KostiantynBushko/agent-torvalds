@@ -38,57 +38,25 @@ All notable changes to this project are documented in this file.
 
 #### The pointer of the log names the file with the highest number
 
-- **The bug** — the file logging used `logging.handlers.RotatingFileHandler`,
-  which numbers the generations the **other** way round: it renames the
-  live file to `agent.log.1` and shifts the rest up, so the *highest*
-  number was the *oldest* file and the live file was the one without a
-  number.  The number of a file said nothing about how recent it was, and
-  the pointer — which named the path of the live file — could only ever
-  name the file *without* a number.  The pointer could not name the
-  newest generation by its number, because the newest generation was the
-  one with the number `1`.
+- **The bug** — `RotatingFileHandler` numbers the generations the other
+  way round: the live file becomes `agent.log.1`, so the highest number was
+  the oldest file, and the pointer could only name the unnumbered file.
 
-- **The fix** — the rotation runs **upwards**.  The file that is written
-  is the one with the **highest** number, a rollover creates the file
-  with the **next** number instead of renaming the live one away, and the
-  pointer always names the file with the highest number.  The number of a
-  file says how recent it is.
+- **The fix** — the rotation runs upwards: the file with the highest number
+  is written, a rollover creates the next number, and the pointer always
+  names the highest number.
 
-- **The pointer is the log file path** — `agent.log` is the pointer, and
-  the generations are numbered next to it (`agent.log.1` … `agent.log.N`).
-  The operator does not have to learn a second name for the log: the path
-  they already use follows the rotation.  `--log-symlink` gives the
-  pointer a **second** name, for the operator who wants one of their own
-  next to it; the word `none` asks for no second name.
+- **The pointer is the log path** — `agent.log` is the pointer and the
+  agent writes through it, so the operator's path follows the rotation.
+  `--log-symlink` gives it a second name.
 
-- **The agent operates with the pointer** — the handler opens the file
-  *through* the pointer, so the path it writes to never changes: the
-  pointer is re-pointed at the new file and the stream is reopened.  The
-  file the agent has open is the file the pointer names.
+- **The old layout is taken over**, not thrown away: the files are renamed
+  once, the content kept.  A filesystem that cannot hold a symlink
+  falls back to the old layout, and the operator's path holds.
 
-- **The old layout is taken over** — a directory of the previous layout
-  is migrated, not thrown away: the files are renamed once and the
-  content is not touched.  The old live file held the newest records, so
-  it becomes the highest number.  The rename goes through a staging
-  directory whose name carries the number of the generations, so a run
-  that dies halfway is finished by the next one.
-
-- **The disk use** — `--log-max-files N` keeps N generations, and the live
-  file is the highest of them.  The bound is therefore `size × N` rather
-  than `size × (N + 1)`: the live file is one of the generations now, not
-  a file of its own.
-
-- **The degradation** — a filesystem that cannot hold a symlink (Windows
-  without the symlink privilege, some network mounts) falls back to the
-  layout of the previous version: the base path holds the log itself and
-  the generations are numbered the other way round.  The path the
-  operator named keeps working — the pointer is a convenience, the log is
-  not.
-
-- **The evidence** — the report, the probe and the proofs are in
-  `investigate/log-file-rotation/`.  The five invariants of the upwards
-  rotation (R1–R5) are checked against the shipped implementation, and
-  five deliberate drifts prove that the harness catches them.
+- **The evidence** — `investigate/log-file-rotation/`: the five invariants
+  of the upwards rotation (R1–R5) against the shipped code, and five
+  deliberate drifts the harness catches.
 
 #### The log is not filled with the debug entries of the parser
 
