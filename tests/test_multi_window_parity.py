@@ -124,6 +124,13 @@ class TestMultiWindowCLIParity(unittest.TestCase):
         self.assertEqual(args.log_max_files, 3)
         self.assertEqual(args.log_symlink, "current.log")
 
+    def test_the_timestamp_flag(self):
+        """Both orchestrators must write the timestamp the same way."""
+        args = self._parse([])
+        self.assertEqual(args.log_timestamp, "local")
+        args = self._parse(["--log-timestamp", "utc"])
+        self.assertEqual(args.log_timestamp, "utc")
+
     def test_the_file_logging_is_off_by_default(self):
         args = self._parse([])
         self.assertIsNone(args.log_file)

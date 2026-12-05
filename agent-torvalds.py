@@ -255,9 +255,11 @@ from components.config_view import handle_config
 from components.console_output import print_verbatim
 from components.skills_tools import build_skills
 from components.file_logging import (
+    DEFAULT_TIMESTAMP,
     LogFileConfig,
     add_logging_arguments,
     build_file_handler,
+    build_formatter,
     resolve_config,
 )
 from components.third_party_logging import quiet_third_party_loggers
@@ -494,6 +496,7 @@ DEFAULT_LOG_LEVEL = "INFO"
 def configure_logging(
     level_name: str = DEFAULT_LOG_LEVEL,
     file_config: Optional[LogFileConfig] = None,
+    timestamp: str = DEFAULT_TIMESTAMP,
 ) -> None:
     """
     Centralized logging configuration.
@@ -517,18 +520,27 @@ def configure_logging(
                     Defaults to INFO.
         file_config: The resolved file-logging configuration, or ``None``
                      for stderr only (the default).
+        timestamp: How the date and the time are written in the log:
+                   ``local``, ``utc``, ``epoch`` or ``none``.
     """
     level = getattr(logging, level_name.upper(), logging.INFO)
+
+    # The formatter is built once, and every handler carries it — the
+    # stderr and the file of the log write the same line.  The format
+    # is not given to basicConfig(): it would only reach the handlers
+    # that have no formatter of their own, and the file of the TUI is
+    # built elsewhere.
+    formatter = build_formatter(timestamp)
     handlers = [logging.StreamHandler(sys.stderr)]
+    handlers[0].setFormatter(formatter)
 
     if file_config is not None:
-        file_handler = build_file_handler(file_config, level)
+        file_handler = build_file_handler(file_config, level, timestamp)
         if file_handler is not None:
             handlers.append(file_handler)
 
     logging.basicConfig(
         level=level,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         handlers=handlers,
         force=True,  # Reconfigure even if basicConfig was already called
     )
@@ -886,6 +898,7 @@ def parse_args():
         defaults={
             "max_size": str(config.get("logging.max_size")),
             "max_files": str(config.get("logging.max_files")),
+            "timestamp": config.get("logging.timestamp"),
         },
     )
     parser.add_argument(
@@ -1268,7 +1281,7 @@ async def main():
     )
 
     # Apply logging configuration from CLI argument (reconfigures if different from default)
-    configure_logging(args.log_level, file_config)
+    configure_logging(args.log_level, file_config, args.log_timestamp)
 
     # Determine if stats are enabled (CLI flag overrides env var)
     stats_enabled = STATS_ENABLED and not args.no_stats

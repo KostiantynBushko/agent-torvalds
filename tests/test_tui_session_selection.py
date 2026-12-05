@@ -571,6 +571,7 @@ class TestStartupSessionProposal(unittest.TestCase):
             log_max_size=1024 * 1024,
             log_max_files=3,
             log_symlink=None,
+            log_timestamp="local",
             log_level="INFO",
             no_stats=True,
             no_events=True,
