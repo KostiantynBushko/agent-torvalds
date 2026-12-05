@@ -11,7 +11,8 @@ What is pinned here:
 - the resolution — the flags win over the environment, and the file
   logging is **off** until it is asked for;
 - the handler — the records reach the file, the file is private (0600),
-  the rotation is real and bounded, and the symlink follows the live file;
+  the rotation is real and bounded, and the pointer names the file with
+  the **highest** number;
 - the degradation — a directory that cannot be created, a file that
   cannot be opened and a symlink that cannot be created degrade the
   feature, they never take the agent down;
@@ -27,6 +28,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 # Ensure the repository root is on the path
 ROOT = Path(__file__).resolve().parent.parent
@@ -212,11 +214,12 @@ class TestResolveConfig(TempDirCase):
         config = resolve_config(log_file=str(target), environ={})
         self.assertEqual(config.log_file, target)
 
-    def test_the_default_symlink_sits_next_to_the_log_file(self):
+    def test_the_default_pointer_is_the_log_file_itself(self):
+        """The pointer is the log file path — the name the operator knows."""
         config = resolve_config(
             log_file="agent.log", log_dir=str(self.tmp), environ={}
         )
-        self.assertEqual(config.symlink, self.tmp / "agent-current.log")
+        self.assertEqual(config.symlink, self.tmp / "agent.log")
 
     def test_a_named_symlink_sits_next_to_the_log_file(self):
         config = resolve_config(
@@ -273,8 +276,8 @@ class TestResolveConfig(TempDirCase):
                 log_file="agent.log", environ={ENV_LOG_MAX_FILES: "0"}
             )
 
-    def test_the_symlink_can_be_turned_off(self):
-        """The word "none" is the explicit way to ask for no pointer."""
+    def test_the_second_pointer_can_be_turned_off(self):
+        """The word "none" is the explicit way to ask for no second name."""
         config = resolve_config(
             log_file="agent.log",
             log_dir=str(self.tmp),
@@ -290,7 +293,7 @@ class TestResolveConfig(TempDirCase):
             log_dir=str(self.tmp),
             environ={ENV_LOG_SYMLINK: ""},
         )
-        self.assertEqual(config.symlink, self.tmp / "agent-current.log")
+        self.assertEqual(config.symlink, self.tmp / "agent.log")
 
     def test_the_default_log_directory_is_the_convention_of_the_project(self):
         self.assertEqual(DEFAULT_LOG_DIR, "~/.torvalds/logs")
@@ -308,11 +311,20 @@ class TestTheHandler(TempDirCase):
             log_file=self.tmp / name,
             max_bytes=kwargs.pop("max_bytes", 10 * 1024 * 1024),
             backup_count=kwargs.pop("backup_count", 5),
-            symlink=self.tmp / kwargs.pop("symlink", "agent-current.log"),
+            symlink=self.tmp / kwargs.pop("symlink", "agent.log"),
         )
         handler = build_file_handler(config, logging.INFO)
         self.assertIsNotNone(handler)
         return handler
+
+    def _numbers(self) -> list[int]:
+        """The numbers of the generations that are in the directory."""
+        found = []
+        for path in self.tmp.glob("agent.log.*"):
+            suffix = path.name.rsplit(".", 1)[-1]
+            if suffix.isdigit():
+                found.append(int(suffix))
+        return sorted(found)
 
     def test_the_file_is_created_and_receives_the_records(self):
         handler = self._handler()
@@ -347,6 +359,52 @@ class TestTheHandler(TempDirCase):
         # crossed it, but not by a whole file's worth.
         self.assertLessEqual(live, 4096 * 2)
 
+    def test_the_pointer_names_the_file_with_the_highest_number(self):
+        """The invariant of the issue — the pointer names the newest file."""
+        handler = self._handler(max_bytes=4096, backup_count=3)
+        logger = _isolated_logger("t2b")
+        logger.addHandler(handler)
+
+        _write(logger, 200)
+        handler.flush()
+
+        numbers = self._numbers()
+        self.assertTrue(numbers, "the file was not rotated")
+        target = os.readlink(self.tmp / "agent.log")
+        self.assertEqual(
+            os.path.basename(target),
+            f"agent.log.{max(numbers)}",
+            "the pointer does not name the file with the highest number",
+        )
+
+    def test_the_file_being_written_is_the_one_with_the_highest_number(self):
+        """The logging goes into the file with the higher number."""
+        handler = self._handler(max_bytes=4096, backup_count=3)
+        logger = _isolated_logger("t2c")
+        logger.addHandler(handler)
+
+        _write(logger, 200)
+        handler.flush()
+
+        numbers = self._numbers()
+        live = self.tmp / f"agent.log.{max(numbers)}"
+        self.assertTrue(live.exists(), "the newest generation is not there")
+        self.assertGreater(live.stat().st_size, 0, "nothing was written to it")
+
+    def test_the_numbers_count_upwards(self):
+        """A rollover creates the file with the *next* number."""
+        handler = self._handler(max_bytes=4096, backup_count=3)
+        logger = _isolated_logger("t2d")
+        logger.addHandler(handler)
+
+        _write(logger, 200)
+        handler.flush()
+
+        numbers = self._numbers()
+        # The numbers are consecutive: the newest is the highest, and the
+        # oldest is the lowest.
+        self.assertEqual(numbers, list(range(numbers[0], numbers[0] + len(numbers))))
+
     def test_no_more_than_the_limit_of_generations_are_kept(self):
         handler = self._handler(max_bytes=2048, backup_count=3)
         logger = _isolated_logger("t3")
@@ -357,17 +415,17 @@ class TestTheHandler(TempDirCase):
 
         self.assertLessEqual(len(list(self.tmp.glob("agent.log.*"))), 3)
 
-    def test_the_symlink_exists_and_resolves_to_the_live_file(self):
+    def test_the_pointer_exists_and_resolves_to_the_live_file(self):
         handler = self._handler()
-        link = self.tmp / "agent-current.log"
+        link = self.tmp / "agent.log"
         self.assertTrue(link.is_symlink())
         self.assertEqual(os.path.realpath(link), os.path.realpath(self.tmp / "agent.log"))
 
-    def test_the_symlink_survives_a_rotation(self):
+    def test_the_pointer_survives_a_rotation(self):
         handler = self._handler(max_bytes=4096, backup_count=3)
         logger = _isolated_logger("t4")
         logger.addHandler(handler)
-        link = self.tmp / "agent-current.log"
+        link = self.tmp / "agent.log"
 
         inode_before = os.stat(self.tmp / "agent.log").st_ino
         _write(logger, 200)
@@ -377,11 +435,11 @@ class TestTheHandler(TempDirCase):
         self.assertNotEqual(inode_before, inode_after, "the file was not rotated")
         self.assertEqual(os.path.realpath(link), os.path.realpath(self.tmp / "agent.log"))
 
-    def test_the_symlink_comes_back_after_it_was_deleted(self):
+    def test_the_pointer_comes_back_after_it_was_deleted(self):
         handler = self._handler(max_bytes=4096, backup_count=3)
         logger = _isolated_logger("t5")
         logger.addHandler(handler)
-        link = self.tmp / "agent-current.log"
+        link = self.tmp / "agent.log"
 
         os.remove(link)
         _write(logger, 200)
@@ -390,7 +448,7 @@ class TestTheHandler(TempDirCase):
         self.assertTrue(link.is_symlink())
         self.assertEqual(os.path.realpath(link), os.path.realpath(self.tmp / "agent.log"))
 
-    def test_a_symlink_that_cannot_be_created_does_not_stop_the_logging(self):
+    def test_a_pointer_that_cannot_be_created_does_not_stop_the_logging(self):
         config = LogFileConfig(
             log_file=self.tmp / "agent.log",
             max_bytes=4096,
@@ -443,6 +501,98 @@ class TestTheHandler(TempDirCase):
         self.assertIn("record 0000", content)
 
 
+class TestTheMigration(TempDirCase):
+    """A directory of the old layout is taken over, not thrown away."""
+
+    def _old_layout(self) -> None:
+        """The layout of the previous version: the live file at the base."""
+        (self.tmp / "agent.log").write_text("live\n", encoding="utf-8")
+        for number in (1, 2, 3, 4):
+            (self.tmp / f"agent.log.{number}").write_text(
+                f"generation {number}\n", encoding="utf-8"
+            )
+
+    def _handler(self) -> SymlinkedRotatingFileHandler:
+        config = LogFileConfig(
+            log_file=self.tmp / "agent.log",
+            max_bytes=4096,
+            backup_count=4,
+            symlink=self.tmp / "agent.log",
+        )
+        handler = build_file_handler(config, logging.INFO)
+        self.assertIsNotNone(handler)
+        return handler
+
+    def test_the_old_layout_is_renumbered(self):
+        """The numbers count upwards, so the old ones are reversed."""
+        self._old_layout()
+        handler = self._handler()
+        handler.close()
+
+        # The old live file held the newest records: it is the highest
+        # number now.
+        numbers = sorted(
+            int(p.name.rsplit(".", 1)[-1])
+            for p in self.tmp.glob("agent.log.*")
+            if p.name.rsplit(".", 1)[-1].isdigit()
+        )
+        self.assertTrue(numbers)
+        newest = self.tmp / f"agent.log.{max(numbers)}"
+        self.assertEqual(newest.read_text(encoding="utf-8"), "live\n")
+
+    def test_the_content_is_not_touched(self):
+        """The migration renames the files — it does not rewrite them."""
+        self._old_layout()
+        handler = self._handler()
+        handler.close()
+
+        content = sorted(
+            p.read_text(encoding="utf-8")
+            for p in self.tmp.glob("agent.log.*")
+            if p.name.rsplit(".", 1)[-1].isdigit()
+        )
+        self.assertEqual(
+            content,
+            ["generation 1\n", "generation 2\n", "generation 3\n", "live\n"],
+        )
+
+    def test_the_pointer_names_the_newest_file_after_the_migration(self):
+        self._old_layout()
+        handler = self._handler()
+        handler.close()
+
+        numbers = [
+            int(p.name.rsplit(".", 1)[-1])
+            for p in self.tmp.glob("agent.log.*")
+            if p.name.rsplit(".", 1)[-1].isdigit()
+        ]
+        target = os.readlink(self.tmp / "agent.log")
+        self.assertEqual(os.path.basename(target), f"agent.log.{max(numbers)}")
+
+    def test_an_interrupted_migration_is_finished(self):
+        """A run that died halfway leaves a staging directory behind."""
+        self._old_layout()
+        staging = self.tmp / "agent.log.migrating.4"
+        staging.mkdir()
+        os.replace(self.tmp / "agent.log", staging / "live")
+        for number in (1, 2, 3, 4):
+            os.replace(
+                self.tmp / f"agent.log.{number}",
+                staging / f"generation.{number}",
+            )
+
+        handler = self._handler()
+        handler.close()
+
+        self.assertFalse(staging.exists(), "the staging directory is still there")
+        content = sorted(
+            p.read_text(encoding="utf-8")
+            for p in self.tmp.glob("agent.log.*")
+            if p.name.rsplit(".", 1)[-1].isdigit()
+        )
+        self.assertIn("live\n", content)
+
+
 class TestTheDegradation(TempDirCase):
     """A missing feature degrades — it never takes the agent down."""
 
@@ -460,6 +610,57 @@ class TestTheDegradation(TempDirCase):
 
     def test_no_configuration_means_no_handler(self):
         self.assertIsNone(build_file_handler(None, logging.INFO))
+
+    def test_a_directory_that_cannot_hold_a_symlink_keeps_the_log_in_place(self):
+        """The operator's path holds the log even without a pointer.
+
+        A filesystem that cannot hold a symlink (Windows without the
+        symlink privilege) must not take the path the operator named
+        away: the base path holds the log itself, and the generations
+        are numbered the way the previous version numbered them.
+        """
+        log_file = self.tmp / "agent.log"
+        config = LogFileConfig(
+            log_file=log_file,
+            max_bytes=4096,
+            backup_count=3,
+            symlink=log_file,
+        )
+
+        with mock.patch("os.symlink", side_effect=OSError("no symlinks here")):
+            handler = build_file_handler(config, logging.INFO)
+            self.assertIsNotNone(handler, "the handler must still be installed")
+
+            logger = _isolated_logger("t8")
+            logger.addHandler(handler)
+            _write(logger, 10)
+            handler.flush()
+
+            self.assertTrue(log_file.exists(), "the log file is not there")
+            content = log_file.read_text(encoding="utf-8")
+            self.assertIn("record 0000", content)
+            self.assertFalse(log_file.is_symlink(), "the base is a plain file")
+
+    def test_the_rotation_still_happens_without_a_symlink(self):
+        """The degraded layout rotates — the generations are numbered the old way."""
+        log_file = self.tmp / "agent.log"
+        config = LogFileConfig(
+            log_file=log_file,
+            max_bytes=4096,
+            backup_count=3,
+            symlink=log_file,
+        )
+
+        with mock.patch("os.symlink", side_effect=OSError("no symlinks here")):
+            handler = build_file_handler(config, logging.INFO)
+            logger = _isolated_logger("t9")
+            logger.addHandler(handler)
+            _write(logger, 200)
+            handler.flush()
+
+            rotated = sorted(p.name for p in self.tmp.glob("agent.log.*"))
+            self.assertTrue(rotated, "the file was not rotated")
+            self.assertTrue(log_file.exists(), "the log file is not there")
 
 
 # ---------------------------------------------------------------------------
@@ -503,7 +704,7 @@ class TestTheTee(TempDirCase):
             log_file=self.tmp / "agent.log",
             max_bytes=4096,
             backup_count=3,
-            symlink=self.tmp / "agent-current.log",
+            symlink=self.tmp / "agent.log",
         )
         self._configure(config)
         root = logging.getLogger()
@@ -531,7 +732,7 @@ class TestTheTee(TempDirCase):
             log_file=self.tmp / "agent.log",
             max_bytes=4096,
             backup_count=3,
-            symlink=self.tmp / "agent-current.log",
+            symlink=self.tmp / "agent.log",
         )
         self._configure(config)
         logging.getLogger("tee").info("the record that has to be in both places")

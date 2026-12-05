@@ -959,16 +959,23 @@ documentation is in [`docs/configuration.md`](docs/configuration.md).
 ### Logging to a File
 
 The agent logs to **stderr** by default.  It can also write the log into
-a **file**, rotated at a predefined size, with a **symlink to the current
-log file** next to the rotated generations:
+a **file**, rotated at a predefined size, with a **pointer** that always
+names the file with the highest number:
 
 ```
 ~/.torvalds/logs/
-├── agent.log                    the current log file — a real file
-├── agent-current.log -> agent.log  the symlink to the current log file
-├── agent.log.1                  the previous generation
-└── agent.log.2 ...
+├── agent.log -> agent.log.5     the pointer — it names the newest file
+├── agent.log.1                  the oldest generation
+├── agent.log.2
+├── agent.log.3
+├── agent.log.4
+└── agent.log.5                  the file that is written now
 ```
+
+The number of a file says how recent it is: the file with the highest
+number is the one that is written, and the pointer always names it.  The
+pointer sits at the path the operator named, so the path they already
+use follows the rotation.
 
 ```console
 $ python agent-torvalds.py --log-file agent.log
@@ -979,10 +986,10 @@ Log file: ~/.torvalds/logs/agent.log (rotated at 10485760 bytes, 5 generations k
 | Flag | Environment variable | Default | What it does |
 |---|---|---|---|
 | `--log-file PATH` | `TORVALDS_LOG_FILE` | *off* | The log file.  A bare name goes into the log directory. |
-| `--log-dir DIR` | `TORVALDS_LOG_DIR` | `~/.torvalds/logs` | The directory that holds the log, the symlink and the rotated files. |
+| `--log-dir DIR` | `TORVALDS_LOG_DIR` | `~/.torvalds/logs` | The directory that holds the log, the pointer and the rotated files. |
 | `--log-max-size SIZE` | `TORVALDS_LOG_MAX_SIZE` | `10MB` | The size at which the log is rotated.  `B`, `KB`, `MB`, `GB`. |
 | `--log-max-files N` | `TORVALDS_LOG_MAX_FILES` | `5` | How many generations are kept.  `0` is refused. |
-| `--log-symlink NAME` | `TORVALDS_LOG_SYMLINK` | `<stem>-current.log` | The name of the symlink.  The word `none` turns the pointer off. |
+| `--log-symlink NAME` | `TORVALDS_LOG_SYMLINK` | *the log file path* | A **second** name for the pointer.  The word `none` asks for no second name. |
 
 The file logging is **off** until it is asked for, and the flag wins over
 the environment variable.  The file is a **tee**: the stderr handler
@@ -993,7 +1000,7 @@ answers, and the standard library would create it `0664`.  The size limit
 is **soft**: the file may exceed it by the record that crossed it, because
 a record is never cut in half.
 
-The full documentation — the rotation, the symlink, what degrades and what
+The full documentation — the rotation, the pointer, what degrades and what
 does not — is in [`docs/logging.md`](docs/logging.md).
 
 ### The Context Window

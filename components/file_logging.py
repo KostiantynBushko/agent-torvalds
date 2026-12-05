@@ -1,6 +1,6 @@
 """
-File logging for the Torvalds agent — a rotating log file with a symlink
-to the current one.
+File logging for the Torvalds agent — a rotating log file with a pointer
+to the file with the highest number.
 
 The operator asked for it on 2026-10-27:
 
@@ -13,7 +13,7 @@ Three requirements, one directory:
 
 1.  the logging goes into a **file**;
 2.  the file is **rotated** when it reaches a **predefined size**;
-3.  the directory holds a **symlink to the current log file**, next to the
+3.  the directory holds a **pointer to the current log file**, next to the
     rotated ones.
 
 This module is the implementation of that request.  It is the **standard
@@ -24,23 +24,43 @@ and copied into a temporary directory by the verification harness.
 The design
 ----------
 
-The rotation is ``logging.handlers.RotatingFileHandler``: it rotates when
-the file reaches ``maxBytes`` and keeps ``backupCount`` generations
-(``agent.log.1``, ``agent.log.2``, ...).  The subclass adds the two
-things the standard handler does not have:
+The rotation is **upwards**: the file that is written is the one with the
+**highest** number, and a rollover creates the file with the **next**
+number.  The standard handler numbers the generations the other way
+round — it renames the live file to ``agent.log.1`` and shifts the rest
+up, so the *highest* number is the *oldest* file and the live file is the
+one without a number.  Here the number of a file says how recent it is,
+and the pointer always names the file with the highest number::
 
-*   **the symlink** to the live log file, and
+    agent.log -> agent.log.4
+    agent.log.1
+    agent.log.2
+    agent.log.3
+    agent.log.4
+
+The **pointer** is the log file path itself: ``agent.log`` is a symlink
+to the file with the highest number, so the path the operator named
+always leads to the log that is being written.  ``--log-symlink`` gives
+the pointer a **second** name, for the operator who wants one of their
+own next to it.
+
+The agent writes **through** the pointer, so the path it writes to never
+changes — the pointer is re-pointed at the new file and the stream is
+reopened.
+
+A filesystem that cannot hold a symlink (Windows without the symlink
+privilege, some network mounts) **degrades**: the base path holds the log
+itself and the generations are numbered the way the previous version
+numbered them.  The path the operator named keeps working — the pointer is
+a convenience, the log is not.
+
+The subclass adds the two things the standard handler does not have:
+
+*   **the pointer** to the file with the highest number, and
 *   **the file mode** — ``0600``, because the standard handler creates
     the file with ``0666 & ~umask`` (``0664`` on this machine), and a log
     of this agent carries the system prompt, the user's requests, the
     tool output and the model's answers.
-
-The symlink points at the **path** of the live log file, not at its
-inode.  ``doRollover()`` renames ``agent.log`` to ``agent.log.1`` and
-reopens ``agent.log`` — the path does not change, only the file at it
-does.  A symlink to the path is therefore valid at every moment, before
-and after every rotation, and it never has to be re-pointed.  A symlink
-to an *inode* would have been dangling for an instant at every rotation.
 
 What degrades and what does not
 --------------------------------
@@ -52,7 +72,7 @@ take the agent down:
 |---|---|
 | The log directory cannot be created | A warning, the stderr logging continues, the agent boots. |
 | The log file cannot be opened | A warning, the stderr logging continues, the agent boots. |
-| The symlink cannot be created (Windows without the symlink privilege, a filesystem without symlinks) | A warning, the file logging continues. The symlink is a convenience, not the log. |
+| The pointer cannot be created (Windows without the symlink privilege, a filesystem without symlinks) | A warning, the file logging continues **at the path the operator named**: the base path holds the log itself and the generations are numbered the way the previous version numbered them. |
 | The size cannot be parsed | The agent **stops** with the message. A typo is not a degradation: a log that never rotates is the exact failure this feature exists to prevent. |
 | ``--log-max-files 0`` | The agent **stops** with the message. Zero generations means no rotation at all, and the file grows until the disk is full. |
 
@@ -263,17 +283,27 @@ def positive_int_argument(value: str) -> int:
 # ---------------------------------------------------------------------------
 
 class SymlinkedRotatingFileHandler(logging.handlers.RotatingFileHandler):
-    """A rotating file handler that keeps a symlink pointing at the live file.
+    """A rotating file handler whose pointer names the file with the highest number.
 
-    The symlink is a **convenience pointer**, never the file that is
-    written: the log file itself stays a plain file, so ``du``, editors
-    and log shippers see a regular file.
+    The rotation runs **upwards**.  The standard handler numbers the
+    generations the other way round: it renames the live file to
+    ``agent.log.1`` and shifts the rest up, so the *highest* number is the
+    *oldest* file and the live file is the one without a number.  Here the
+    live file is the one with the **highest** number, a rollover creates the
+    file with the next number instead of renaming the live one away, and the
+    pointer always names the file with the highest number.
 
-    The symlink points at the *path* of the live log file, and that path
-    does not change when the file is rotated — the handler renames the
-    file away and creates a new one at the same path.  The pointer is
-    therefore valid at every moment, and it only has to be (re)created
-    when it is missing.
+    The agent writes **through** the pointer, so the path it writes to never
+    changes — the pointer is re-pointed at the new file and the stream is
+    reopened.  The directory reads::
+
+        agent.log -> agent.log.4
+        agent.log.1
+        agent.log.2
+        agent.log.3
+        agent.log.4
+
+    The number of a file therefore says how recent it is.
     """
 
     #: The log file is private.  It carries the prompts, the tool output
@@ -289,19 +319,288 @@ class SymlinkedRotatingFileHandler(logging.handlers.RotatingFileHandler):
         symlink_path: str | None = None,
         encoding: str = "utf-8",
     ) -> None:
+        #: The base of the family — the generations are ``<base>.1`` …
+        #: ``<base>.N``, and the file with the highest number is the one
+        #: that is written.  The base is the **pointer**: a symlink to
+        #: that file.
+        self._base = os.path.abspath(filename)
+        #: A **second** name for the pointer, when the operator asked for
+        #: one of their own.
+        self._pointer = os.path.abspath(symlink_path) if symlink_path else None
+        #: The number of the file that is written now.
+        self._generation = 0
+        self._symlink_reported = False
+        #: Whether the log directory can hold a symlink.  When it cannot,
+        #: the base path holds the log itself and the generations are
+        #: numbered the way the previous version numbered them — the
+        #: operator's path keeps working, which is the whole point of
+        #: the degradation.
+        self._degraded = not self._symlinks_supported()
         super().__init__(
             filename,
             maxBytes=max_bytes,
             backupCount=backup_count,
             encoding=encoding,
+            # The file is opened by this class, after the pointer is in
+            # place — the standard handler would create a plain file at
+            # the path of the pointer.
+            delay=True,
         )
-        self.symlink_path = str(symlink_path) if symlink_path else None
-        self._symlink_reported = False
-        # The symlink is created eagerly so a broken setup is reported at
-        # startup, not at the first rotation.
+        #: The path of the pointer, for the callers that read it.
+        self.symlink_path = str(self._base)
+        self._adopt()
+        self.stream = self._open()
+        self.delay = False
+
+    # -- the pointer, or the lack of it --------------------------------------
+
+    def _symlinks_supported(self) -> bool:
+        """Whether the log directory can hold a symlink.
+
+        The pointer is a symlink, and a filesystem that cannot hold one
+        (Windows without the symlink privilege, some network mounts) must
+        not take the agent down.  The question is asked **once**, with a
+        link at a temporary name that is removed right away.
+        """
+        directory = os.path.dirname(self._base) or "."
+        probe = os.path.join(
+            directory,
+            f".{os.path.basename(self._base)}.probe.{os.getpid()}",
+        )
+        try:
+            os.symlink("probe", probe)
+        except (OSError, NotImplementedError):
+            return False
+        try:
+            os.remove(probe)
+        except OSError:
+            pass
+        return True
+
+    # -- the generations ----------------------------------------------------
+
+    def _generation_path(self, number: int) -> str:
+        """The path of the generation with that number."""
+        return f"{self._base}.{number}"
+
+    def _live_path(self) -> str:
+        """The path of the file that is written now."""
+        return self._generation_path(self._generation)
+
+    @property
+    def live_path(self) -> str:
+        """The path of the file that is written now — for the callers that read it."""
+        if self._degraded:
+            return self._base
+        return self._live_path()
+
+    def _generation_numbers(self) -> list[int]:
+        """The numbers of the generations that are in the directory."""
+        directory = os.path.dirname(self._base) or "."
+        prefix = os.path.basename(self._base) + "."
+        numbers = []
+        try:
+            entries = os.listdir(directory)
+        except OSError:
+            return []
+        for entry in entries:
+            if not entry.startswith(prefix):
+                continue
+            suffix = entry[len(prefix):]
+            if suffix.isdigit():
+                numbers.append(int(suffix))
+        return sorted(numbers)
+
+    def _create_generation(self, number: int) -> None:
+        """Create an empty generation file and make it private."""
+        path = self._generation_path(number)
+        try:
+            # The mode is given to the open, so the file is never readable
+            # by another account — not even for the moment between the
+            # creation and the chmod.
+            handle = os.open(
+                path,
+                os.O_WRONLY | os.O_CREAT | os.O_APPEND,
+                self.FILE_MODE,
+            )
+            os.close(handle)
+            os.chmod(path, self.FILE_MODE)
+        except OSError:
+            # A file that cannot be created is reported by the open that
+            # follows — the logging degrades, it does not stop.
+            pass
+
+    def _prune(self) -> None:
+        """Keep the number of generations the operator asked for.
+
+        The file with the highest number is the one that is written, so
+        the oldest generations are the ones that go.  The count is the
+        number of **numbered** files: the live one is a generation too,
+        so ``backupCount`` files are kept and the highest of them is the
+        one that is written.
+        """
+        numbers = self._generation_numbers()
+        excess = len(numbers) - self.backupCount
+        if excess <= 0:
+            return
+        for number in numbers[:excess]:
+            try:
+                os.remove(self._generation_path(number))
+            except OSError:
+                pass
+
+    # -- taking over the directory ------------------------------------------
+
+    def _adopt(self) -> None:
+        """Take over the directory: find the newest generation and point at it."""
+        self._check_base()
+        if self._degraded:
+            # The pointer cannot be created: the base path holds the log
+            # itself, and the layout is the one of the previous version.
+            # The directory is **not** migrated — it is already the layout
+            # the degraded mode uses.
+            self._report_degradation(
+                f"the log directory {os.path.dirname(self._base)} cannot hold "
+                f"a symlink — the log stays at {self._base} and the "
+                f"generations are numbered the way the previous version "
+                f"numbered them"
+            )
+            return
+        self._migrate()
+        numbers = self._generation_numbers()
+        self._generation = numbers[-1] if numbers else 0
+        if self._generation == 0:
+            self._generation = 1
+            self._create_generation(1)
         self.refresh_symlink()
+        self._prune()
+
+    def _check_base(self) -> None:
+        """Refuse a base path that cannot hold the family.
+
+        The base is the pointer, so it is either absent, a symlink or a
+        plain file — the plain file being the layout of the previous
+        version, which the migration takes over.  Anything else (a
+        directory, say) is a broken setup, and the file logging degrades
+        rather than writing the log somewhere else.
+        """
+        if os.path.islink(self._base):
+            return
+        if os.path.exists(self._base) and not os.path.isfile(self._base):
+            raise OSError(
+                f"{self._base} is not a file — the log cannot be written there"
+            )
+
+    def _migrate(self) -> None:
+        """Move a directory of the old layout into the new one.
+
+        The old layout wrote the live file to the base path and numbered
+        the generations the other way round: ``agent.log.1`` was the
+        newest of the rotated files and ``agent.log.4`` the oldest.  The
+        new layout numbers them the other way, so the files are renamed
+        once — the content is not touched.
+
+        The rename goes through a **staging directory** whose name
+        carries the number of the generations.  A run that dies halfway
+        leaves the directory behind, and the next run finishes the job
+        from it: the count is in the name, so the mapping is known
+        without guessing.
+        """
+        staging = self._staging_dir()
+        if staging is not None:
+            # A previous run was interrupted — finish its work.
+            self._place_migrated(staging)
+            return
+
+        if not (os.path.isfile(self._base) and not os.path.islink(self._base)):
+            return
+
+        numbers = self._generation_numbers()
+        count = len(numbers)
+        staging = f"{self._base}.migrating.{count}"
+        try:
+            os.mkdir(staging)
+        except OSError:
+            # The directory cannot be created — the migration is skipped
+            # and the logging continues on the old layout.
+            return
+
+        # Move every file of the old layout into the staging directory,
+        # so the names of the new layout are free.
+        self._stage(self._base, os.path.join(staging, "live"))
+        for number in numbers:
+            self._stage(
+                self._generation_path(number),
+                os.path.join(staging, f"generation.{number}"),
+            )
+        self._place_migrated(staging)
+
+    def _staging_dir(self) -> Optional[str]:
+        """The staging directory of an interrupted migration, if there is one."""
+        directory = os.path.dirname(self._base) or "."
+        prefix = os.path.basename(self._base) + ".migrating."
+        try:
+            entries = os.listdir(directory)
+        except OSError:
+            return None
+        for entry in sorted(entries):
+            if entry.startswith(prefix) and entry[len(prefix):].isdigit():
+                return os.path.join(directory, entry)
+        return None
+
+    def _stage(self, source: str, destination: str) -> None:
+        """Move one file into the staging directory — once."""
+        try:
+            if os.path.exists(destination):
+                # Already staged by an interrupted run.
+                return
+            os.replace(source, destination)
+        except OSError:
+            pass
+
+    def _place_migrated(self, staging: str) -> None:
+        """Give the staged files the names of the new layout."""
+        count = int(staging.rsplit(".", 1)[-1])
+        try:
+            entries = os.listdir(staging)
+        except OSError:
+            return
+        for entry in entries:
+            if entry == "live":
+                # The old live file held the newest records: it becomes
+                # the highest number.
+                target = self._generation_path(count + 1)
+            elif entry.startswith("generation."):
+                suffix = entry[len("generation."):]
+                if not suffix.isdigit():
+                    continue
+                # The old generations were numbered the other way round:
+                # the smallest old number was the newest of them.
+                target = self._generation_path(count + 1 - int(suffix))
+            else:
+                continue
+            self._stage(os.path.join(staging, entry), target)
+        try:
+            os.rmdir(staging)
+        except OSError:
+            pass
 
     # -- the file ----------------------------------------------------------
+
+    def _write_target(self) -> str:
+        """The path the agent writes through.
+
+        It is the pointer when the pointer is in place, and the live file
+        itself when it is not — the pointer is a convenience, the log is
+        not.
+        """
+        if self._degraded:
+            # There is no pointer at all: the base path holds the log.
+            return self._base
+        for link in self._pointer_paths():
+            if os.path.islink(link):
+                return link
+        return self._live_path()
 
     def _open(self):
         """Open the log file and make it private.
@@ -310,31 +609,58 @@ class SymlinkedRotatingFileHandler(logging.handlers.RotatingFileHandler):
         ``0666 & ~umask`` — on this machine ``0664``, so a log with the
         prompts in it is readable by every account on the box.  The mode
         is corrected here, on the first open and after every rollover.
+
+        The file is opened **through the pointer**, so the agent always
+        writes to the file the pointer names.
         """
-        stream = super()._open()
+        target = self._write_target()
+        stream = open(
+            target,
+            self.mode,
+            encoding=self.encoding,
+            errors=self.errors,
+        )
         try:
-            os.chmod(self.baseFilename, self.FILE_MODE)
+            os.chmod(target, self.FILE_MODE)
         except OSError:
             # A filesystem that does not support the mode is not a reason
             # to stop logging.
             pass
         return stream
 
-    # -- the symlink -------------------------------------------------------
+    # -- the pointer -------------------------------------------------------
+
+    def _pointer_paths(self) -> list[str]:
+        """The paths that carry the pointer.
+
+        The base of the family is the pointer itself — it is the path the
+        operator named, and it always names the file with the highest
+        number.  A pointer that was given a name of its own is a second
+        name for the same file.
+        """
+        paths = [self._base]
+        if self._pointer is not None and self._pointer != self._base:
+            paths.append(self._pointer)
+        return paths
 
     def refresh_symlink(self) -> bool:
-        """(Re)create the symlink so it points at the live log file.
+        """(Re)create the pointer so it points at the file with the highest number.
 
-        Returns ``True`` when the symlink is in place afterwards.  A
+        Returns ``True`` when the pointer is in place afterwards.  A
         failure is **reported, never raised**: a filesystem that cannot
         hold a symlink must not take the agent down.
         """
-        if not self.symlink_path:
+        if self._degraded:
+            # There is no pointer to maintain.
             return False
+        target = os.path.abspath(self._live_path())
+        in_place = True
+        for link in self._pointer_paths():
+            in_place = self._point_link(link, target) and in_place
+        return in_place
 
-        target = os.path.abspath(self.baseFilename)
-        link = os.path.abspath(self.symlink_path)
-
+    def _point_link(self, link: str, target: str) -> bool:
+        """Point one link at the target, and say whether it worked."""
         try:
             if os.path.islink(link):
                 # Already points where it should — nothing to do.
@@ -364,23 +690,47 @@ class SymlinkedRotatingFileHandler(logging.handlers.RotatingFileHandler):
             return False
 
     def _report_symlink_problem(self, message: str) -> None:
-        """Warn about a symlink that cannot be maintained — once.
+        """Warn about a pointer that cannot be maintained — once.
 
         The warning is written to the log itself, so it is reported once
         per handler: a rollover that happens every ten megabytes must
         not fill the log with the same line.
         """
+        self._report_once(
+            f"{message} — the file logging continues without it."
+        )
+
+    def _report_degradation(self, message: str) -> None:
+        """Warn about the layout that had to be chosen — once.
+
+        The warning is written to the log itself, so it is reported once
+        per handler.
+        """
+        self._report_once(message)
+
+    def _report_once(self, message: str) -> None:
+        """Write one warning — the first one only."""
         if self._symlink_reported:
             return
         self._symlink_reported = True
-        logger.warning(
-            "%s — the file logging continues without it.", message
-        )
+        logger.warning("%s", message)
 
     def doRollover(self) -> None:
-        """Rotate the file, then make sure the symlink is still in place."""
-        super().doRollover()
+        """Rotate upwards: create the file with the next number and point at it."""
+        if self._degraded:
+            # The pointer could not be created: the base path holds the
+            # log, and the generations are numbered the way the previous
+            # version numbered them.
+            super().doRollover()
+            return
+        if self.stream:
+            self.stream.close()
+            self.stream = None
+        self._generation += 1
+        self._create_generation(self._generation)
         self.refresh_symlink()
+        self.stream = self._open()
+        self._prune()
 
     # -- the record --------------------------------------------------------
 
@@ -410,7 +760,10 @@ class LogFileConfig:
     knows the flags.
     """
 
-    #: The live log file — a real file, never a symlink.
+    #: The base of the family — the generations are ``<log_file>.1`` …
+    #: ``<log_file>.N``, and the file with the highest number is the one
+    #: that is written.  It is the pointer as well: a symlink to that
+    #: file.
     log_file: Path
 
     #: The size at which the file is rotated.
@@ -419,18 +772,30 @@ class LogFileConfig:
     #: How many generations are kept next to the live file.
     backup_count: int
 
-    #: The symlink to the live file, or ``None`` when the operator does
-    #: not want one.
+    #: A **second** name for the pointer, when the operator asked for one
+    #: of their own.  The log file path is the pointer as well, and it
+    #: always names the file with the highest number.  ``None`` when the
+    #: operator asked for no second name.
     symlink: Optional[Path] = None
 
 
 def default_symlink_path(log_file: Path) -> Path:
-    """The default name of the symlink: ``<stem>-current<suffix>``.
+    """The default name of the pointer: the log file path itself.
 
-    It sits **next to** the log file, so the directory holds the live
-    file, the pointer and the rotated generations together.
+    The pointer names the file with the highest number, and the log file
+    path is the name the operator already knows — so the pointer sits
+    there and the generations are numbered next to it::
+
+        agent.log -> agent.log.4
+        agent.log.1
+        agent.log.2
+        agent.log.3
+        agent.log.4
+
+    A pointer that was given a name of its own is a **second** name for
+    the same file; the log file path stays a pointer either way.
     """
-    return log_file.parent / f"{log_file.stem}-current{log_file.suffix or '.log'}"
+    return log_file
 
 
 def resolve_config(
@@ -453,8 +818,9 @@ def resolve_config(
             rotated files.
         max_size: The size at which the log is rotated (``10MB``).
         max_files: How many generations are kept.
-        symlink: The name of the symlink.  A bare name goes next to the
-            log file.
+        symlink: The name of a **second** pointer.  A bare name goes
+            next to the log file.  The default is the log file path
+            itself, and the word ``none`` asks for no second name.
         environ: The environment to read.  Defaults to ``os.environ``.
 
     Returns:
@@ -513,14 +879,13 @@ def resolve_config(
     # -- the symlink ------------------------------------------------------
     raw_symlink = symlink if symlink is not None else env.get(ENV_LOG_SYMLINK)
     if raw_symlink is None or not str(raw_symlink).strip():
-        # The default: "<stem>-current<suffix>" next to the log file, so
-        # the directory holds the live file, the pointer and the
-        # generations together.
+        # The default: the log file path itself.  It is the pointer, and
+        # the generations are numbered next to it.
         symlink_path: Optional[Path] = default_symlink_path(file_path)
     elif str(raw_symlink).strip().lower() == "none":
-        # The operator asked for no pointer at all.  It has to be said
+        # The operator asked for no second name.  It has to be said
         # explicitly: an empty variable is an unset variable, and it must
-        # not silently take the symlink away.
+        # not silently take the name away.
         symlink_path = None
     else:
         candidate = Path(str(raw_symlink)).expanduser()
@@ -596,8 +961,9 @@ def add_logging_arguments(
         "--log-symlink",
         type=str,
         default=None,
-        help="The name of the symlink that points at the live log file "
-             "(default: <stem>-current.log next to it).",
+        help="A second name for the pointer to the file with the highest "
+             "number (default: the log file path itself; 'none' asks for "
+             "no second name).",
     )
 
 
@@ -667,6 +1033,9 @@ def install_file_logging(
     This is the convenience API — the orchestrators use
     :func:`build_file_handler` instead, because they hand the handler to
     ``logging.basicConfig()`` themselves.
+
+    ``symlink_path`` is a **second** name for the pointer; the log file
+    path is the pointer as well.
     """
     path = Path(str(log_file)).expanduser()
     config = LogFileConfig(

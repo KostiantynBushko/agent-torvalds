@@ -470,7 +470,7 @@ SETTINGS: tuple[Setting, ...] = (
             example="agent.log"),
     Setting("logging.dir", "TORVALDS_LOG_DIR",
             "~/.torvalds/logs", KIND_STRING,
-            "The directory that holds the log, the symlink and the rotations."),
+            "The directory that holds the log, the pointer and the rotations."),
     Setting("logging.max_size", "TORVALDS_LOG_MAX_SIZE",
             "10MB", KIND_RAW,
             "The size at which the log is rotated: B, KB, MB or GB."),
@@ -479,7 +479,8 @@ SETTINGS: tuple[Setting, ...] = (
             "How many rotated generations are kept."),
     Setting("logging.symlink", "TORVALDS_LOG_SYMLINK",
             None, KIND_STRING,
-            "The name of the symlink to the live log file.",
+            "A second name for the pointer to the file with the highest "
+            "number. The log file path is the pointer as well.",
             example="agent-current.log"),
     Setting("logging.context_size", "TORVALDS_LOG_CONTEXT_SIZE",
             True, KIND_BOOLEAN,
