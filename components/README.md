@@ -218,6 +218,10 @@ highest number.
   `1G` — and an unknown unit is reported rather than ignored
 - The file logging is **off by default**, and it is a **tee**: the
   stderr handler stays
+- Every line carries the date and the time in **ISO 8601**, in the local
+  time of the machine, **with the offset** — and the handler of the file
+  carries the same formatter as the stderr, so the log of the TUI is the
+  same line as the log of the terminal
 - A missing feature **degrades**: a directory that cannot be created, a
   file that cannot be opened and a pointer that cannot be created each
   warn and let the agent boot — and a filesystem without symlinks falls
@@ -227,9 +231,11 @@ highest number.
 **Usage:**
 ```python
 from components.file_logging import (
-    add_logging_arguments,   # the five flags of the command line
+    add_logging_arguments,   # the flags of the command line
     build_file_handler,      # the handler, or None when it degrades
+    build_formatter,         # the formatter of the line of the log
     resolve_config,          # the flags and the environment -> a config
+    resolve_timestamp,       # the way the timestamp is written
 )
 
 # in parse_args():
@@ -237,7 +243,7 @@ add_logging_arguments(parser)
 
 # in main(), after the arguments are parsed:
 config = resolve_config(log_file=args.log_file, log_dir=args.log_dir)
-handler = build_file_handler(config, logging.INFO)
+handler = build_file_handler(config, logging.INFO, args.log_timestamp)
 ```
 
 See [`docs/logging.md`](../docs/logging.md) for the full documentation.

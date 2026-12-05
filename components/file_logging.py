@@ -117,6 +117,7 @@ import argparse
 import logging
 import logging.handlers
 import os
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping, Optional
@@ -125,22 +126,37 @@ __all__ = [
     "DEFAULT_LOG_DIR",
     "DEFAULT_MAX_FILES",
     "DEFAULT_MAX_SIZE",
+    "DEFAULT_TIMESTAMP",
     "ENV_LOG_DIR",
     "ENV_LOG_FILE",
     "ENV_LOG_MAX_FILES",
     "ENV_LOG_MAX_SIZE",
     "ENV_LOG_SYMLINK",
+    "ENV_LOG_TIMESTAMP",
+    "LOG_DATE_FORMAT",
+    "LOG_DATE_FORMAT_UTC",
+    "LOG_FORMAT",
+    "LOG_FORMAT_EPOCH",
+    "LOG_FORMAT_NO_TIMESTAMP",
     "LogFileConfig",
     "SIZE_UNITS",
     "SymlinkedRotatingFileHandler",
+    "TIMESTAMP_CHOICES",
+    "TIMESTAMP_EPOCH",
+    "TIMESTAMP_LOCAL",
+    "TIMESTAMP_NONE",
+    "TIMESTAMP_UTC",
     "add_logging_arguments",
     "build_file_handler",
+    "build_formatter",
     "default_symlink_path",
     "install_file_logging",
     "parse_size",
     "positive_int",
     "resolve_config",
+    "resolve_timestamp",
     "size_argument",
+    "timestamp_argument",
 ]
 
 
@@ -171,6 +187,50 @@ ENV_LOG_DIR = "TORVALDS_LOG_DIR"
 ENV_LOG_MAX_SIZE = "TORVALDS_LOG_MAX_SIZE"
 ENV_LOG_MAX_FILES = "TORVALDS_LOG_MAX_FILES"
 ENV_LOG_SYMLINK = "TORVALDS_LOG_SYMLINK"
+
+#: The environment variable of the timestamp of the log.
+ENV_LOG_TIMESTAMP = "TORVALDS_LOG_TIMESTAMP"
+
+
+# ---------------------------------------------------------------------------
+# The timestamp of the log
+# ---------------------------------------------------------------------------
+
+#: The ways the timestamp of the log can be written.
+TIMESTAMP_LOCAL = "local"
+TIMESTAMP_UTC = "utc"
+TIMESTAMP_EPOCH = "epoch"
+TIMESTAMP_NONE = "none"
+
+#: The values the operator may write.
+TIMESTAMP_CHOICES = (
+    TIMESTAMP_LOCAL,
+    TIMESTAMP_UTC,
+    TIMESTAMP_EPOCH,
+    TIMESTAMP_NONE,
+)
+
+#: The way the timestamp is written when nobody asked for another one.
+DEFAULT_TIMESTAMP = TIMESTAMP_LOCAL
+
+#: The format of the line of the log.
+LOG_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+
+#: The format of the line when the timestamp is the epoch.
+LOG_FORMAT_EPOCH = "%(created)f [%(levelname)s] %(name)s: %(message)s"
+
+#: The format of the line when the operator asked for no timestamp.
+LOG_FORMAT_NO_TIMESTAMP = "[%(levelname)s] %(name)s: %(message)s"
+
+#: The date format of the timestamp: **ISO 8601**, in the local time of
+#: the machine, **with the offset**.  The offset is what makes the
+#: timestamp unambiguous — without it the same instant is three different
+#: strings on three machines, and the hour that happens twice a year is
+#: written twice with the same string.
+LOG_DATE_FORMAT = "%Y-%m-%dT%H:%M:%S%z"
+
+#: The date format of the timestamp in UTC.
+LOG_DATE_FORMAT_UTC = "%Y-%m-%dT%H:%M:%SZ"
 
 
 # ---------------------------------------------------------------------------
@@ -276,6 +336,96 @@ def positive_int_argument(value: str) -> int:
         return positive_int(value)
     except ValueError as exc:
         raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+# ---------------------------------------------------------------------------
+# The timestamp
+# ---------------------------------------------------------------------------
+
+def build_formatter(timestamp: str = DEFAULT_TIMESTAMP) -> logging.Formatter:
+    """Build the formatter of the line of the log.
+
+    The four ways the timestamp can be written:
+
+    ==========  ==========================================
+    ``local``   ISO 8601, the local time, with the offset
+    ``utc``     ISO 8601, UTC, with the ``Z``
+    ``epoch``   the seconds since the epoch
+    ``none``    no timestamp at all
+    ==========  ==========================================
+
+    The formatter is built **here**, and not in the orchestrators, for
+    two reasons: the two orchestrators cannot drift apart, and the
+    handler of the file of the TUI carries the same line as the stderr.
+
+    The measurement behind the default is in
+    ``investigate/log-timestamp/``.
+    """
+    if timestamp == TIMESTAMP_NONE:
+        return logging.Formatter(LOG_FORMAT_NO_TIMESTAMP)
+    if timestamp == TIMESTAMP_EPOCH:
+        return logging.Formatter(LOG_FORMAT_EPOCH)
+    if timestamp == TIMESTAMP_UTC:
+        formatter = logging.Formatter(LOG_FORMAT, LOG_DATE_FORMAT_UTC)
+        # The converter is a class attribute of the formatter, and
+        # ``basicConfig()`` has no argument for it — the UTC timestamp
+        # needs a formatter of its own.
+        formatter.converter = time.gmtime
+        return formatter
+    return logging.Formatter(LOG_FORMAT, LOG_DATE_FORMAT)
+
+
+def resolve_timestamp(
+    timestamp: str | None = None,
+    environ: Optional[Mapping[str, str]] = None,
+) -> str:
+    """Resolve the way the timestamp of the log is written.
+
+    The **flag wins over the environment**, and the environment wins over
+    the default — the same order every other setting of the log uses.
+
+    A value that is not one of the four **degrades** to the default: the
+    timestamp is how the log *looks*, and a log that does not look the
+    way the operator asked for is better than an agent that does not
+    start.  The degradation is reported, so the operator sees it in the
+    log itself.
+
+    Args:
+        timestamp: The value the operator wrote, or ``None`` to read the
+            environment.
+        environ: The environment to read.  Defaults to ``os.environ``.
+
+    Returns:
+        One of :data:`TIMESTAMP_CHOICES`.
+    """
+    env = os.environ if environ is None else environ
+    raw = timestamp if timestamp is not None else env.get(ENV_LOG_TIMESTAMP)
+    if raw is None or not str(raw).strip():
+        return DEFAULT_TIMESTAMP
+    text = str(raw).strip().lower()
+    if text not in TIMESTAMP_CHOICES:
+        logger.warning(
+            "The timestamp %r is not one of %s — the log writes the "
+            "timestamp of the local time with the offset.",
+            raw,
+            ", ".join(TIMESTAMP_CHOICES),
+        )
+        return DEFAULT_TIMESTAMP
+    return text
+
+
+def timestamp_argument(value: str) -> str:
+    """The ``argparse`` type of ``--log-timestamp``.
+
+    A value that is not one of the four is a **typo**, and a typo in the
+    command line is reported by ``argparse`` as a usage error.
+    """
+    text = str(value).strip().lower()
+    if text not in TIMESTAMP_CHOICES:
+        raise argparse.ArgumentTypeError(
+            f"unknown timestamp {value!r} — use {', '.join(TIMESTAMP_CHOICES)}"
+        )
+    return text
 
 
 # ---------------------------------------------------------------------------
@@ -965,6 +1115,13 @@ def add_logging_arguments(
              "number (default: the log file path itself; 'none' asks for "
              "no second name).",
     )
+    parser.add_argument(
+        "--log-timestamp",
+        type=timestamp_argument,
+        default=resolve_timestamp(values.get("timestamp")),
+        help="How the date and the time are written in the log (default: "
+             "%(default)s). Options: local, utc, epoch, none.",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -974,12 +1131,18 @@ def add_logging_arguments(
 def build_file_handler(
     config: Optional[LogFileConfig],
     level: int = logging.INFO,
+    timestamp: str = DEFAULT_TIMESTAMP,
 ) -> Optional[SymlinkedRotatingFileHandler]:
     """Build the rotating file handler for a resolved configuration.
 
     The handler is **not** attached to the root logger here: the
     orchestrators manage the root logger themselves, and the second
     ``configure_logging()`` call replaces the handlers of the first.
+
+    The handler carries the **formatter of the log line**.  Without it
+    the standard library writes the message and nothing else — no date,
+    no time, no level, no name of the logger — and the file of the TUI
+    cannot be read at all.
 
     Returns ``None`` — with a warning — when the file logging cannot be
     set up.  The caller keeps the stderr handler, and the agent boots.
@@ -1015,6 +1178,7 @@ def build_file_handler(
         return None
 
     handler.setLevel(level)
+    handler.setFormatter(build_formatter(timestamp))
     return handler
 
 
@@ -1024,6 +1188,7 @@ def install_file_logging(
     backup_count: int = DEFAULT_MAX_FILES,
     symlink_path: str | None = None,
     level: int = logging.INFO,
+    timestamp: str = DEFAULT_TIMESTAMP,
 ) -> Optional[SymlinkedRotatingFileHandler]:
     """Attach a rotating file handler to the root logger.
 
@@ -1048,7 +1213,7 @@ def install_file_logging(
             else default_symlink_path(path)
         ),
     )
-    handler = build_file_handler(config, level)
+    handler = build_file_handler(config, level, timestamp)
     if handler is None:
         return None
 

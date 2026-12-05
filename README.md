@@ -990,6 +990,7 @@ Log file: ~/.torvalds/logs/agent.log (rotated at 10485760 bytes, 5 generations k
 | `--log-max-size SIZE` | `TORVALDS_LOG_MAX_SIZE` | `10MB` | The size at which the log is rotated.  `B`, `KB`, `MB`, `GB`. |
 | `--log-max-files N` | `TORVALDS_LOG_MAX_FILES` | `5` | How many generations are kept.  `0` is refused. |
 | `--log-symlink NAME` | `TORVALDS_LOG_SYMLINK` | *the log file path* | A **second** name for the pointer.  The word `none` asks for no second name. |
+| `--log-timestamp WAY` | `TORVALDS_LOG_TIMESTAMP` | `local` | How the date and the time are written: `local`, `utc`, `epoch` or `none`. |
 
 The file logging is **off** until it is asked for, and the flag wins over
 the environment variable.  The file is a **tee**: the stderr handler
@@ -1000,8 +1001,14 @@ answers, and the standard library would create it `0664`.  The size limit
 is **soft**: the file may exceed it by the record that crossed it, because
 a record is never cut in half.
 
-The full documentation — the rotation, the pointer, what degrades and what
-does not — is in [`docs/logging.md`](docs/logging.md).
+Every line of the log carries the date and the time of the record, in
+**ISO 8601**, in the local time of the machine, **with the offset** —
+`2026-12-05T23:40:45+0200`.  The offset is what makes the timestamp
+unambiguous.  `--log-timestamp utc` writes the same moment in UTC, and
+`--log-timestamp epoch` writes the seconds since the epoch.
+
+The full documentation — the rotation, the pointer, the timestamp, what
+degrades and what does not — is in [`docs/logging.md`](docs/logging.md).
 
 ### The Context Window
 
