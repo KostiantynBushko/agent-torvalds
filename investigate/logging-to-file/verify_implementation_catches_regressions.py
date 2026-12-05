@@ -42,16 +42,19 @@ HARNESS = HERE / "verify_logging_to_file.py"
 # (name, invariant, the original text, the broken text)
 DRIFTS: list[tuple[str, str, str, str]] = [
     (
-        "D1 — the symlink points at the rotated file, not at the live one",
+        "D1 — the pointer is never created",
         "L3",
-        "        target = os.path.abspath(self.baseFilename)",
-        "        target = os.path.abspath(self.baseFilename + '.1')",
+        "        for link in self._pointer_paths():\n"
+        "            in_place = self._point_link(link, target) and in_place",
+        "        for link in self._pointer_paths():\n"
+        "            in_place = False",
     ),
     (
-        "D2 — the symlink is not refreshed after a rollover",
+        "D2 — the pointer is not refreshed after a rollover",
         "L3",
-        "        super().doRollover()\n        self.refresh_symlink()",
-        "        super().doRollover()",
+        "        self._create_generation(self._generation)\n"
+        "        self.refresh_symlink()",
+        "        self._create_generation(self._generation)",
     ),
     (
         "D3 — the rotation is disabled",
@@ -66,8 +69,8 @@ DRIFTS: list[tuple[str, str, str, str]] = [
     (
         "D4 — the log file is truncated instead of appended to",
         "L6",
-        "        stream = super()._open()",
-        "        self.mode = 'w'\n        stream = super()._open()",
+        "            self.mode,\n            encoding=self.encoding,",
+        "            'w',\n            encoding=self.encoding,",
     ),
     (
         "D5 — a symlink that cannot be created takes the agent down",
@@ -85,8 +88,8 @@ DRIFTS: list[tuple[str, str, str, str]] = [
     (
         "D6 — the log file is left readable by every account",
         "L6",
-        "            os.chmod(self.baseFilename, self.FILE_MODE)",
-        "            pass",
+        "    FILE_MODE = 0o600",
+        "    FILE_MODE = 0o644",
     ),
     (
         "D7 — the records are swallowed and never reach the file",
@@ -137,17 +140,19 @@ def run_drift(name: str, invariant: str, old: str, new: str) -> bool:
             print("       the harness still passed — the drift was NOT caught")
             return False
 
-        if invariant not in output:
-            print(f"[FAIL] {name}")
-            print(f"       the harness failed, but not on {invariant}")
-            print(output[-2000:])
-            return False
-
         # Which invariants failed, for the record.
         failed = []
         for line in output.splitlines():
             if line.startswith("FAILED:"):
                 failed = line.split(":", 1)[1].strip().split(", ")
+
+        if invariant not in failed:
+            print(f"[FAIL] {name}")
+            print(f"       the harness failed, but not on {invariant}")
+            print(f"       the invariants that failed: {', '.join(failed) or 'none'}")
+            print(output[-2000:])
+            return False
+
         only = "only" if failed == [invariant] else "also"
         print(f"[OK  ] {name}")
         print(f"       caught by {invariant} (failed: {', '.join(failed) or 'none'}; {only} that one)")

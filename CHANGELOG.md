@@ -36,6 +36,28 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+#### The pointer of the log names the file with the highest number
+
+- **The bug** — `RotatingFileHandler` numbers the generations the other
+  way round: the live file becomes `agent.log.1`, so the highest number was
+  the oldest file, and the pointer could only name the unnumbered file.
+
+- **The fix** — the rotation runs upwards: the file with the highest number
+  is written, a rollover creates the next number, and the pointer always
+  names the highest number.
+
+- **The pointer is the log path** — `agent.log` is the pointer and the
+  agent writes through it, so the operator's path follows the rotation.
+  `--log-symlink` gives it a second name.
+
+- **The old layout is taken over**, not thrown away: the files are renamed
+  once, the content kept.  A filesystem that cannot hold a symlink
+  falls back to the old layout, and the operator's path holds.
+
+- **The evidence** — `investigate/log-file-rotation/`: the five invariants
+  of the upwards rotation (R1–R5) against the shipped code, and five
+  deliberate drifts the harness catches.
+
 #### The log is not filled with the debug entries of the parser
 
 - **The bug** — `markdown-it-py` writes a DEBUG line for every block rule
