@@ -31,7 +31,7 @@ from components.state_view import (
     render_forget_hint_markdown,
     render_forgotten_markdown,
 )
-from components.file_logging import LogFileConfig
+from components.file_logging import DEFAULT_TIMESTAMP, LogFileConfig
 from components.tui.layout_manager import (
     apply_pane_visibility,
     build_torvalds_layout,
@@ -173,6 +173,7 @@ class TuiApp:
         chat_history_enabled: bool = True,
         project_manager_enabled: bool = True,
         log_config: Optional[LogFileConfig] = None,
+        timestamp: str = DEFAULT_TIMESTAMP,
         select_session_at_startup: bool = False,
         state_store: Optional[Any] = None,
     ):
@@ -186,6 +187,7 @@ class TuiApp:
         # The log file the agent writes into while the TUI is up.  When
         # it is None the default of the project is used.
         self.log_config = log_config
+        self.timestamp = timestamp
         # The file that carries the state of the panes between the runs.
         # It is None when the TUI remembers nothing -- and that is what
         # the tests of the TUI do, so that they never touch a file of
@@ -303,7 +305,7 @@ class TuiApp:
         # log of the agent goes into the file.  The operator decided on
         # 2026-11-13: the log must go into the file, not be painted over.
         # See components/tui/log_routing.py.
-        with log_to_file(self.log_config):
+        with log_to_file(self.log_config, timestamp=self.timestamp):
             # Create Live display with screen=True (full terminal takeover)
             with Live(
                 self.layout,

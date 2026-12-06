@@ -36,6 +36,79 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+#### The tests of the log read the environment of the operator
+
+- **The bug** — `add_logging_arguments()` read `os.environ` **directly**,
+  while every other function of the module — `resolve_config()`,
+  `resolve_timestamp()` — takes the environment as an argument.  The
+  environment variables of the log are the **default** of the flags, so
+  the shell of the operator changed what the tests saw.
+
+- **What it cost** — the operator set `TORVALDS_LOG_MAX_SIZE=100KB` to
+  watch the rotation, and two tests that check the **default** of the
+  code failed: they read `100KB` where they meant to read `10MB`.  The
+  gate reported them as new failures, and the build could not proceed.
+  The same held for `TORVALDS_LOG_TIMESTAMP` and for the parity test
+  between the two orchestrators.
+
+- **The fix** — `add_logging_arguments()` takes the environment as an
+  argument, like its siblings.  An **empty** environment means *no
+  environment*: the defaults of the code stand, whatever the shell of the
+  operator carries.  The tests that check a default ask for the empty
+  environment, and the tests that check the environment set it.
+
+- **The evidence** — the tests pass with `TORVALDS_LOG_MAX_SIZE=100KB`
+  and with `TORVALDS_LOG_TIMESTAMP=utc` in the environment, and they fail
+  again when the injection is removed.
+
+#### The log of the TUI carries the date and the time
+
+- **The log of the TUI could not be read.**  While the TUI is up, the log
+  goes into a file and never onto the screen — the operator decided on
+  2026-11-13 that the log must go into the file, not be painted over the
+  layout.  The handler of that file was built by `build_file_handler()`,
+  and it carried **no formatter**: the standard library wrote the message
+  and nothing else, so the file held
+
+  ```
+  the log file was rotated
+  ```
+
+  — no date, no time, no level, no name of the logger.  The TUI is the
+  mode the agent spends its time in, and its log could not be read.
+
+- **The handler carries the formatter now.**  `build_file_handler()` sets
+  it, and the file of the TUI holds the same line as the stderr:
+
+  ```
+  2026-12-05T23:40:45+0200 [INFO] components.file_logging: the log file was rotated
+  ```
+
+- **The evidence:** `investigate/log-timestamp/` — the report and the
+  probe.
+
+#### The pointer of the log names the file with the highest number
+
+- **The bug** — `RotatingFileHandler` numbers the generations the other
+  way round: the live file becomes `agent.log.1`, so the highest number was
+  the oldest file, and the pointer could only name the unnumbered file.
+
+- **The fix** — the rotation runs upwards: the file with the highest number
+  is written, a rollover creates the next number, and the pointer always
+  names the highest number.
+
+- **The pointer is the log path** — `agent.log` is the pointer and the
+  agent writes through it, so the operator's path follows the rotation.
+  `--log-symlink` gives it a second name.
+
+- **The old layout is taken over**, not thrown away: the files are renamed
+  once, the content kept.  A filesystem that cannot hold a symlink
+  falls back to the old layout, and the operator's path holds.
+
+- **The evidence** — `investigate/log-file-rotation/`: the five invariants
+  of the upwards rotation (R1–R5) against the shipped code, and five
+  deliberate drifts the harness catches.
+
 #### The log is not filled with the debug entries of the parser
 
 - **The bug** — `markdown-it-py` writes a DEBUG line for every block rule
@@ -1633,6 +1706,44 @@ All notable changes to this project are documented in this file.
   probe `investigate/ollama-body-error-retry/probe_body_error_retry.py`.
 
 ### Changed
+
+#### The timestamp of the log is ISO 8601, with the offset
+
+- **The timestamp of the log carried no offset.**  The format of the log
+  was the default of the standard library, `%(asctime)s`, and the default
+  writes the local time of the machine without saying which zone it is in.
+  The same instant was three different strings on three machines, and the
+  hour that happens twice a year — when the clocks go back — was written
+  **twice with the same string**, an hour apart.
+
+- **The timestamp is ISO 8601 now, with the offset:**
+
+  ```
+  2026-12-05T23:40:45+0200 [INFO] components.file_logging: the log file was rotated
+  ```
+
+  It costs **one byte more per line** — 25 against 24 — and it is **not
+  slower**: 1.67 µs per record against 1.86 µs.
+
+- **The operator chooses the way it is written.**  The format was the
+  only part of the log line that could not be touched; it is a setting of
+  the `[logging]` section now, with the environment variable
+  `TORVALDS_LOG_TIMESTAMP` and the flag `--log-timestamp`:
+
+  | value | the timestamp |
+  |---|---|
+  | `local` | `2026-12-05T23:40:45+0200` — the default |
+  | `utc` | `2026-12-05T21:40:45Z` |
+  | `epoch` | `1796506845.028658` |
+  | `none` | no timestamp at all |
+
+  A value that is not one of the four **degrades** to `local` and says so
+  in the log: the timestamp is how the log *looks*, and a log that does
+  not look the way the operator asked for is better than an agent that
+  does not start.
+
+- **The evidence:** `investigate/log-timestamp/` — the report and the
+  probe.
 
 #### The pane of the processes is called *Processes Monitoring*
 

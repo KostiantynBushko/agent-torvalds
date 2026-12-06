@@ -2,8 +2,8 @@
 
 The agent logs to **stderr** by default, and that is all it does. This
 document is about the second option: writing the log into a **file**, with
-a **rotation** at a predefined size and a **symlink to the current log
-file** next to the rotated ones.
+a **rotation** at a predefined size and a **pointer** that always names
+the file with the highest number.
 
 The operator asked for it on 2026-10-27:
 
@@ -20,7 +20,7 @@ The operator asked for it on 2026-10-27:
 3. [The flags](#3-the-flags)
 4. [The environment variables](#4-the-environment-variables)
 5. [The size limit](#5-the-size-limit)
-6. [The symlink](#6-the-symlink)
+6. [The pointer](#6-the-pointer)
 7. [The file mode](#7-the-file-mode)
 8. [The tee](#8-the-tee)
 9. [What degrades and what does not](#9-what-degrades-and-what-does-not)
@@ -29,6 +29,7 @@ The operator asked for it on 2026-10-27:
 12. [The size of the context](#12-the-size-of-the-context)
 13. [The process monitor](#13-the-process-monitor)
 14. [What is not in the log](#14-what-is-not-in-the-log)
+15. [The timestamp of the log](#15-the-timestamp-of-the-log)
 
 ---
 
@@ -60,14 +61,22 @@ for is a file nobody cleans up.
 
 ```
 ~/.torvalds/logs/
-├── agent.log                    the current log file — a real file
-├── agent-current.log -> agent.log  the symlink to the current log file
-├── agent.log.1                  the previous generation
+├── agent.log -> agent.log.5     the pointer — it names the newest file
+├── agent.log.1                  the oldest generation
 ├── agent.log.2
 ├── agent.log.3
 ├── agent.log.4
-└── agent.log.5
+└── agent.log.5                  the file that is written now
 ```
+
+The **number of a file says how recent it is**: the file with the
+highest number is the one that is being written, and the pointer always
+names it.  A rollover creates the file with the **next** number — the
+numbers count upwards.
+
+The pointer sits at the path the operator named, so the path they
+already use follows the rotation.  `--log-symlink` gives it a **second**
+name, for the operator who wants one of their own next to it.
 
 The directory follows the convention the project already uses:
 `~/.torvalds/chat_manager.db` for the chat history and
@@ -86,10 +95,11 @@ The whole directory is created on demand; the *log file* inside it is
 | Flag | Default | What it does |
 |---|---|---|
 | `--log-file PATH` | *off* | The log file. A bare name goes into the log directory. |
-| `--log-dir DIR` | `~/.torvalds/logs` | The directory that holds the log, the symlink and the rotated files. |
+| `--log-dir DIR` | `~/.torvalds/logs` | The directory that holds the log, the pointer and the rotated files. |
 | `--log-max-size SIZE` | `10MB` | The size at which the log is rotated. |
 | `--log-max-files N` | `5` | How many generations are kept. `0` is refused. |
-| `--log-symlink NAME` | `<stem>-current.log` | The name of the symlink.  The word `none` turns the pointer off. |
+| `--log-symlink NAME` | *the log file path* | A **second** name for the pointer.  The word `none` asks for no second name. |
+| `--log-timestamp WAY` | `local` | How the date and the time are written: `local`, `utc`, `epoch` or `none`.  See §15. |
 
 The flags exist in **both** orchestrators — `agent-torvalds.py` and
 `agent-torvalds-mw.py` — and their defaults are pinned by the parity test.
@@ -107,7 +117,8 @@ is used as it is; a **bare name** goes into `--log-dir`.
 | `TORVALDS_LOG_DIR` | `--log-dir` | `~/.torvalds/logs` |
 | `TORVALDS_LOG_MAX_SIZE` | `--log-max-size` | `10MB` |
 | `TORVALDS_LOG_MAX_FILES` | `--log-max-files` | `5` |
-| `TORVALDS_LOG_SYMLINK` | `--log-symlink` | `<stem>-current.log` |
+| `TORVALDS_LOG_SYMLINK` | `--log-symlink` | *the log file path* |
+| `TORVALDS_LOG_TIMESTAMP` | `--log-timestamp` | `local` |
 
 The variables matter for the runs the agent does not start itself — a
 `systemd` unit, a `supervisord` program, a shell profile.
@@ -123,6 +134,36 @@ TORVALDS_LOG_FILE=agent.log python agent-torvalds.py
 # ... and the flag overrides the environment.
 TORVALDS_LOG_FILE=agent.log python agent-torvalds.py --log-file other.log
 ```
+
+### A small size, to watch the rotation
+
+The rotation is easiest to see with a **small** limit — the log turns
+over every few seconds instead of every few megabytes:
+
+```bash
+# The log rotates at 100KB and keeps five generations.
+TORVALDS_LOG_MAX_SIZE=100KB python agent-torvalds.py --log-file agent.log
+
+# The same, for one run.
+python agent-torvalds.py --log-file agent.log --log-max-size 100KB
+```
+
+The directory then holds five files of about 100KB each, and the pointer
+names the newest one:
+
+```
+~/.torvalds/logs/
+├── agent.log -> agent.log.5     the pointer — it names the newest file
+├── agent.log.1
+├── agent.log.2
+├── agent.log.3
+├── agent.log.4
+└── agent.log.5                  the file that is written now
+```
+
+The limit is **soft**: the file that is written may exceed it by the
+record that crossed it, so the generations are a little over the size
+that was asked for.
 
 ---
 
@@ -161,29 +202,66 @@ bytes over.
 
 ---
 
-## 6. The symlink
+## 6. The pointer
 
-The symlink points at the **path** of the live log file, not at its inode.
-That single decision is what makes the whole thing work.
+The pointer is a symlink that always names the file with the **highest**
+number — the file that is being written.
 
-`RotatingFileHandler.doRollover()` renames `agent.log` to `agent.log.1`
-and then reopens `agent.log`. **The path does not change — the file at it
-does.** A symlink to `agent.log` is therefore valid at every moment,
-before and after every rotation, and it never has to be re-pointed. A
-symlink to an *inode* would have been dangling for an instant at every
+The rotation runs **upwards**.  The standard handler numbers the
+generations the other way round: it renames the live file to
+`agent.log.1` and shifts the rest up, so the *highest* number is the
+*oldest* file and the live file is the one without a number.  Here a
+rollover creates the file with the **next** number instead, and the
+number of a file says how recent it is.
+
+The pointer sits at the path the operator named — `agent.log` — and the
+generations are numbered next to it.  The operator does not have to
+learn a second name for the log: the path they already use follows the
 rotation.
 
-The symlink is created **atomically**: the new link is built beside the
+The agent writes **through** the pointer, so the path it writes to never
+changes — the pointer is re-pointed at the new file and the stream is
+reopened.  The file the agent has open is the file the pointer names.
+
+The pointer is created **atomically**: the new link is built beside the
 old one and moved into place with `os.replace()`, so a reader never sees a
 half-written link.
 
-The one thing that does need maintenance is a symlink somebody deleted
+The one thing that does need maintenance is a pointer somebody deleted
 while the agent was running. The handler re-asserts it after every
 rollover, so it comes back.
 
 ```bash
 # Follow the current log, whatever generation it is.
-tail -f ~/.torvalds/logs/agent-current.log
+tail -f ~/.torvalds/logs/agent.log
+```
+
+A directory of the **previous** layout is taken over, not thrown away:
+the files are renamed once and the content is not touched.  The old live
+file held the newest records, so it becomes the highest number.
+
+### When the filesystem cannot hold a symlink
+
+The pointer is a symlink, and a filesystem that cannot hold one — Windows
+without the symlink privilege, some network mounts — **degrades**: the
+base path holds the log itself, and the generations are numbered the way
+the previous version numbered them:
+
+```
+~/.torvalds/logs/
+├── agent.log                    the live log file — a real file
+├── agent.log.1                  the previous generation
+└── agent.log.2 ...
+```
+
+The path the operator named keeps working — `tail -f
+~/.torvalds/logs/agent.log` still follows the log.  The agent says so
+once, at startup:
+
+```
+the log directory ~/.torvalds/logs cannot hold a symlink — the log stays
+at ~/.torvalds/logs/agent.log and the generations are numbered the way the
+previous version numbered them
 ```
 
 ---
@@ -222,7 +300,7 @@ take the agent down.
 |---|---|
 | The log directory cannot be created | A warning, the stderr logging continues, the agent boots. |
 | The log file cannot be opened | A warning, the stderr logging continues, the agent boots. |
-| The symlink cannot be created (Windows without the symlink privilege, a filesystem without symlinks) | A warning, the file logging continues. The symlink is a convenience, not the log. |
+| The pointer cannot be created (Windows without the symlink privilege, a filesystem without symlinks) | A warning, the file logging continues **at the path the operator named**: the base path holds the log itself and the generations are numbered the way the previous version numbered them. |
 | The size cannot be parsed | The agent **stops** with the message. A typo is not a degradation. |
 | `--log-max-files 0` | The agent **stops** with the message. Zero generations means no rotation at all, and the file grows until the disk is full. |
 
@@ -234,7 +312,8 @@ take the agent down.
 |---|---|
 | **Multi-process** | `RotatingFileHandler` has no cross-process lock. Two agents writing to the *same* log file can lose records at the moment of the rotation. Give every agent process its own `--log-file`, or a name that carries the PID. |
 | **The size limit is soft** | The live file can exceed the limit by the record that crossed it. A record is never cut in half. |
-| **No compression** | The rotated files are plain text. The disk use is already bounded by `size × (files + 1)`. |
+| **No symlink, no pointer** | A filesystem that cannot hold a symlink falls back to the layout of the previous version: the base path holds the log and the generations are numbered the other way round. The log keeps working; the pointer does not exist. |
+| **No compression** | The rotated files are plain text. The disk use is already bounded by `size × files` — the live file is one of the generations. |
 | **No time-based rotation** | The rotation is by size only — that is what was asked for. |
 | **The log is not redacted** | It carries the prompts, the tool output and the answers. The file is `0600` and it stays in the user's home directory. |
 
@@ -258,6 +337,19 @@ take the agent down.
 
 The investigation that started all of this — the report, the prototype and
 the proofs — is in `investigate/logging-to-file/`.
+
+The rotation that counts **upwards** — the report, the probe and the
+proofs — is in `investigate/log-file-rotation/`:
+
+```bash
+# The invariants of the upwards rotation.
+.venv/bin/python \
+    investigate/log-file-rotation/verify_log_rotation.py
+
+# The drift proof.
+.venv/bin/python \
+    investigate/log-file-rotation/verify_implementation_catches_regressions.py
+```
 
 ---
 
@@ -402,3 +494,64 @@ louder than the agent itself.
 `llama_index` is **not** lowered.  Its loggers describe the workflow of
 the agent, and they are what the user reads when the agent
 misbehaves.
+
+---
+
+## 15. The timestamp of the log
+
+Every line of the log carries the date and the time of the record:
+
+```
+2026-12-05T23:40:45+0200 [INFO] components.file_logging: the log file was rotated
+```
+
+The timestamp is **ISO 8601**, in the **local time of the machine**, with
+the **offset**.  The offset is what makes it unambiguous: without it the
+same instant is three different strings on three machines, and the hour
+that happens twice a year — when the clocks go back — is written twice
+with the same string, an hour apart.
+
+The timestamp is the moment the **record was made**, not the moment it was
+written.  A record that waits in a queue keeps the moment it was created.
+
+### The ways it can be written
+
+| value | the timestamp | when |
+|---|---|---|
+| `local` | `2026-12-05T23:40:45+0200` | **the default** — the time of the operator, with the offset |
+| `utc` | `2026-12-05T21:40:45Z` | one zone for every machine; the log of two machines joins |
+| `epoch` | `1796506845.028658` | the smallest and the fastest; for a machine that reads the log |
+| `none` | — | no timestamp at all; the log is 24 % smaller |
+
+It is a **setting of the configuration file**:
+
+```toml
+[logging]
+timestamp = "local"
+```
+
+The environment variable `TORVALDS_LOG_TIMESTAMP` overrides the file, and
+the flag `--log-timestamp` overrides both:
+
+```bash
+torvalds --log-timestamp utc
+```
+
+A value that is not one of the four **degrades** to `local` and says so in
+the log: the timestamp is how the log *looks*, and a log that does not look
+the way the operator asked for is better than an agent that does not start.
+
+### The cost
+
+The timestamp is 24 bytes of a 99-character line — a quarter of the log —
+and 2.40 MB of every 10 MB generation.  The offset costs **one byte more**
+per line.  The measurement is in `investigate/log-timestamp/`.
+
+### The log of the TUI
+
+While the TUI is up, the log goes into a file and never onto the screen
+(§8).  That file carries the **same line** as the stderr — the date, the
+time, the level and the name of the logger.  It did not, until the
+formatter was given to the handler of the file: without it the standard
+library wrote the message and nothing else, and the log of the TUI could
+not be read at all.

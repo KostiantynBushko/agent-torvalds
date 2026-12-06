@@ -197,32 +197,48 @@ render_effective_markdown(config)          # the TUI
 ---
 
 ### `file_logging.py`
-The rotating log file and the symlink to the current one.
+The rotating log file and the pointer to the current one.
 
 **Purpose:** Lets the agent write its log into a file, rotated at a
-predefined size, with a symlink to the current log file next to the
-rotated generations.
+predefined size, with a pointer that always names the file with the
+highest number.
 
 **Features:**
 - `RotatingFileHandler` from the **standard library** — the subclass adds
-  the symlink and the file mode (`0600`); a plain `FileHandler` would
+  the pointer and the file mode (`0600`); a plain `FileHandler` would
   never rotate, and the file would grow until the disk was full
-- The symlink points at the **path** of the live log file, not at its
-  inode, so it survives every rotation untouched
+- The rotation runs **upwards**: the file with the **highest** number is
+  the one that is written, and the pointer always names it, so the number
+  of a file says how recent it is
+- The agent writes **through** the pointer, so the path it writes to
+  never changes — the pointer is re-pointed and the stream reopened
+- A directory of the **previous** layout is taken over, not thrown away:
+  the files are renamed once and the content is not touched
 - The size is written the way an operator writes it — `10MB`, `512K`,
   `1G` — and an unknown unit is reported rather than ignored
+- Every function that reads the environment takes it as an argument, so
+  the tests check the defaults of the code and not the defaults of the
+  machine they run on
 - The file logging is **off by default**, and it is a **tee**: the
   stderr handler stays
+- Every line carries the date and the time in **ISO 8601**, in the local
+  time of the machine, **with the offset** — and the handler of the file
+  carries the same formatter as the stderr, so the log of the TUI is the
+  same line as the log of the terminal
 - A missing feature **degrades**: a directory that cannot be created, a
-  file that cannot be opened and a symlink that cannot be created each
-  warn and let the agent boot
+  file that cannot be opened and a pointer that cannot be created each
+  warn and let the agent boot — and a filesystem without symlinks falls
+  back to the layout of the previous version, so the path the operator
+  named keeps holding the log
 
 **Usage:**
 ```python
 from components.file_logging import (
-    add_logging_arguments,   # the five flags of the command line
+    add_logging_arguments,   # the flags of the command line
     build_file_handler,      # the handler, or None when it degrades
+    build_formatter,         # the formatter of the line of the log
     resolve_config,          # the flags and the environment -> a config
+    resolve_timestamp,       # the way the timestamp is written
 )
 
 # in parse_args():
@@ -230,7 +246,7 @@ add_logging_arguments(parser)
 
 # in main(), after the arguments are parsed:
 config = resolve_config(log_file=args.log_file, log_dir=args.log_dir)
-handler = build_file_handler(config, logging.INFO)
+handler = build_file_handler(config, logging.INFO, args.log_timestamp)
 ```
 
 See [`docs/logging.md`](../docs/logging.md) for the full documentation.

@@ -54,6 +54,27 @@ class TestMultiWindowCLIParity(unittest.TestCase):
         with patch.object(sys, "argv", ["agent-torvalds-mw.py"] + argv):
             return mw.parse_args()
 
+    def _parse_without_the_log_environment(self, argv):
+        """Parse arguments with an environment that carries no log setting.
+
+        The orchestrators read the environment of the operator as the
+        default of the flags of the log, and the shell of the operator
+        carries them: a test that checks the default of the code must
+        not read the environment of the machine it runs on.
+        """
+        names = (
+            "TORVALDS_LOG_MAX_SIZE",
+            "TORVALDS_LOG_MAX_FILES",
+            "TORVALDS_LOG_TIMESTAMP",
+        )
+        saved = {name: os.environ.pop(name, None) for name in names}
+        try:
+            return self._parse(argv)
+        finally:
+            for name, value in saved.items():
+                if value is not None:
+                    os.environ[name] = value
+
     def test_select_flag_exists(self):
         args = self._parse(["--select"])
         self.assertTrue(args.select)
@@ -123,6 +144,13 @@ class TestMultiWindowCLIParity(unittest.TestCase):
         self.assertEqual(args.log_max_size, 20 * 1024 * 1024)
         self.assertEqual(args.log_max_files, 3)
         self.assertEqual(args.log_symlink, "current.log")
+
+    def test_the_timestamp_flag(self):
+        """Both orchestrators must write the timestamp the same way."""
+        args = self._parse_without_the_log_environment([])
+        self.assertEqual(args.log_timestamp, "local")
+        args = self._parse(["--log-timestamp", "utc"])
+        self.assertEqual(args.log_timestamp, "utc")
 
     def test_the_file_logging_is_off_by_default(self):
         args = self._parse([])

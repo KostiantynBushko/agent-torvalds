@@ -11,7 +11,8 @@ What is pinned here:
 - the resolution — the flags win over the environment, and the file
   logging is **off** until it is asked for;
 - the handler — the records reach the file, the file is private (0600),
-  the rotation is real and bounded, and the symlink follows the live file;
+  the rotation is real and bounded, and the pointer names the file with
+  the **highest** number;
 - the degradation — a directory that cannot be created, a file that
   cannot be opened and a symlink that cannot be created degrade the
   feature, they never take the agent down;
@@ -27,6 +28,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 # Ensure the repository root is on the path
 ROOT = Path(__file__).resolve().parent.parent
@@ -36,19 +38,30 @@ from components.file_logging import (  # noqa: E402
     DEFAULT_LOG_DIR,
     DEFAULT_MAX_FILES,
     DEFAULT_MAX_SIZE,
+    DEFAULT_TIMESTAMP,
     ENV_LOG_DIR,
     ENV_LOG_FILE,
     ENV_LOG_MAX_FILES,
     ENV_LOG_MAX_SIZE,
     ENV_LOG_SYMLINK,
+    ENV_LOG_TIMESTAMP,
+    LOG_DATE_FORMAT,
+    TIMESTAMP_CHOICES,
+    TIMESTAMP_EPOCH,
+    TIMESTAMP_LOCAL,
+    TIMESTAMP_NONE,
+    TIMESTAMP_UTC,
     LogFileConfig,
     SymlinkedRotatingFileHandler,
     add_logging_arguments,
     build_file_handler,
+    build_formatter,
     parse_size,
     positive_int,
     resolve_config,
+    resolve_timestamp,
     size_argument,
+    timestamp_argument,
 )
 
 
@@ -212,11 +225,12 @@ class TestResolveConfig(TempDirCase):
         config = resolve_config(log_file=str(target), environ={})
         self.assertEqual(config.log_file, target)
 
-    def test_the_default_symlink_sits_next_to_the_log_file(self):
+    def test_the_default_pointer_is_the_log_file_itself(self):
+        """The pointer is the log file path — the name the operator knows."""
         config = resolve_config(
             log_file="agent.log", log_dir=str(self.tmp), environ={}
         )
-        self.assertEqual(config.symlink, self.tmp / "agent-current.log")
+        self.assertEqual(config.symlink, self.tmp / "agent.log")
 
     def test_a_named_symlink_sits_next_to_the_log_file(self):
         config = resolve_config(
@@ -273,8 +287,8 @@ class TestResolveConfig(TempDirCase):
                 log_file="agent.log", environ={ENV_LOG_MAX_FILES: "0"}
             )
 
-    def test_the_symlink_can_be_turned_off(self):
-        """The word "none" is the explicit way to ask for no pointer."""
+    def test_the_second_pointer_can_be_turned_off(self):
+        """The word "none" is the explicit way to ask for no second name."""
         config = resolve_config(
             log_file="agent.log",
             log_dir=str(self.tmp),
@@ -290,7 +304,7 @@ class TestResolveConfig(TempDirCase):
             log_dir=str(self.tmp),
             environ={ENV_LOG_SYMLINK: ""},
         )
-        self.assertEqual(config.symlink, self.tmp / "agent-current.log")
+        self.assertEqual(config.symlink, self.tmp / "agent.log")
 
     def test_the_default_log_directory_is_the_convention_of_the_project(self):
         self.assertEqual(DEFAULT_LOG_DIR, "~/.torvalds/logs")
@@ -308,11 +322,20 @@ class TestTheHandler(TempDirCase):
             log_file=self.tmp / name,
             max_bytes=kwargs.pop("max_bytes", 10 * 1024 * 1024),
             backup_count=kwargs.pop("backup_count", 5),
-            symlink=self.tmp / kwargs.pop("symlink", "agent-current.log"),
+            symlink=self.tmp / kwargs.pop("symlink", "agent.log"),
         )
         handler = build_file_handler(config, logging.INFO)
         self.assertIsNotNone(handler)
         return handler
+
+    def _numbers(self) -> list[int]:
+        """The numbers of the generations that are in the directory."""
+        found = []
+        for path in self.tmp.glob("agent.log.*"):
+            suffix = path.name.rsplit(".", 1)[-1]
+            if suffix.isdigit():
+                found.append(int(suffix))
+        return sorted(found)
 
     def test_the_file_is_created_and_receives_the_records(self):
         handler = self._handler()
@@ -347,6 +370,52 @@ class TestTheHandler(TempDirCase):
         # crossed it, but not by a whole file's worth.
         self.assertLessEqual(live, 4096 * 2)
 
+    def test_the_pointer_names_the_file_with_the_highest_number(self):
+        """The invariant of the issue — the pointer names the newest file."""
+        handler = self._handler(max_bytes=4096, backup_count=3)
+        logger = _isolated_logger("t2b")
+        logger.addHandler(handler)
+
+        _write(logger, 200)
+        handler.flush()
+
+        numbers = self._numbers()
+        self.assertTrue(numbers, "the file was not rotated")
+        target = os.readlink(self.tmp / "agent.log")
+        self.assertEqual(
+            os.path.basename(target),
+            f"agent.log.{max(numbers)}",
+            "the pointer does not name the file with the highest number",
+        )
+
+    def test_the_file_being_written_is_the_one_with_the_highest_number(self):
+        """The logging goes into the file with the higher number."""
+        handler = self._handler(max_bytes=4096, backup_count=3)
+        logger = _isolated_logger("t2c")
+        logger.addHandler(handler)
+
+        _write(logger, 200)
+        handler.flush()
+
+        numbers = self._numbers()
+        live = self.tmp / f"agent.log.{max(numbers)}"
+        self.assertTrue(live.exists(), "the newest generation is not there")
+        self.assertGreater(live.stat().st_size, 0, "nothing was written to it")
+
+    def test_the_numbers_count_upwards(self):
+        """A rollover creates the file with the *next* number."""
+        handler = self._handler(max_bytes=4096, backup_count=3)
+        logger = _isolated_logger("t2d")
+        logger.addHandler(handler)
+
+        _write(logger, 200)
+        handler.flush()
+
+        numbers = self._numbers()
+        # The numbers are consecutive: the newest is the highest, and the
+        # oldest is the lowest.
+        self.assertEqual(numbers, list(range(numbers[0], numbers[0] + len(numbers))))
+
     def test_no_more_than_the_limit_of_generations_are_kept(self):
         handler = self._handler(max_bytes=2048, backup_count=3)
         logger = _isolated_logger("t3")
@@ -357,17 +426,17 @@ class TestTheHandler(TempDirCase):
 
         self.assertLessEqual(len(list(self.tmp.glob("agent.log.*"))), 3)
 
-    def test_the_symlink_exists_and_resolves_to_the_live_file(self):
+    def test_the_pointer_exists_and_resolves_to_the_live_file(self):
         handler = self._handler()
-        link = self.tmp / "agent-current.log"
+        link = self.tmp / "agent.log"
         self.assertTrue(link.is_symlink())
         self.assertEqual(os.path.realpath(link), os.path.realpath(self.tmp / "agent.log"))
 
-    def test_the_symlink_survives_a_rotation(self):
+    def test_the_pointer_survives_a_rotation(self):
         handler = self._handler(max_bytes=4096, backup_count=3)
         logger = _isolated_logger("t4")
         logger.addHandler(handler)
-        link = self.tmp / "agent-current.log"
+        link = self.tmp / "agent.log"
 
         inode_before = os.stat(self.tmp / "agent.log").st_ino
         _write(logger, 200)
@@ -377,11 +446,11 @@ class TestTheHandler(TempDirCase):
         self.assertNotEqual(inode_before, inode_after, "the file was not rotated")
         self.assertEqual(os.path.realpath(link), os.path.realpath(self.tmp / "agent.log"))
 
-    def test_the_symlink_comes_back_after_it_was_deleted(self):
+    def test_the_pointer_comes_back_after_it_was_deleted(self):
         handler = self._handler(max_bytes=4096, backup_count=3)
         logger = _isolated_logger("t5")
         logger.addHandler(handler)
-        link = self.tmp / "agent-current.log"
+        link = self.tmp / "agent.log"
 
         os.remove(link)
         _write(logger, 200)
@@ -390,7 +459,7 @@ class TestTheHandler(TempDirCase):
         self.assertTrue(link.is_symlink())
         self.assertEqual(os.path.realpath(link), os.path.realpath(self.tmp / "agent.log"))
 
-    def test_a_symlink_that_cannot_be_created_does_not_stop_the_logging(self):
+    def test_a_pointer_that_cannot_be_created_does_not_stop_the_logging(self):
         config = LogFileConfig(
             log_file=self.tmp / "agent.log",
             max_bytes=4096,
@@ -443,6 +512,98 @@ class TestTheHandler(TempDirCase):
         self.assertIn("record 0000", content)
 
 
+class TestTheMigration(TempDirCase):
+    """A directory of the old layout is taken over, not thrown away."""
+
+    def _old_layout(self) -> None:
+        """The layout of the previous version: the live file at the base."""
+        (self.tmp / "agent.log").write_text("live\n", encoding="utf-8")
+        for number in (1, 2, 3, 4):
+            (self.tmp / f"agent.log.{number}").write_text(
+                f"generation {number}\n", encoding="utf-8"
+            )
+
+    def _handler(self) -> SymlinkedRotatingFileHandler:
+        config = LogFileConfig(
+            log_file=self.tmp / "agent.log",
+            max_bytes=4096,
+            backup_count=4,
+            symlink=self.tmp / "agent.log",
+        )
+        handler = build_file_handler(config, logging.INFO)
+        self.assertIsNotNone(handler)
+        return handler
+
+    def test_the_old_layout_is_renumbered(self):
+        """The numbers count upwards, so the old ones are reversed."""
+        self._old_layout()
+        handler = self._handler()
+        handler.close()
+
+        # The old live file held the newest records: it is the highest
+        # number now.
+        numbers = sorted(
+            int(p.name.rsplit(".", 1)[-1])
+            for p in self.tmp.glob("agent.log.*")
+            if p.name.rsplit(".", 1)[-1].isdigit()
+        )
+        self.assertTrue(numbers)
+        newest = self.tmp / f"agent.log.{max(numbers)}"
+        self.assertEqual(newest.read_text(encoding="utf-8"), "live\n")
+
+    def test_the_content_is_not_touched(self):
+        """The migration renames the files — it does not rewrite them."""
+        self._old_layout()
+        handler = self._handler()
+        handler.close()
+
+        content = sorted(
+            p.read_text(encoding="utf-8")
+            for p in self.tmp.glob("agent.log.*")
+            if p.name.rsplit(".", 1)[-1].isdigit()
+        )
+        self.assertEqual(
+            content,
+            ["generation 1\n", "generation 2\n", "generation 3\n", "live\n"],
+        )
+
+    def test_the_pointer_names_the_newest_file_after_the_migration(self):
+        self._old_layout()
+        handler = self._handler()
+        handler.close()
+
+        numbers = [
+            int(p.name.rsplit(".", 1)[-1])
+            for p in self.tmp.glob("agent.log.*")
+            if p.name.rsplit(".", 1)[-1].isdigit()
+        ]
+        target = os.readlink(self.tmp / "agent.log")
+        self.assertEqual(os.path.basename(target), f"agent.log.{max(numbers)}")
+
+    def test_an_interrupted_migration_is_finished(self):
+        """A run that died halfway leaves a staging directory behind."""
+        self._old_layout()
+        staging = self.tmp / "agent.log.migrating.4"
+        staging.mkdir()
+        os.replace(self.tmp / "agent.log", staging / "live")
+        for number in (1, 2, 3, 4):
+            os.replace(
+                self.tmp / f"agent.log.{number}",
+                staging / f"generation.{number}",
+            )
+
+        handler = self._handler()
+        handler.close()
+
+        self.assertFalse(staging.exists(), "the staging directory is still there")
+        content = sorted(
+            p.read_text(encoding="utf-8")
+            for p in self.tmp.glob("agent.log.*")
+            if p.name.rsplit(".", 1)[-1].isdigit()
+        )
+        self.assertIn("live\n", content)
+
+
 class TestTheDegradation(TempDirCase):
     """A missing feature degrades — it never takes the agent down."""
 
@@ -460,6 +621,57 @@ class TestTheDegradation(TempDirCase):
 
     def test_no_configuration_means_no_handler(self):
         self.assertIsNone(build_file_handler(None, logging.INFO))
+
+    def test_a_directory_that_cannot_hold_a_symlink_keeps_the_log_in_place(self):
+        """The operator's path holds the log even without a pointer.
+
+        A filesystem that cannot hold a symlink (Windows without the
+        symlink privilege) must not take the path the operator named
+        away: the base path holds the log itself, and the generations
+        are numbered the way the previous version numbered them.
+        """
+        log_file = self.tmp / "agent.log"
+        config = LogFileConfig(
+            log_file=log_file,
+            max_bytes=4096,
+            backup_count=3,
+            symlink=log_file,
+        )
+
+        with mock.patch("os.symlink", side_effect=OSError("no symlinks here")):
+            handler = build_file_handler(config, logging.INFO)
+            self.assertIsNotNone(handler, "the handler must still be installed")
+
+            logger = _isolated_logger("t8")
+            logger.addHandler(handler)
+            _write(logger, 10)
+            handler.flush()
+
+            self.assertTrue(log_file.exists(), "the log file is not there")
+            content = log_file.read_text(encoding="utf-8")
+            self.assertIn("record 0000", content)
+            self.assertFalse(log_file.is_symlink(), "the base is a plain file")
+
+    def test_the_rotation_still_happens_without_a_symlink(self):
+        """The degraded layout rotates — the generations are numbered the old way."""
+        log_file = self.tmp / "agent.log"
+        config = LogFileConfig(
+            log_file=log_file,
+            max_bytes=4096,
+            backup_count=3,
+            symlink=log_file,
+        )
+
+        with mock.patch("os.symlink", side_effect=OSError("no symlinks here")):
+            handler = build_file_handler(config, logging.INFO)
+            logger = _isolated_logger("t9")
+            logger.addHandler(handler)
+            _write(logger, 200)
+            handler.flush()
+
+            rotated = sorted(p.name for p in self.tmp.glob("agent.log.*"))
+            self.assertTrue(rotated, "the file was not rotated")
+            self.assertTrue(log_file.exists(), "the log file is not there")
 
 
 # ---------------------------------------------------------------------------
@@ -503,7 +715,7 @@ class TestTheTee(TempDirCase):
             log_file=self.tmp / "agent.log",
             max_bytes=4096,
             backup_count=3,
-            symlink=self.tmp / "agent-current.log",
+            symlink=self.tmp / "agent.log",
         )
         self._configure(config)
         root = logging.getLogger()
@@ -531,7 +743,7 @@ class TestTheTee(TempDirCase):
             log_file=self.tmp / "agent.log",
             max_bytes=4096,
             backup_count=3,
-            symlink=self.tmp / "agent-current.log",
+            symlink=self.tmp / "agent.log",
         )
         self._configure(config)
         logging.getLogger("tee").info("the record that has to be in both places")
@@ -553,11 +765,18 @@ class TestTheCommandLine(unittest.TestCase):
         import argparse
 
         parser = argparse.ArgumentParser()
-        add_logging_arguments(parser)
+        add_logging_arguments(parser, environ=environ)
         return parser
 
     def test_the_defaults(self):
-        args = self._parser().parse_args([])
+        """The defaults of the code — not the defaults of the machine.
+
+        The environment of the operator is read as the default of the
+        flags, and the shell of the operator carries them: a test that
+        checks the default of the code must not read the environment of
+        the machine it runs on.
+        """
+        args = self._parser(environ={}).parse_args([])
         self.assertIsNone(args.log_file)
         self.assertIsNone(args.log_dir)
         self.assertIsNone(args.log_symlink)
@@ -613,6 +832,191 @@ class TestTheCommandLine(unittest.TestCase):
         finally:
             os.environ.clear()
             os.environ.update(saved)
+
+
+class TestTheTimestamp(unittest.TestCase):
+    """The date and the time of the log.
+
+    The measurement behind this is in ``investigate/log-timestamp/``:
+    the log of the stderr already carried a date and a time, and the
+    question was what it should say.  The answer is ISO 8601, in the
+    local time of the machine, **with the offset** — the offset is what
+    makes the timestamp unambiguous.
+
+    The log of the TUI carried **no** timestamp at all: the handler of
+    that file had no formatter, so the standard library wrote the
+    message and nothing else.
+    """
+
+    def _record(self, created: float = 1764844496.0):
+        """A record with a fixed moment, so the output is stable."""
+        record = logging.LogRecord(
+            name="components.file_logging",
+            level=logging.INFO,
+            pathname="/opt/torvalds/components/file_logging.py",
+            lineno=42,
+            msg="the log file was rotated",
+            args=None,
+            exc_info=None,
+        )
+        record.created = created
+        record.msecs = (created - int(created)) * 1000
+        return record
+
+    def _line(self, timestamp: str, created: float = 1764844496.0) -> str:
+        return build_formatter(timestamp).format(self._record(created))
+
+    # -- the four ways ----------------------------------------------------
+
+    def test_the_default_is_the_local_time_with_the_offset(self):
+        self.assertEqual(DEFAULT_TIMESTAMP, TIMESTAMP_LOCAL)
+        line = self._line(TIMESTAMP_LOCAL)
+        self.assertRegex(line, r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{4} ")
+        self.assertIn("[INFO] components.file_logging: the log file was rotated", line)
+
+    def test_the_utc_carries_the_z(self):
+        line = self._line(TIMESTAMP_UTC)
+        self.assertRegex(line, r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z ")
+
+    def test_the_epoch_is_the_seconds(self):
+        line = self._line(TIMESTAMP_EPOCH)
+        self.assertRegex(line, r"^\d+\.\d+ ")
+
+    def test_none_carries_no_timestamp(self):
+        line = self._line(TIMESTAMP_NONE)
+        self.assertTrue(line.startswith("[INFO] "))
+        self.assertNotIn("T", line.split(" ")[0])
+
+    def test_the_four_choices_are_the_ones_that_are_offered(self):
+        self.assertEqual(
+            set(TIMESTAMP_CHOICES),
+            {TIMESTAMP_LOCAL, TIMESTAMP_UTC, TIMESTAMP_EPOCH, TIMESTAMP_NONE},
+        )
+
+    # -- the moment -------------------------------------------------------
+
+    def test_the_timestamp_is_the_creation_of_the_record(self):
+        """The moment of the record, not the moment of the write."""
+        created = 1764844496.0
+        line = self._line(TIMESTAMP_UTC, created)
+        self.assertTrue(line.startswith("2025-12-04T10:34:56Z "))
+
+    def test_the_offset_is_written(self):
+        """The same instant, seen from two zones, is two different lines."""
+        if not hasattr(__import__("time"), "tzset"):
+            self.skipTest("this platform has no time.tzset")
+        import os
+        import time
+
+        saved = os.environ.get("TZ")
+        try:
+            os.environ["TZ"] = "UTC"
+            time.tzset()
+            utc = self._line(TIMESTAMP_LOCAL)
+            os.environ["TZ"] = "Europe/Kyiv"
+            time.tzset()
+            kyiv = self._line(TIMESTAMP_LOCAL)
+        finally:
+            if saved is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = saved
+            time.tzset()
+        self.assertNotEqual(utc, kyiv)
+        self.assertIn("+0000", utc)
+        self.assertIn("+0200", kyiv)
+
+    # -- the handler of the file ------------------------------------------
+
+    def test_the_handler_of_the_file_carries_the_formatter(self):
+        """Without it the file holds the bare message, and cannot be read."""
+        with tempfile.TemporaryDirectory() as directory:
+            config = LogFileConfig(
+                log_file=Path(directory) / "agent.log",
+                max_bytes=1024 * 1024,
+                backup_count=2,
+                symlink=None,
+            )
+            handler = build_file_handler(config, logging.INFO, TIMESTAMP_LOCAL)
+            self.assertIsNotNone(handler.formatter)
+            logger = _isolated_logger("test.timestamp.handler")
+            logger.addHandler(handler)
+            logger.setLevel(logging.INFO)
+            logger.info("the log file was rotated")
+            handler.flush()
+            written = Path(directory, "agent.log").read_text(encoding="utf-8")
+        self.assertIn("[INFO] test.timestamp.handler: the log file was rotated", written)
+        self.assertRegex(written, r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{4} ")
+
+    # -- the resolution ----------------------------------------------------
+
+    def test_the_default_is_the_local_time(self):
+        self.assertEqual(resolve_timestamp(None, {}), TIMESTAMP_LOCAL)
+        self.assertEqual(resolve_timestamp("", {}), TIMESTAMP_LOCAL)
+
+    def test_the_environment_is_read(self):
+        self.assertEqual(
+            resolve_timestamp(None, {ENV_LOG_TIMESTAMP: "utc"}), TIMESTAMP_UTC
+        )
+
+    def test_the_value_wins_over_the_environment(self):
+        self.assertEqual(
+            resolve_timestamp("epoch", {ENV_LOG_TIMESTAMP: "utc"}), TIMESTAMP_EPOCH
+        )
+
+    def test_a_bad_value_degrades_to_the_default(self):
+        """The timestamp is how the log looks — it must not stop the agent."""
+        self.assertEqual(resolve_timestamp("yesterday", {}), TIMESTAMP_LOCAL)
+
+    def test_the_case_does_not_matter(self):
+        self.assertEqual(resolve_timestamp("UTC", {}), TIMESTAMP_UTC)
+
+    # -- the command line --------------------------------------------------
+
+    def _parser(self, environ=None):
+        import argparse
+
+        parser = argparse.ArgumentParser()
+        add_logging_arguments(parser, environ=environ)
+        return parser
+
+    def test_the_flag_takes_the_four_values(self):
+        for value in TIMESTAMP_CHOICES:
+            args = self._parser().parse_args(["--log-timestamp", value])
+            self.assertEqual(args.log_timestamp, value)
+
+    def test_a_bad_value_stops_the_agent(self):
+        with self.assertRaises(SystemExit):
+            self._parser().parse_args(["--log-timestamp", "yesterday"])
+
+    def test_the_default_of_the_flag_is_the_local_time(self):
+        """The default of the code — not the default of the machine."""
+        args = self._parser(environ={}).parse_args([])
+        self.assertEqual(args.log_timestamp, TIMESTAMP_LOCAL)
+
+    def test_the_environment_is_the_default_of_the_flag(self):
+        import os
+
+        saved = dict(os.environ)
+        os.environ[ENV_LOG_TIMESTAMP] = "utc"
+        try:
+            args = self._parser().parse_args([])
+            self.assertEqual(args.log_timestamp, TIMESTAMP_UTC)
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+
+    def test_the_configuration_file_is_the_default_of_the_flag(self):
+        import argparse
+
+        parser = argparse.ArgumentParser()
+        add_logging_arguments(parser, defaults={"timestamp": "epoch"})
+        self.assertEqual(parser.parse_args([]).log_timestamp, TIMESTAMP_EPOCH)
+
+    def test_the_type_of_the_flag(self):
+        self.assertEqual(timestamp_argument(" UTC "), TIMESTAMP_UTC)
+        with self.assertRaises(Exception):
+            timestamp_argument("yesterday")
 
 
 if __name__ == "__main__":
