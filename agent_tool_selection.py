@@ -159,6 +159,18 @@ def _discover_tools() -> List[FunctionTool]:
         # The Shodan toolkit is optional - skip it when it is not installed.
         pass
 
+    # The MCP toolkit. The adapter degrades gracefully when a server is
+    # not running, so a broken or absent toolkit must never break the
+    # selection menu.
+    try:
+        from toolkits.mcp_toolkit.agent_mcp_toolkit import (
+            get_all_tools as _get_mcp,
+        )
+        tools.extend(_get_mcp())
+    except ImportError:
+        # The MCP toolkit is optional - skip it when it is not installed.
+        pass
+
     # Platform-specific
     if sys.platform.startswith("linux"):
         # The Linux toolkit lives in ``toolkits/`` and is optional.  A
