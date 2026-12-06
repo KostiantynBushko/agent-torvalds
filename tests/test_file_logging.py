@@ -765,11 +765,18 @@ class TestTheCommandLine(unittest.TestCase):
         import argparse
 
         parser = argparse.ArgumentParser()
-        add_logging_arguments(parser)
+        add_logging_arguments(parser, environ=environ)
         return parser
 
     def test_the_defaults(self):
-        args = self._parser().parse_args([])
+        """The defaults of the code — not the defaults of the machine.
+
+        The environment of the operator is read as the default of the
+        flags, and the shell of the operator carries them: a test that
+        checks the default of the code must not read the environment of
+        the machine it runs on.
+        """
+        args = self._parser(environ={}).parse_args([])
         self.assertIsNone(args.log_file)
         self.assertIsNone(args.log_dir)
         self.assertIsNone(args.log_symlink)
@@ -966,11 +973,11 @@ class TestTheTimestamp(unittest.TestCase):
 
     # -- the command line --------------------------------------------------
 
-    def _parser(self):
+    def _parser(self, environ=None):
         import argparse
 
         parser = argparse.ArgumentParser()
-        add_logging_arguments(parser)
+        add_logging_arguments(parser, environ=environ)
         return parser
 
     def test_the_flag_takes_the_four_values(self):
@@ -983,7 +990,8 @@ class TestTheTimestamp(unittest.TestCase):
             self._parser().parse_args(["--log-timestamp", "yesterday"])
 
     def test_the_default_of_the_flag_is_the_local_time(self):
-        args = self._parser().parse_args([])
+        """The default of the code — not the default of the machine."""
+        args = self._parser(environ={}).parse_args([])
         self.assertEqual(args.log_timestamp, TIMESTAMP_LOCAL)
 
     def test_the_environment_is_the_default_of_the_flag(self):

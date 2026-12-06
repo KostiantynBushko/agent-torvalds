@@ -36,6 +36,31 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+#### The tests of the log read the environment of the operator
+
+- **The bug** — `add_logging_arguments()` read `os.environ` **directly**,
+  while every other function of the module — `resolve_config()`,
+  `resolve_timestamp()` — takes the environment as an argument.  The
+  environment variables of the log are the **default** of the flags, so
+  the shell of the operator changed what the tests saw.
+
+- **What it cost** — the operator set `TORVALDS_LOG_MAX_SIZE=100KB` to
+  watch the rotation, and two tests that check the **default** of the
+  code failed: they read `100KB` where they meant to read `10MB`.  The
+  gate reported them as new failures, and the build could not proceed.
+  The same held for `TORVALDS_LOG_TIMESTAMP` and for the parity test
+  between the two orchestrators.
+
+- **The fix** — `add_logging_arguments()` takes the environment as an
+  argument, like its siblings.  An **empty** environment means *no
+  environment*: the defaults of the code stand, whatever the shell of the
+  operator carries.  The tests that check a default ask for the empty
+  environment, and the tests that check the environment set it.
+
+- **The evidence** — the tests pass with `TORVALDS_LOG_MAX_SIZE=100KB`
+  and with `TORVALDS_LOG_TIMESTAMP=utc` in the environment, and they fail
+  again when the injection is removed.
+
 #### The log of the TUI carries the date and the time
 
 - **The log of the TUI could not be read.**  While the TUI is up, the log

@@ -135,6 +135,36 @@ TORVALDS_LOG_FILE=agent.log python agent-torvalds.py
 TORVALDS_LOG_FILE=agent.log python agent-torvalds.py --log-file other.log
 ```
 
+### A small size, to watch the rotation
+
+The rotation is easiest to see with a **small** limit — the log turns
+over every few seconds instead of every few megabytes:
+
+```bash
+# The log rotates at 100KB and keeps five generations.
+TORVALDS_LOG_MAX_SIZE=100KB python agent-torvalds.py --log-file agent.log
+
+# The same, for one run.
+python agent-torvalds.py --log-file agent.log --log-max-size 100KB
+```
+
+The directory then holds five files of about 100KB each, and the pointer
+names the newest one:
+
+```
+~/.torvalds/logs/
+├── agent.log -> agent.log.5     the pointer — it names the newest file
+├── agent.log.1
+├── agent.log.2
+├── agent.log.3
+├── agent.log.4
+└── agent.log.5                  the file that is written now
+```
+
+The limit is **soft**: the file that is written may exceed it by the
+record that crossed it, so the generations are a little over the size
+that was asked for.
+
 ---
 
 ## 5. The size limit

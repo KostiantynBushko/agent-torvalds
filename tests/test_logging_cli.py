@@ -521,12 +521,12 @@ class TestFileLoggingFlags(unittest.TestCase):
     carry that, and their environment variables.
     """
 
-    def _make_parser(self):
+    def _make_parser(self, environ=None):
         """A parser with the logging flags of the two orchestrators."""
         from components.file_logging import add_logging_arguments
 
         parser = argparse.ArgumentParser(description="Torvalds AI Agent")
-        add_logging_arguments(parser)
+        add_logging_arguments(parser, environ=environ)
         return parser
 
     def test_the_file_logging_is_off_by_default(self):
@@ -536,7 +536,14 @@ class TestFileLoggingFlags(unittest.TestCase):
         self.assertIsNone(args.log_symlink)
 
     def test_the_default_size_and_the_default_number_of_files(self):
-        args = self._make_parser().parse_args([])
+        """The defaults of the code — not the defaults of the machine.
+
+        The environment of the operator is read as the default of the
+        flags, and the shell of the operator carries them: a test that
+        checks the default of the code must not read the environment of
+        the machine it runs on.
+        """
+        args = self._make_parser(environ={}).parse_args([])
         self.assertEqual(args.log_max_size, 10 * 1024 * 1024)
         self.assertEqual(args.log_max_files, 5)
 

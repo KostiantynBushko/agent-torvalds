@@ -216,6 +216,9 @@ highest number.
   the files are renamed once and the content is not touched
 - The size is written the way an operator writes it — `10MB`, `512K`,
   `1G` — and an unknown unit is reported rather than ignored
+- Every function that reads the environment takes it as an argument, so
+  the tests check the defaults of the code and not the defaults of the
+  machine they run on
 - The file logging is **off by default**, and it is a **tee**: the
   stderr handler stays
 - Every line carries the date and the time in **ISO 8601**, in the local

@@ -1054,6 +1054,7 @@ def resolve_config(
 def add_logging_arguments(
     parser: argparse.ArgumentParser,
     defaults: Optional[Mapping[str, str]] = None,
+    environ: Optional[Mapping[str, str]] = None,
 ) -> None:
     """Add the five file-logging flags to an argument parser.
 
@@ -1071,7 +1072,13 @@ def add_logging_arguments(
             environment variable won over the file — so the parser only
             has to validate them, exactly as it validates the environment
             variable today.
+        environ: The environment to read the defaults from.  Defaults to
+            ``os.environ``.  An **empty** mapping means *no environment*:
+            the defaults of the code stand, whatever the shell of the
+            operator carries.  It is what lets a test check the default
+            of the code instead of the default of the machine.
     """
+    env = os.environ if environ is None else environ
     values = dict(defaults or {})
 
     parser.add_argument(
@@ -1093,7 +1100,7 @@ def add_logging_arguments(
         "--log-max-size",
         type=size_argument,
         default=values.get(
-            "max_size", os.environ.get(ENV_LOG_MAX_SIZE, DEFAULT_MAX_SIZE)
+            "max_size", env.get(ENV_LOG_MAX_SIZE, DEFAULT_MAX_SIZE)
         ),
         help="The size at which the log is rotated (default: %(default)s). "
              "Units: B, KB, MB, GB.",
@@ -1102,7 +1109,7 @@ def add_logging_arguments(
         "--log-max-files",
         type=positive_int_argument,
         default=values.get(
-            "max_files", os.environ.get(ENV_LOG_MAX_FILES, str(DEFAULT_MAX_FILES))
+            "max_files", env.get(ENV_LOG_MAX_FILES, str(DEFAULT_MAX_FILES))
         ),
         help="How many rotated generations are kept next to the live log "
              "file (default: %(default)s).",
@@ -1118,7 +1125,7 @@ def add_logging_arguments(
     parser.add_argument(
         "--log-timestamp",
         type=timestamp_argument,
-        default=resolve_timestamp(values.get("timestamp")),
+        default=resolve_timestamp(values.get("timestamp"), env),
         help="How the date and the time are written in the log (default: "
              "%(default)s). Options: local, utc, epoch, none.",
     )
