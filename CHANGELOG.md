@@ -4,6 +4,84 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+#### The agent reaches any MCP server
+
+- **The feature** — the agent can now drive any program that speaks
+  the **Model Context Protocol**. The Unreal Engine Editor is one such
+  program: the plugin of Epic Games embeds an MCP server in the editor
+  process, and any MCP-compatible agent can drive the editor through
+  it. So is a filesystem, a database and a browser. The client does
+  not know which one it talks to — it speaks the protocol, and the
+  protocol is the same for all of them.
+
+- **The transports** — the client speaks the three transports of the
+  specification: **Streamable HTTP** (one POST per message, the
+  session id and the protocol version in headers), **stdio** (the
+  server is a child process, the messages are newline-delimited JSON
+  on its pipes) and **SSE** (the older HTTP+SSE transport).
+
+- **The toolkit** — `toolkits/mcp-toolkit/`, with the two halves every
+  toolkit of this project has: the reusable library half
+  (`transport.py`, `session.py`, `protocol.py`, `errors.py`,
+  `server.py`, `config.py`, `materialize.py`) has **no** LlamaIndex
+  imports, so it also works as a plain library, and the adapter
+  (`agent_mcp_toolkit.py`) is the one module that knows about the
+  agent framework.
+
+- **The materialization** — the tools of a server become the tools of
+  the agent, and they are handed to the **retriever** rather than to
+  the prompt. The model finds the ones that fit the question and not
+  the whole catalog: the catalog is paid for once, at the start of the
+  session, and it never enters the conversation. The naive design —
+  every tool of the server in the prompt — costs 4944 tokens on every
+  request, three quarters of the window of the operator, for a feature
+  that most requests never touch.
+
+- **The name is prefixed, never rewritten** — a tool of a server
+  carries the name of its server in front of its own name
+  (`mcp__unreal__ActorToolset.SpawnActor`). The words the retriever
+  looks for survive the prefix; a rewrite would remove them. The
+  collisions are checked **after** the sanitizing and not before:
+  two names that differ only in a dot become one name of the model,
+  and the second of the two would be unreachable.
+
+- **The hint** — one sentence of configuration per server, its
+  `description`, is prepended to the description of every tool of that
+  server. It is the bridge between the two vocabularies: the server
+  describes its tools in the language of the protocol (*toolsets*,
+  *schemas*, *annotations*) and the model asks in the language of the
+  task (*actors*, *blueprints*, *levels*). The measurement of the
+  investigation says it plainly — the retriever finds **0 of 8** of the
+  meta-tools of the editor as the server names them, **2 to 4 of 8**
+  once they are renamed and hinted, and **7 to 8 of 8** once the tools
+  of the editor are materialized.
+
+- **The escape hatch** — a server that hides its catalog behind
+  meta-tools is marked with `tool_search = true`, and its meta-tools
+  are kept **always on**, the way the skill tools are always on: the
+  model has to be able to ask for a tool it cannot see. The cost is
+  the four schemas, and it is paid by every request.
+
+- **The configuration** — the servers live in a file of their own,
+  `~/.config/torvalds/mcp.toml`, next to the configuration of the
+  agent. The file is **optional**: without it the agent has no MCP
+  tools and runs as it does today, and the absence of the file *is* the
+  "off" state. `components/config.py` is not touched — a list of
+  servers is not a flat value, and the file of the agent holds one
+  value per setting.
+
+- **The failure is a warning** — a server that is not running, a file
+  that cannot be parsed, a server that answers with something the
+  protocol does not allow: none of them stops the agent. The boot
+  goes on, the tools of the other servers are there, and the log says
+  which server did not answer and why.
+
+- **The evidence** — the design is of record in
+  `docs/proposals/torvalds-mcp-client.md`, and the measurement behind
+  it is in `investigate/unreal-mcp-interface/`.
+
 ### Removed
 
 #### The llama.cpp orchestrator is gone

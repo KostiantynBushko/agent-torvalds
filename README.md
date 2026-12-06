@@ -42,6 +42,7 @@ Each module has its own README with the full reference:
 | Database Toolkit | [toolkits/db-toolkit/README.md](toolkits/db-toolkit/README.md) |
 | Excel Toolkit | [toolkits/xlsx-toolkit/README.md](toolkits/xlsx-toolkit/README.md) |
 | Data Analysis Toolkit | [toolkits/data-analysis-toolkit/README.md](toolkits/data-analysis-toolkit/README.md) |
+| MCP Toolkit | [toolkits/mcp-toolkit/README.md](toolkits/mcp-toolkit/README.md) |
 
 The project documentation:
 
@@ -515,6 +516,31 @@ describe.  A plain `git clone` leaves the directory empty;
   startup tool selection menu (`--select`, and `\tools` / `\tool-select`
   in the TUI), so the whole category can be loaded on its own
 - See the [Git Toolkit README](toolkits/git-toolkit/README.md) for the
+  module reference
+
+### 20. MCP Toolkit (`toolkits/mcp-toolkit/`)
+- Reaches **any** program that speaks the Model Context Protocol — the
+  Unreal Engine Editor, a filesystem, a database, a browser
+- Speaks the three transports of the specification: Streamable HTTP,
+  stdio and SSE
+- The reusable core package in `toolkits/mcp-toolkit/` has **no**
+  LlamaIndex imports, so it also works as a plain library
+- The LlamaIndex adapter is the one module that knows about the agent
+  framework, and it is imported on demand
+- The tools of a server are **materialized** as the tools of the agent
+  and handed to the retriever, so the model finds the ones that fit the
+  question and not the whole catalog — the catalog is paid for once, at
+  the start of the session, and never enters the conversation
+- The name of a tool is **prefixed** with the name of its server and
+  never rewritten, so the words the retriever looks for survive
+- One sentence of configuration per server — its `description` — bridges
+  the two vocabularies: the server describes its tools in the language
+  of the protocol, and the model asks in the language of the task
+- A server that is not running is a **warning**, not a failed boot: the
+  agent starts, and the log says which server did not answer
+- The servers are **off by default** — the file of the servers is
+  optional, and its absence is the "off" state
+- See the [MCP Toolkit README](toolkits/mcp-toolkit/README.md) for the
   module reference
 
 ## Key Features
@@ -1142,6 +1168,54 @@ the toolkit reports that it is unavailable.
 See the [Shodan Toolkit README](toolkits/shodan-toolkit/README.md) for the
 module reference and the [Shodan Toolkit docs](docs/shodan-toolkit.md) for
 the complete end-user reference.
+
+### MCP Toolkit Configuration
+
+The MCP servers live in a file of their own, next to the configuration of
+the agent:
+
+```
+~/.config/torvalds/mcp.toml
+```
+
+The file is **optional** — without it the agent has no MCP tools and runs
+as it does today. The absence of the file *is* the "off" state.
+
+```toml
+[[servers]]
+name = "unreal"
+transport = "http"                 # http | stdio | sse
+url = "http://127.0.0.1:8000/mcp"
+timeout = 120
+enabled = true
+description = "The Unreal Engine Editor: actors, blueprints, levels, materials, sequencer."
+
+[[servers]]
+name = "files"
+transport = "stdio"
+command = "npx"
+args = ["-y", "@modelcontextprotocol/server-filesystem", "/srv/projects"]
+env = { LOG_LEVEL = "error" }
+timeout = 30
+enabled = true
+description = "The filesystem of the machine: read, write and search files and directories."
+```
+
+| Variable | Default | Description |
+|---|---|---|
+| `TORVALDS_MCP_CONFIG` | `~/.config/torvalds/mcp.toml` | The file of the MCP servers |
+
+The `description` of a server is the one field that is not a field of the
+protocol, and it is the one that decides whether the tools of the server
+are found: the server describes its tools in the language of the protocol,
+and the model asks in the language of the task.
+
+A server that hides its catalog behind meta-tools — the Unreal Engine
+Editor does — is marked with `tool_search = true`, and its meta-tools are
+kept always on, so the model can ask for a tool it cannot see.
+
+See the [MCP Toolkit README](toolkits/mcp-toolkit/README.md) for the
+module reference.
 
 ---
 
