@@ -29,6 +29,7 @@ The operator asked for it on 2026-10-27:
 12. [The size of the context](#12-the-size-of-the-context)
 13. [The process monitor](#13-the-process-monitor)
 14. [What is not in the log](#14-what-is-not-in-the-log)
+15. [The timestamp of the log](#15-the-timestamp-of-the-log)
 
 ---
 
@@ -98,6 +99,7 @@ The whole directory is created on demand; the *log file* inside it is
 | `--log-max-size SIZE` | `10MB` | The size at which the log is rotated. |
 | `--log-max-files N` | `5` | How many generations are kept. `0` is refused. |
 | `--log-symlink NAME` | *the log file path* | A **second** name for the pointer.  The word `none` asks for no second name. |
+| `--log-timestamp WAY` | `local` | How the date and the time are written: `local`, `utc`, `epoch` or `none`.  See §15. |
 
 The flags exist in **both** orchestrators — `agent-torvalds.py` and
 `agent-torvalds-mw.py` — and their defaults are pinned by the parity test.
@@ -116,6 +118,7 @@ is used as it is; a **bare name** goes into `--log-dir`.
 | `TORVALDS_LOG_MAX_SIZE` | `--log-max-size` | `10MB` |
 | `TORVALDS_LOG_MAX_FILES` | `--log-max-files` | `5` |
 | `TORVALDS_LOG_SYMLINK` | `--log-symlink` | *the log file path* |
+| `TORVALDS_LOG_TIMESTAMP` | `--log-timestamp` | `local` |
 
 The variables matter for the runs the agent does not start itself — a
 `systemd` unit, a `supervisord` program, a shell profile.
@@ -461,3 +464,64 @@ louder than the agent itself.
 `llama_index` is **not** lowered.  Its loggers describe the workflow of
 the agent, and they are what the user reads when the agent
 misbehaves.
+
+---
+
+## 15. The timestamp of the log
+
+Every line of the log carries the date and the time of the record:
+
+```
+2026-12-05T23:40:45+0200 [INFO] components.file_logging: the log file was rotated
+```
+
+The timestamp is **ISO 8601**, in the **local time of the machine**, with
+the **offset**.  The offset is what makes it unambiguous: without it the
+same instant is three different strings on three machines, and the hour
+that happens twice a year — when the clocks go back — is written twice
+with the same string, an hour apart.
+
+The timestamp is the moment the **record was made**, not the moment it was
+written.  A record that waits in a queue keeps the moment it was created.
+
+### The ways it can be written
+
+| value | the timestamp | when |
+|---|---|---|
+| `local` | `2026-12-05T23:40:45+0200` | **the default** — the time of the operator, with the offset |
+| `utc` | `2026-12-05T21:40:45Z` | one zone for every machine; the log of two machines joins |
+| `epoch` | `1796506845.028658` | the smallest and the fastest; for a machine that reads the log |
+| `none` | — | no timestamp at all; the log is 24 % smaller |
+
+It is a **setting of the configuration file**:
+
+```toml
+[logging]
+timestamp = "local"
+```
+
+The environment variable `TORVALDS_LOG_TIMESTAMP` overrides the file, and
+the flag `--log-timestamp` overrides both:
+
+```bash
+torvalds --log-timestamp utc
+```
+
+A value that is not one of the four **degrades** to `local` and says so in
+the log: the timestamp is how the log *looks*, and a log that does not look
+the way the operator asked for is better than an agent that does not start.
+
+### The cost
+
+The timestamp is 24 bytes of a 99-character line — a quarter of the log —
+and 2.40 MB of every 10 MB generation.  The offset costs **one byte more**
+per line.  The measurement is in `investigate/log-timestamp/`.
+
+### The log of the TUI
+
+While the TUI is up, the log goes into a file and never onto the screen
+(§8).  That file carries the **same line** as the stderr — the date, the
+time, the level and the name of the logger.  It did not, until the
+formatter was given to the handler of the file: without it the standard
+library wrote the message and nothing else, and the log of the TUI could
+not be read at all.

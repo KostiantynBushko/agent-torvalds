@@ -53,6 +53,7 @@ from components.file_logging import (
     DEFAULT_LOG_DIR,
     DEFAULT_MAX_FILES,
     DEFAULT_MAX_SIZE,
+    DEFAULT_TIMESTAMP,
     ENV_LOG_DIR,
     ENV_LOG_FILE,
     ENV_LOG_MAX_FILES,
@@ -148,6 +149,7 @@ def log_to_file(
     config: Optional[LogFileConfig] = None,
     level: Optional[int] = None,
     root: Optional[logging.Logger] = None,
+    timestamp: str = DEFAULT_TIMESTAMP,
 ) -> Iterator[Optional[logging.Handler]]:
     """Keep the log off the terminal while the TUI is up.
 
@@ -161,6 +163,8 @@ def log_to_file(
         level: The level of the file handler.  Defaults to the level of
             the root logger.
         root: The logger to route.  Defaults to the root logger.
+        timestamp: How the date and the time are written in the log:
+            ``local``, ``utc``, ``epoch`` or ``none``.
 
     Yields:
         The file handler, or ``None`` when the file could not be opened
@@ -178,7 +182,9 @@ def log_to_file(
     handler: Optional[logging.Handler] = None
     added = False
     try:
-        handler = build_file_handler(resolve_tui_log_config(config), effective_level)
+        handler = build_file_handler(
+            resolve_tui_log_config(config), effective_level, timestamp
+        )
     except Exception:  # noqa: BLE001 - the log is never worth a run
         handler = None
 

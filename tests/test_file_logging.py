@@ -38,19 +38,30 @@ from components.file_logging import (  # noqa: E402
     DEFAULT_LOG_DIR,
     DEFAULT_MAX_FILES,
     DEFAULT_MAX_SIZE,
+    DEFAULT_TIMESTAMP,
     ENV_LOG_DIR,
     ENV_LOG_FILE,
     ENV_LOG_MAX_FILES,
     ENV_LOG_MAX_SIZE,
     ENV_LOG_SYMLINK,
+    ENV_LOG_TIMESTAMP,
+    LOG_DATE_FORMAT,
+    TIMESTAMP_CHOICES,
+    TIMESTAMP_EPOCH,
+    TIMESTAMP_LOCAL,
+    TIMESTAMP_NONE,
+    TIMESTAMP_UTC,
     LogFileConfig,
     SymlinkedRotatingFileHandler,
     add_logging_arguments,
     build_file_handler,
+    build_formatter,
     parse_size,
     positive_int,
     resolve_config,
+    resolve_timestamp,
     size_argument,
+    timestamp_argument,
 )
 
 
@@ -814,6 +825,190 @@ class TestTheCommandLine(unittest.TestCase):
         finally:
             os.environ.clear()
             os.environ.update(saved)
+
+
+class TestTheTimestamp(unittest.TestCase):
+    """The date and the time of the log.
+
+    The measurement behind this is in ``investigate/log-timestamp/``:
+    the log of the stderr already carried a date and a time, and the
+    question was what it should say.  The answer is ISO 8601, in the
+    local time of the machine, **with the offset** — the offset is what
+    makes the timestamp unambiguous.
+
+    The log of the TUI carried **no** timestamp at all: the handler of
+    that file had no formatter, so the standard library wrote the
+    message and nothing else.
+    """
+
+    def _record(self, created: float = 1764844496.0):
+        """A record with a fixed moment, so the output is stable."""
+        record = logging.LogRecord(
+            name="components.file_logging",
+            level=logging.INFO,
+            pathname="/opt/torvalds/components/file_logging.py",
+            lineno=42,
+            msg="the log file was rotated",
+            args=None,
+            exc_info=None,
+        )
+        record.created = created
+        record.msecs = (created - int(created)) * 1000
+        return record
+
+    def _line(self, timestamp: str, created: float = 1764844496.0) -> str:
+        return build_formatter(timestamp).format(self._record(created))
+
+    # -- the four ways ----------------------------------------------------
+
+    def test_the_default_is_the_local_time_with_the_offset(self):
+        self.assertEqual(DEFAULT_TIMESTAMP, TIMESTAMP_LOCAL)
+        line = self._line(TIMESTAMP_LOCAL)
+        self.assertRegex(line, r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{4} ")
+        self.assertIn("[INFO] components.file_logging: the log file was rotated", line)
+
+    def test_the_utc_carries_the_z(self):
+        line = self._line(TIMESTAMP_UTC)
+        self.assertRegex(line, r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z ")
+
+    def test_the_epoch_is_the_seconds(self):
+        line = self._line(TIMESTAMP_EPOCH)
+        self.assertRegex(line, r"^\d+\.\d+ ")
+
+    def test_none_carries_no_timestamp(self):
+        line = self._line(TIMESTAMP_NONE)
+        self.assertTrue(line.startswith("[INFO] "))
+        self.assertNotIn("T", line.split(" ")[0])
+
+    def test_the_four_choices_are_the_ones_that_are_offered(self):
+        self.assertEqual(
+            set(TIMESTAMP_CHOICES),
+            {TIMESTAMP_LOCAL, TIMESTAMP_UTC, TIMESTAMP_EPOCH, TIMESTAMP_NONE},
+        )
+
+    # -- the moment -------------------------------------------------------
+
+    def test_the_timestamp_is_the_creation_of_the_record(self):
+        """The moment of the record, not the moment of the write."""
+        created = 1764844496.0
+        line = self._line(TIMESTAMP_UTC, created)
+        self.assertTrue(line.startswith("2025-12-04T10:34:56Z "))
+
+    def test_the_offset_is_written(self):
+        """The same instant, seen from two zones, is two different lines."""
+        if not hasattr(__import__("time"), "tzset"):
+            self.skipTest("this platform has no time.tzset")
+        import os
+        import time
+
+        saved = os.environ.get("TZ")
+        try:
+            os.environ["TZ"] = "UTC"
+            time.tzset()
+            utc = self._line(TIMESTAMP_LOCAL)
+            os.environ["TZ"] = "Europe/Kyiv"
+            time.tzset()
+            kyiv = self._line(TIMESTAMP_LOCAL)
+        finally:
+            if saved is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = saved
+            time.tzset()
+        self.assertNotEqual(utc, kyiv)
+        self.assertIn("+0000", utc)
+        self.assertIn("+0200", kyiv)
+
+    # -- the handler of the file ------------------------------------------
+
+    def test_the_handler_of_the_file_carries_the_formatter(self):
+        """Without it the file holds the bare message, and cannot be read."""
+        with tempfile.TemporaryDirectory() as directory:
+            config = LogFileConfig(
+                log_file=Path(directory) / "agent.log",
+                max_bytes=1024 * 1024,
+                backup_count=2,
+                symlink=None,
+            )
+            handler = build_file_handler(config, logging.INFO, TIMESTAMP_LOCAL)
+            self.assertIsNotNone(handler.formatter)
+            logger = _isolated_logger("test.timestamp.handler")
+            logger.addHandler(handler)
+            logger.setLevel(logging.INFO)
+            logger.info("the log file was rotated")
+            handler.flush()
+            written = Path(directory, "agent.log").read_text(encoding="utf-8")
+        self.assertIn("[INFO] test.timestamp.handler: the log file was rotated", written)
+        self.assertRegex(written, r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{4} ")
+
+    # -- the resolution ----------------------------------------------------
+
+    def test_the_default_is_the_local_time(self):
+        self.assertEqual(resolve_timestamp(None, {}), TIMESTAMP_LOCAL)
+        self.assertEqual(resolve_timestamp("", {}), TIMESTAMP_LOCAL)
+
+    def test_the_environment_is_read(self):
+        self.assertEqual(
+            resolve_timestamp(None, {ENV_LOG_TIMESTAMP: "utc"}), TIMESTAMP_UTC
+        )
+
+    def test_the_value_wins_over_the_environment(self):
+        self.assertEqual(
+            resolve_timestamp("epoch", {ENV_LOG_TIMESTAMP: "utc"}), TIMESTAMP_EPOCH
+        )
+
+    def test_a_bad_value_degrades_to_the_default(self):
+        """The timestamp is how the log looks — it must not stop the agent."""
+        self.assertEqual(resolve_timestamp("yesterday", {}), TIMESTAMP_LOCAL)
+
+    def test_the_case_does_not_matter(self):
+        self.assertEqual(resolve_timestamp("UTC", {}), TIMESTAMP_UTC)
+
+    # -- the command line --------------------------------------------------
+
+    def _parser(self):
+        import argparse
+
+        parser = argparse.ArgumentParser()
+        add_logging_arguments(parser)
+        return parser
+
+    def test_the_flag_takes_the_four_values(self):
+        for value in TIMESTAMP_CHOICES:
+            args = self._parser().parse_args(["--log-timestamp", value])
+            self.assertEqual(args.log_timestamp, value)
+
+    def test_a_bad_value_stops_the_agent(self):
+        with self.assertRaises(SystemExit):
+            self._parser().parse_args(["--log-timestamp", "yesterday"])
+
+    def test_the_default_of_the_flag_is_the_local_time(self):
+        args = self._parser().parse_args([])
+        self.assertEqual(args.log_timestamp, TIMESTAMP_LOCAL)
+
+    def test_the_environment_is_the_default_of_the_flag(self):
+        import os
+
+        saved = dict(os.environ)
+        os.environ[ENV_LOG_TIMESTAMP] = "utc"
+        try:
+            args = self._parser().parse_args([])
+            self.assertEqual(args.log_timestamp, TIMESTAMP_UTC)
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+
+    def test_the_configuration_file_is_the_default_of_the_flag(self):
+        import argparse
+
+        parser = argparse.ArgumentParser()
+        add_logging_arguments(parser, defaults={"timestamp": "epoch"})
+        self.assertEqual(parser.parse_args([]).log_timestamp, TIMESTAMP_EPOCH)
+
+    def test_the_type_of_the_flag(self):
+        self.assertEqual(timestamp_argument(" UTC "), TIMESTAMP_UTC)
+        with self.assertRaises(Exception):
+            timestamp_argument("yesterday")
 
 
 if __name__ == "__main__":

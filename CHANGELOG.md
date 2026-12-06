@@ -36,6 +36,32 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+#### The log of the TUI carries the date and the time
+
+- **The log of the TUI could not be read.**  While the TUI is up, the log
+  goes into a file and never onto the screen — the operator decided on
+  2026-11-13 that the log must go into the file, not be painted over the
+  layout.  The handler of that file was built by `build_file_handler()`,
+  and it carried **no formatter**: the standard library wrote the message
+  and nothing else, so the file held
+
+  ```
+  the log file was rotated
+  ```
+
+  — no date, no time, no level, no name of the logger.  The TUI is the
+  mode the agent spends its time in, and its log could not be read.
+
+- **The handler carries the formatter now.**  `build_file_handler()` sets
+  it, and the file of the TUI holds the same line as the stderr:
+
+  ```
+  2026-12-05T23:40:45+0200 [INFO] components.file_logging: the log file was rotated
+  ```
+
+- **The evidence:** `investigate/log-timestamp/` — the report and the
+  probe.
+
 #### The pointer of the log names the file with the highest number
 
 - **The bug** — `RotatingFileHandler` numbers the generations the other
@@ -1655,6 +1681,44 @@ All notable changes to this project are documented in this file.
   probe `investigate/ollama-body-error-retry/probe_body_error_retry.py`.
 
 ### Changed
+
+#### The timestamp of the log is ISO 8601, with the offset
+
+- **The timestamp of the log carried no offset.**  The format of the log
+  was the default of the standard library, `%(asctime)s`, and the default
+  writes the local time of the machine without saying which zone it is in.
+  The same instant was three different strings on three machines, and the
+  hour that happens twice a year — when the clocks go back — was written
+  **twice with the same string**, an hour apart.
+
+- **The timestamp is ISO 8601 now, with the offset:**
+
+  ```
+  2026-12-05T23:40:45+0200 [INFO] components.file_logging: the log file was rotated
+  ```
+
+  It costs **one byte more per line** — 25 against 24 — and it is **not
+  slower**: 1.67 µs per record against 1.86 µs.
+
+- **The operator chooses the way it is written.**  The format was the
+  only part of the log line that could not be touched; it is a setting of
+  the `[logging]` section now, with the environment variable
+  `TORVALDS_LOG_TIMESTAMP` and the flag `--log-timestamp`:
+
+  | value | the timestamp |
+  |---|---|
+  | `local` | `2026-12-05T23:40:45+0200` — the default |
+  | `utc` | `2026-12-05T21:40:45Z` |
+  | `epoch` | `1796506845.028658` |
+  | `none` | no timestamp at all |
+
+  A value that is not one of the four **degrades** to `local` and says so
+  in the log: the timestamp is how the log *looks*, and a log that does
+  not look the way the operator asked for is better than an agent that
+  does not start.
+
+- **The evidence:** `investigate/log-timestamp/` — the report and the
+  probe.
 
 #### The pane of the processes is called *Processes Monitoring*
 

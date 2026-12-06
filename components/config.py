@@ -482,6 +482,11 @@ SETTINGS: tuple[Setting, ...] = (
             "A second name for the pointer to the file with the highest "
             "number. The log file path is the pointer as well.",
             example="agent-current.log"),
+    Setting("logging.timestamp", "TORVALDS_LOG_TIMESTAMP",
+            "local", KIND_STRING,
+            "How the date and the time are written in the log: local, utc, "
+            "epoch or none.",
+            choices=("local", "utc", "epoch", "none")),
     Setting("logging.context_size", "TORVALDS_LOG_CONTEXT_SIZE",
             True, KIND_BOOLEAN,
             "Log the size of the prompt with every request to the model."),
