@@ -31,12 +31,12 @@ class TestEndToEnd(unittest.TestCase):
         self.mock = MockMcpServer(
             tools=[
                 a_tool(
-                    "ActorToolset.SpawnActor",
-                    "Spawns an actor of a class in a level.",
-                    properties={"class": {"type": "string", "description": "The class."}},
-                    required=["class"],
+                    "TaskToolset.CreateTask",
+                    "Creates a task in a project.",
+                    properties={"title": {"type": "string", "description": "The title."}},
+                    required=["title"],
                 ),
-                a_tool("ActorToolset.ListActors", "Returns the actors of the level."),
+                a_tool("TaskToolset.ListTasks", "Returns the tasks of a project."),
             ]
         )
         self.url = self.mock.start()
@@ -48,12 +48,12 @@ class TestEndToEnd(unittest.TestCase):
             handle.write(
                 f"""
 [[servers]]
-name = "unreal"
+name = "example"
 transport = "http"
 url = "{self.url}"
 timeout = 30
 enabled = true
-description = "The Unreal Engine Editor: actors, blueprints, levels."
+description = "An example server: the tasks it keeps, the projects they belong to."
 """
             )
         self.path = Path(handle.name)
@@ -91,14 +91,14 @@ description = "The Unreal Engine Editor: actors, blueprints, levels."
         tools = self._tools()
         self.assertEqual(len(tools), 2)
         self.assertEqual(
-            tools[0].metadata.name, "mcp__unreal__ActorToolset.SpawnActor"
+            tools[0].metadata.name, "mcp__example__TaskToolset.CreateTask"
         )
 
     def test_the_hint_of_the_server_reaches_the_description(self):
         """The sentence of the server is in the description of the tool."""
         tools = self._tools()
         self.assertIn(
-            "The Unreal Engine Editor: actors, blueprints, levels.",
+            "An example server: the tasks it keeps, the projects they belong to.",
             tools[0].metadata.description,
         )
 
@@ -106,18 +106,18 @@ description = "The Unreal Engine Editor: actors, blueprints, levels."
         """The model sees the arguments the server expects."""
         tools = self._tools()
         parameters = tools[0].metadata.get_parameters_dict()
-        self.assertIn("class", parameters["properties"])
-        self.assertEqual(parameters["required"], ["class"])
+        self.assertIn("title", parameters["properties"])
+        self.assertEqual(parameters["required"], ["title"])
 
     def test_a_call_reaches_the_server(self):
         """A call of the agent reaches the server and comes back."""
         import asyncio
 
         tools = self._tools()
-        result = asyncio.run(tools[0].acall(**{"class": "PointLight"}))
-        self.assertIn("SpawnActor ran with", result.content)
+        result = asyncio.run(tools[0].acall(**{"title": "Write the report"}))
+        self.assertIn("CreateTask ran with", result.content)
         self.assertEqual(
-            self.mock.calls, [("ActorToolset.SpawnActor", {"class": "PointLight"})]
+            self.mock.calls, [("TaskToolset.CreateTask", {"title": "Write the report"})]
         )
 
     def test_the_catalog_is_read_once(self):
@@ -167,12 +167,12 @@ timeout = 2
             handle.write(
                 f"""
 [[servers]]
-name = "unreal"
+name = "example"
 transport = "http"
 url = "{self.url}"
 timeout = 30
 tool_search = true
-description = "The Unreal Engine Editor: actors, blueprints, levels."
+description = "An example server: the tasks it keeps, the projects they belong to."
 """
             )
         path = Path(handle.name)
@@ -182,7 +182,7 @@ description = "The Unreal Engine Editor: actors, blueprints, levels."
             self.assertEqual(len(always_on), 2)
             self.assertEqual(
                 always_on[0].metadata.name,
-                "mcp__unreal__ActorToolset.SpawnActor",
+                "mcp__example__TaskToolset.CreateTask",
             )
         finally:
             reset_catalog()
@@ -218,12 +218,12 @@ description = "The Unreal Engine Editor: actors, blueprints, levels."
             handle.write(
                 f"""
 [[servers]]
-name = "unreal"
+name = "example"
 transport = "http"
 url = "{self.url}"
 timeout = 30
 tool_search = true
-description = "The Unreal Engine Editor: actors, blueprints, levels."
+description = "An example server: the tasks it keeps, the projects they belong to."
 """
             )
         path = Path(handle.name)

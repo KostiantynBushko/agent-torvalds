@@ -3,10 +3,10 @@ The tools of a server, as the tools of the agent.
 
 A server describes its tools in the language of the protocol: a name,
 a description, a JSON Schema.  The model asks in the language of the
-task: *actors*, *blueprints*, *levels*.  The retriever of the agent
+task: *tasks*, *projects*, *deadlines*.  The retriever of the agent
 searches the name and the description of a tool, so a tool whose
 description talks about *toolsets* and *schemas* is invisible to a
-question about the editor.
+question about the tasks.
 
 This module is the bridge.  It does four things, and the measurement
 of the investigation says each of them is needed:
@@ -121,8 +121,8 @@ def _unique_names(
     """The name of every tool of a server, without a collision.
 
     The names are checked **after** the sanitizing, because that is
-    where the collision happens: ``ActorToolset.SpawnActor`` and
-    ``ActorToolset_SpawnActor`` are two names of the server and one
+    where the collision happens: ``TaskToolset.CreateTask`` and
+    ``TaskToolset_CreateTask`` are two names of the server and one
     name of the model, and the second of the two would be unreachable.
 
     The name that loses the collision gets a number at its end.  The
@@ -313,9 +313,8 @@ def _make_callable(
     server it belongs to are bound to it, and the arguments of the
     model are passed on to the server as they are.
 
-    The call is made in a thread, so a server that takes minutes - the
-    Unreal Engine Editor compiles a blueprint for minutes - does not
-    stop the agent.
+    The call is made in a thread, so a server that takes minutes - a
+    build, a report, a long query - does not stop the agent.
 
     Args:
         server: The server the tool belongs to.

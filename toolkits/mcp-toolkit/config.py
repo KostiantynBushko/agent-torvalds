@@ -18,12 +18,12 @@ error with a line number.
 ::
 
     [[servers]]
-    name = "unreal"
+    name = "example"
     transport = "http"
     url = "http://127.0.0.1:8000/mcp"
     timeout = 120
     enabled = true
-    description = "The Unreal Engine Editor: actors, blueprints, levels."
+    description = "An example server: the tasks it keeps, the projects they belong to."
 
     [[servers]]
     name = "files"

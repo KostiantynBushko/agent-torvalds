@@ -519,8 +519,9 @@ describe.  A plain `git clone` leaves the directory empty;
   module reference
 
 ### 20. MCP Toolkit (`toolkits/mcp-toolkit/`)
-- Reaches **any** program that speaks the Model Context Protocol — the
-  Unreal Engine Editor, a filesystem, a database, a browser
+- Reaches **any** program that speaks the Model Context Protocol — a
+  filesystem, a database, a browser, any program that embeds an MCP
+  server in itself
 - Speaks the three transports of the specification: Streamable HTTP,
   stdio and SSE
 - The reusable core package in `toolkits/mcp-toolkit/` has **no**
@@ -1183,12 +1184,12 @@ as it does today. The absence of the file *is* the "off" state.
 
 ```toml
 [[servers]]
-name = "unreal"
+name = "example"
 transport = "http"                 # http | stdio | sse
 url = "http://127.0.0.1:8000/mcp"
 timeout = 120
 enabled = true
-description = "The Unreal Engine Editor: actors, blueprints, levels, materials, sequencer."
+description = "An example server: the tasks it keeps, the projects they belong to."
 
 [[servers]]
 name = "files"
@@ -1210,9 +1211,9 @@ protocol, and it is the one that decides whether the tools of the server
 are found: the server describes its tools in the language of the protocol,
 and the model asks in the language of the task.
 
-A server that hides its catalog behind meta-tools — the Unreal Engine
-Editor does — is marked with `tool_search = true`, and its meta-tools are
-kept always on, so the model can ask for a tool it cannot see.
+A server that hides its catalog behind meta-tools is marked with
+`tool_search = true`, and its meta-tools are kept always on, so the model
+can ask for a tool it cannot see.
 
 See the [MCP Toolkit README](toolkits/mcp-toolkit/README.md) for the
 module reference.

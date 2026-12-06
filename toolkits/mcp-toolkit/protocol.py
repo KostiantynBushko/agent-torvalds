@@ -133,8 +133,8 @@ def call_tool(
         name: The name of the tool.
         arguments: The arguments of the tool.
         progress_token: The token the server reports its progress
-            under.  A long call - the Unreal Engine Editor compiles a
-            blueprint for minutes - is better with one.
+            under.  A long call - a build, a report, a long query - is
+            better with one.
 
     Returns:
         The answer of the server, in the shape of the protocol.

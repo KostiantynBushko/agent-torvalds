@@ -25,7 +25,7 @@ class TestServerConfig(unittest.TestCase):
 
     def test_the_http_transport_needs_a_url(self):
         """A server with no url cannot be reached over http."""
-        config = ServerConfig(name="unreal", transport="http")
+        config = ServerConfig(name="example", transport="http")
         with self.assertRaises(McpTransportError):
             config.build_transport()
 
@@ -37,13 +37,13 @@ class TestServerConfig(unittest.TestCase):
 
     def test_a_transport_the_client_does_not_speak_is_refused(self):
         """A transport that is not one of the three is a failure."""
-        config = ServerConfig(name="unreal", transport="carrier-pigeon")
+        config = ServerConfig(name="example", transport="carrier-pigeon")
         with self.assertRaises(McpTransportError):
             config.build_transport()
 
     def test_the_http_transport_is_built(self):
         """A server with a url is reached over http."""
-        config = ServerConfig(name="unreal", transport="http", url="http://127.0.0.1:1/mcp")
+        config = ServerConfig(name="example", transport="http", url="http://127.0.0.1:1/mcp")
         transport = config.build_transport()
         self.assertEqual(transport.url, "http://127.0.0.1:1/mcp")
         transport.close()

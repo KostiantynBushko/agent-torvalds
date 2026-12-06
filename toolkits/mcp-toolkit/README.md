@@ -4,11 +4,10 @@ The MCP toolkit lets the agent reach any program that speaks the
 **Model Context Protocol** — the protocol that lets an agent drive a
 program that is not the agent.
 
-The Unreal Engine Editor is one such program: the plugin of Epic Games
-embeds an MCP server in the editor process, and any MCP-compatible
-agent can drive the editor through it.  So is a filesystem, a database
-and a browser.  The client does not know which one it talks to: it
-speaks the protocol, and the protocol is the same for all of them.
+A filesystem, a database and a browser are such programs, and so is any
+program that embeds an MCP server in itself.  The client does not know
+which one it talks to: it speaks the protocol, and the protocol is the
+same for all of them.
 
 ---
 
@@ -49,7 +48,7 @@ from toolkits.mcp_toolkit import McpServer, ServerConfig
 
 server = McpServer(
     ServerConfig(
-        name="unreal",
+        name="example",
         transport="http",
         url="http://127.0.0.1:8000/mcp",
     )
@@ -99,12 +98,12 @@ and nothing has to be switched off.
 # the agent has no MCP tools and runs as it does today.
 
 [[servers]]
-name = "unreal"
+name = "example"
 transport = "http"                 # http | stdio | sse
 url = "http://127.0.0.1:8000/mcp"
 timeout = 120
 enabled = true
-description = "The Unreal Engine Editor: actors, blueprints, levels, materials, sequencer."
+description = "An example server: the tasks it keeps, the projects they belong to."
 
 [[servers]]
 name = "files"
@@ -144,18 +143,18 @@ server are found.
 
 A server describes its tools in the language of the protocol -
 *toolsets*, *schemas*, *annotations* - and the model asks in the
-language of the task - *actors*, *blueprints*, *levels*.  The retriever
-of the agent searches the name and the description of a tool, so a tool
-whose description talks about *toolsets* is invisible to a question
-about the editor.
+language of the task - *tasks*, *projects*, *deadlines*.  The
+retriever of the agent searches the name and the description of a tool,
+so a tool whose description talks about *toolsets* is invisible to a
+question about the tasks.
 
 The measurement of the investigation says it plainly:
 
-| what the retriever searches | the Unreal tools in the eight it hands out |
+| what the retriever searches | the tools of the server in the eight it hands out |
 |---|---|
 | the four meta-tools of the server, as the server names them | **0 of 8** |
-| the same four, renamed after the editor | **2 to 4 of 8** |
-| the tools of the editor, materialized as tools of the agent | **7 to 8 of 8** |
+| the same four, renamed after the server | **2 to 4 of 8** |
+| the tools of the server, materialized as tools of the agent | **7 to 8 of 8** |
 
 One sentence of configuration moves the number from zero to two, and
 the materialization moves it to seven.
@@ -171,11 +170,11 @@ for a tool it cannot see, the way the skill tools are always on.
 
 ```toml
 [[servers]]
-name = "unreal"
+name = "example"
 transport = "http"
 url = "http://127.0.0.1:8000/mcp"
 tool_search = true
-description = "The Unreal Engine Editor: actors, blueprints, levels, materials, sequencer."
+description = "An example server: the tasks it keeps, the projects they belong to."
 ```
 
 The cost is the four schemas, and it is paid by every request.  A
@@ -200,7 +199,7 @@ A tool of a server carries the name of the server in front of its
 own name:
 
 ```
-mcp__unreal__ActorToolset.SpawnActor
+mcp__example__TaskToolset.CreateTask
 ```
 
 The name of the tool is **kept**, not rewritten: the retriever looks
@@ -210,7 +209,7 @@ The description of a tool is the description of the server, then the
 description of the tool, then the category:
 
 ```
-The Unreal Engine Editor: actors, blueprints, levels, materials, sequencer. Spawns an actor of a class in a level. Category: MCP (unreal)
+An example server: the tasks it keeps, the projects they belong to. Creates a task in a project. Category: MCP (example)
 ```
 
 The schema of the server is the schema of the tool, unchanged: the
@@ -245,7 +244,7 @@ The client speaks the three transports of the specification.
 
 | the transport | how it works | when to use it |
 |---|---|---|
-| `http` | One POST per message, the answer in the body.  The session id and the protocol version travel in headers | The modern default.  The Unreal Engine Editor uses it |
+| `http` | One POST per message, the answer in the body.  The session id and the protocol version travel in headers | The modern default.  The servers that embed one in their process use it |
 | `stdio` | The server is a child process, and the messages are newline-delimited JSON on its standard input and output | The most common form in the wild - the `npx` servers |
 | `sse` | A long-lived GET carries the answers back, and the requests go out over a POST | The older transport, for the servers that still use it |
 
@@ -283,10 +282,10 @@ footnote.
   the operator and gives it the tools of the agent.  The servers are
   **off by default** - the file is optional and its absence is the
   "off" state - and the log says which ones were started.
-- **The client does not change the security posture of a server.**  The
-  server of the editor has no authentication, and the client does not
-  make it reachable: the loopback interface is the default, and a
-  remote server is the operator's decision.
+- **The client does not change the security posture of a server.**  A
+  server that has no authentication of its own keeps none, and the
+  client does not make it reachable: the loopback interface is the
+  default, and a remote server is the operator's decision.
 - **The tools of a server are the tools of the agent.**  A server that
   can write files can write files through the agent.  The `description`
   of the server is what the model reads before it calls it.
@@ -344,6 +343,6 @@ from toolkits.mcp_toolkit.agent_mcp_toolkit import get_all_tools
 ```
 
 The evidence of the design is in
-[`investigate/unreal-mcp-interface/`](../../investigate/unreal-mcp-interface/),
+[the investigation of the MCP interface](../../investigate/unreal-mcp-interface/),
 and the design of record is
 [`docs/proposals/torvalds-mcp-client.md`](../../docs/proposals/torvalds-mcp-client.md).

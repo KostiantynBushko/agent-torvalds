@@ -46,23 +46,23 @@ class TestReadServers(unittest.TestCase):
         path = self._write(
             """
 [[servers]]
-name = "unreal"
+name = "example"
 transport = "http"
 url = "http://127.0.0.1:8000/mcp"
 timeout = 120
 enabled = true
-description = "The Unreal Engine Editor."
+description = "An example server."
 """
         )
         servers = read_servers(path)
         self.assertEqual(len(servers), 1)
         server = servers[0]
-        self.assertEqual(server.name, "unreal")
+        self.assertEqual(server.name, "example")
         self.assertEqual(server.transport, "http")
         self.assertEqual(server.url, "http://127.0.0.1:8000/mcp")
         self.assertEqual(server.timeout, 120.0)
         self.assertTrue(server.enabled)
-        self.assertEqual(server.description, "The Unreal Engine Editor.")
+        self.assertEqual(server.description, "An example server.")
 
     def test_a_stdio_server_is_read(self):
         """A server that is a child process is read whole."""
@@ -110,7 +110,7 @@ url = "http://127.0.0.1:8000/mcp"
         path = self._write(
             """
 [[servers]]
-name = "unreal"
+name = "example"
 timeout = "soon"
 """
         )
@@ -122,7 +122,7 @@ timeout = "soon"
         path = self._write(
             """
 [[servers]]
-name = "unreal"
+name = "example"
 tool_search = true
 """
         )
@@ -146,7 +146,7 @@ class TestLoadServers(unittest.TestCase):
         path = self._write(
             """
 [[servers]]
-name = "unreal"
+name = "example"
 enabled = false
 
 [[servers]]
@@ -162,11 +162,11 @@ enabled = true
         path = self._write(
             """
 [[servers]]
-name = "unreal"
+name = "example"
 """
         )
         servers = load_servers(environ={CONFIG_ENV_VAR: str(path)})
-        self.assertEqual([server.name for server in servers], ["unreal"])
+        self.assertEqual([server.name for server in servers], ["example"])
 
     def test_the_default_path_is_next_to_the_configuration(self):
         """The file of the servers sits next to the configuration of the agent."""

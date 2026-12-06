@@ -9,12 +9,10 @@ All notable changes to this project are documented in this file.
 #### The agent reaches any MCP server
 
 - **The feature** — the agent can now drive any program that speaks
-  the **Model Context Protocol**. The Unreal Engine Editor is one such
-  program: the plugin of Epic Games embeds an MCP server in the editor
-  process, and any MCP-compatible agent can drive the editor through
-  it. So is a filesystem, a database and a browser. The client does
-  not know which one it talks to — it speaks the protocol, and the
-  protocol is the same for all of them.
+  the **Model Context Protocol**. A filesystem, a database and a browser
+  are such programs, and so is any program that embeds an MCP server in
+  itself. The client does not know which one it talks to — it speaks the
+  protocol, and the protocol is the same for all of them.
 
 - **The transports** — the client speaks the three transports of the
   specification: **Streamable HTTP** (one POST per message, the
@@ -41,7 +39,7 @@ All notable changes to this project are documented in this file.
 
 - **The name is prefixed, never rewritten** — a tool of a server
   carries the name of its server in front of its own name
-  (`mcp__unreal__ActorToolset.SpawnActor`). The words the retriever
+  (`mcp__example__TaskToolset.CreateTask`). The words the retriever
   looks for survive the prefix; a rewrite would remove them. The
   collisions are checked **after** the sanitizing and not before:
   two names that differ only in a dot become one name of the model,
@@ -52,11 +50,11 @@ All notable changes to this project are documented in this file.
   server. It is the bridge between the two vocabularies: the server
   describes its tools in the language of the protocol (*toolsets*,
   *schemas*, *annotations*) and the model asks in the language of the
-  task (*actors*, *blueprints*, *levels*). The measurement of the
+  task (*tasks*, *projects*, *deadlines*). The measurement of the
   investigation says it plainly — the retriever finds **0 of 8** of the
-  meta-tools of the editor as the server names them, **2 to 4 of 8**
+  meta-tools of the server as the server names them, **2 to 4 of 8**
   once they are renamed and hinted, and **7 to 8 of 8** once the tools
-  of the editor are materialized.
+  of the server are materialized.
 
 - **The escape hatch** — a server that hides its catalog behind
   meta-tools is marked with `tool_search = true`, and its meta-tools
@@ -80,7 +78,7 @@ All notable changes to this project are documented in this file.
 
 - **The evidence** — the design is of record in
   `docs/proposals/torvalds-mcp-client.md`, and the measurement behind
-  it is in `investigate/unreal-mcp-interface/`.
+  it is in the investigation of the MCP interface.
 
 ### Removed
 

@@ -14,11 +14,11 @@ library** half of the feature:
   in.
 
 The library half speaks the **Model Context Protocol** - the protocol
-that lets an agent reach a program that is not the agent.  The
-Unreal Engine Editor is one such program, and so is a filesystem, a
-database and a browser.  The client does not know which one it talks
-to: it speaks the protocol, and the protocol is the same for all of
-them.
+that lets an agent reach a program that is not the agent.  A
+filesystem, a database and a browser are such programs, and so is any
+program that embeds an MCP server in itself.  The client does not know
+which one it talks to: it speaks the protocol, and the protocol is the
+same for all of them.
 
 Importing this package
 -----------------------

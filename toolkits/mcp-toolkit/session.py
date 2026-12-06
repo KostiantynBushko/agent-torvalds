@@ -17,10 +17,9 @@ The rules the session holds, and where they come from:
 | one call at a time | a lock around every call; the second call waits |
 
 The last rule is not a rule of the specification but a rule of the
-servers: the Unreal Engine Editor runs its tool calls on the game
-thread and refuses a second one while the first is running.  A client
-that fires calls in parallel loses the race, so the session serializes
-them.
+servers: some of them run their tool calls on one thread and refuse a
+second one while the first is running.  A client that fires calls in
+parallel loses the race, so the session serializes them.
 
 Category: Infrastructure / MCP
 Retriever Keywords: mcp, session, handshake, initialize, session id,

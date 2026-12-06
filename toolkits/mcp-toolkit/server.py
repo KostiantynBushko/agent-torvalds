@@ -1,8 +1,8 @@
 """
 One MCP server.
 
-A server is a place the agent can reach: an editor, a filesystem, a
-database.  This module is the whole of one of them - where it is, how
+A server is a place the agent can reach: a filesystem, a database, a
+browser.  This module is the whole of one of them - where it is, how
 to reach it, what it offers, and how to close it again.
 
 The configuration of a server is a plain dataclass, so the file of the
