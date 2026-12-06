@@ -91,6 +91,9 @@ XLSX_REAL = "toolkits.xlsx-toolkit"
 DATA_ANALYSIS_ALIAS = "data_analysis_toolkit"
 DATA_ANALYSIS_REAL = "toolkits.data-analysis-toolkit"
 
+MCP_ALIAS = "mcp_toolkit"
+MCP_REAL = "toolkits.mcp-toolkit"
+
 #: The alias of each toolkit and the ``__init__.py`` that must carry a
 #: code-level reference to it.
 TOOLKITS = (
@@ -109,6 +112,11 @@ TOOLKITS = (
         DATA_ANALYSIS_ALIAS,
         DATA_ANALYSIS_REAL,
         REPO_ROOT / "toolkits" / "data-analysis-toolkit" / "__init__.py",
+    ),
+    (
+        MCP_ALIAS,
+        MCP_REAL,
+        REPO_ROOT / "toolkits" / "mcp-toolkit" / "__init__.py",
     ),
 )
 
@@ -182,6 +190,11 @@ ADAPTERS = (
         / "data-analysis-toolkit"
         / "agent_data_analysis_toolkit.py",
     ),
+    (
+        MCP_ALIAS,
+        "agent_mcp_toolkit",
+        REPO_ROOT / "toolkits" / "mcp-toolkit" / "agent_mcp_toolkit.py",
+    ),
 )
 
 #: The adapter module names, for the checks that have to skip them.
@@ -254,6 +267,7 @@ class TestStaticReference:
             f"toolkits.{DB_ALIAS}",
             f"toolkits.{XLSX_ALIAS}",
             f"toolkits.{DATA_ANALYSIS_ALIAS}",
+            f"toolkits.{MCP_ALIAS}",
         ],
     )
     def test_the_canonical_dotted_path_is_a_literal(self, dotted):
@@ -279,6 +293,7 @@ class TestStaticReference:
             DB_ALIAS,
             XLSX_ALIAS,
             DATA_ANALYSIS_ALIAS,
+            MCP_ALIAS,
         ],
     )
     def test_the_bare_alias_name_is_a_literal(self, alias):
@@ -308,6 +323,7 @@ class TestStaticReference:
             ("_DB_ALIAS", f"toolkits.{DB_ALIAS}"),
             ("_XLSX_ALIAS", f"toolkits.{XLSX_ALIAS}"),
             ("_DATA_ANALYSIS_ALIAS", f"toolkits.{DATA_ANALYSIS_ALIAS}"),
+            ("_MCP_ALIAS", f"toolkits.{MCP_ALIAS}"),
         ],
     )
     def test_the_alias_is_not_computed(self, constant, expected):
