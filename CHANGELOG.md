@@ -4585,6 +4585,34 @@ All notable changes to this project are documented in this file.
   The gate of the repository stays green: 40 known failures, 0 new, 0
   fixed.
 
+### Documentation
+
+#### The deployment guide says how to reach an MCP server
+
+- **The guide** — `DEPLOYMENT.md` gained a section on the MCP toolkit: the
+  file of the servers and where it lives on every platform, the fields of
+  the file, the three transports, and the two facts that decide whether the
+  tools of a server are found — the `description` of the server and the
+  `tool_search` flag.
+
+- **The verification** — a new step in *Verify the Full Chain* says which
+  servers answer and how many tools each of them offers.  It is a read-only
+  probe: it connects to the servers of the file and prints what it found.
+
+- **The troubleshooting** — three rows for the MCP toolkit: the agent has no
+  MCP tools, a server does not answer, and the model does not find the tools
+  of a server.
+
+- **The wiki** — the *Configuration* page carries the file of the servers and
+  the fields, and the *Deployment* page says that the deployment script does
+  **not** create it: the file is optional, and its absence is the "off"
+  state.
+
+- **The evidence** — the probe of the verification step was run against a
+  mock server and against a server that is not running: the first answered
+  with its tools, the second was reported as a failure, and the agent booted
+  either way.
+
 
 ## [1.0.0] - 2026-10-29
 
