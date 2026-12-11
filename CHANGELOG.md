@@ -76,6 +76,14 @@ All notable changes to this project are documented in this file.
   goes on, the tools of the other servers are there, and the log says
   which server did not answer and why.
 
+- **The servers are not a category of the menu** — the startup tool
+  selection asks which **toolkits** to load, and the servers of the
+  operator are not a toolkit choice: the operator has already made it
+  by writing the file of the servers. The tools of the servers are
+  therefore always with the agent, and the menu shows the categories
+  of the other toolkits only. The rule lives in the toolkit
+  (`is_mcp_tool()`), and the selection module asks the toolkit for it.
+
 - **The evidence** — the design is of record in
   `docs/proposals/torvalds-mcp-client.md`, and the measurement behind
   it is in the investigation of the MCP interface.

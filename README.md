@@ -1215,6 +1215,12 @@ A server that hides its catalog behind meta-tools is marked with
 `tool_search = true`, and its meta-tools are kept always on, so the model
 can ask for a tool it cannot see.
 
+The servers are **not** a category of the startup tool selection menu.
+The file of the servers is the choice of the operator, and the menu asks
+a different question — which toolkits to load. The tools of the servers
+are therefore always with the agent, and the menu shows the categories
+of the other toolkits only.
+
 See the [MCP Toolkit README](toolkits/mcp-toolkit/README.md) for the
 module reference.
 

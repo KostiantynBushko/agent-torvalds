@@ -187,6 +187,17 @@ The two sets of tools do not overlap.  The agent holds the always-on
 tools and the retrieved ones side by side, so a tool that is in both
 would be in the prompt twice.
 
+### The servers are not a category of the menu
+
+The startup tool selection menu asks which **toolkits** to load.  The
+servers of the operator are not a toolkit choice: the operator has
+already made it by writing the file of the servers, and the menu does
+not ask about them a second time.
+
+The tools of the servers are therefore always with the agent.  The menu
+shows the categories of the other toolkits only, and the summary names
+the servers that came along.
+
 ---
 
 ## 4. The tools
