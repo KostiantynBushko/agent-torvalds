@@ -58,7 +58,7 @@ from llama_index.core.tools import FunctionTool
 # always share one set of module objects.
 from .config import load_servers
 from .errors import McpError, describe, log_failure
-from .materialize import materialize_tools
+from .materialize import TOOL_NAME_PREFIX, materialize_tools
 from .server import McpServer
 
 # The operations carry the logger; the adapter re-exports it so that the
@@ -71,6 +71,7 @@ __all__ = [
     "get_all_tools",
     "get_always_on_tools",
     "get_servers",
+    "is_mcp_tool",
     "reset_catalog",
 ]
 
@@ -127,6 +128,25 @@ def _read_catalog() -> List[Tuple[McpServer, List[Dict[str, Any]]]]:
             continue
         catalog.append((server, tools))
     return catalog
+
+
+def is_mcp_tool(tool: FunctionTool) -> bool:
+    """
+    Whether the tool belongs to one of the MCP servers.
+
+    The name of every tool of a server carries the prefix of the
+    toolkit, so the prefix tells a tool of a server from a tool of the
+    agent.  The caller that needs the distinction - the menu of the
+    startup tool selection - asks the toolkit itself, so the rule lives
+    in one place.
+
+    Args:
+        tool: The tool to check.
+
+    Returns:
+        True when the tool is a tool of one of the MCP servers.
+    """
+    return tool.metadata.name.startswith(TOOL_NAME_PREFIX)
 
 
 def get_servers() -> List[McpServer]:

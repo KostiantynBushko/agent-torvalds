@@ -9,12 +9,18 @@ This module provides utilities for:
 
 Used by agent-torvalds.py when the user passes --select.
 
+The MCP servers are **not** a category of the menu.  The operator has
+already chosen them by writing the file of the servers, and the menu
+does not ask about them a second time: the tools of the servers are
+always with the agent, and the menu shows the categories of the other
+toolkits only.
+
 Category: Infrastructure
 """
 
 import re
 import sys
-from typing import List, Dict, Optional
+from typing import List, Dict, Optional, Tuple
 
 from llama_index.core.tools import FunctionTool
 
@@ -196,6 +202,43 @@ def _discover_tools() -> List[FunctionTool]:
             pass
 
     return tools
+
+
+# ---------------------------------------------------------------------------
+# The MCP servers
+# ---------------------------------------------------------------------------
+
+def split_mcp_tools(
+    tools: List[FunctionTool],
+) -> Tuple[List[FunctionTool], List[FunctionTool]]:
+    """
+    Split the tools into the tools of the MCP servers and the rest.
+
+    The servers of the operator are **not** a choice the menu offers:
+    the operator has already made the choice by writing the file of the
+    servers.  The tools of the servers are therefore always with the
+    agent, and the menu shows the categories of the other toolkits only.
+
+    The rule belongs to the MCP toolkit, and the toolkit is asked for
+    it: a toolkit that is not installed has no tools at all, and every
+    tool is then a tool of the agent.
+
+    Args:
+        tools: The tools of the inventory.
+
+    Returns:
+        A pair: the tools of the MCP servers, and the tools of the
+        other toolkits.
+    """
+    try:
+        from toolkits.mcp_toolkit.agent_mcp_toolkit import is_mcp_tool
+    except ImportError:
+        # The MCP toolkit is optional - without it there are no MCP tools.
+        return [], list(tools)
+
+    mcp_tools = [t for t in tools if is_mcp_tool(t)]
+    other_tools = [t for t in tools if not is_mcp_tool(t)]
+    return mcp_tools, other_tools
 
 
 # ---------------------------------------------------------------------------
@@ -643,7 +686,13 @@ def select_tools_interactively(
     if all_tools is None:
         all_tools = _discover_tools()
 
-    groups = group_tools_by_category(all_tools)
+    # The MCP servers are not a category of the menu: the operator has
+    # already chosen them by writing the file of the servers.  They are
+    # taken out of the menu and put back into the selection whatever
+    # the operator picks.
+    mcp_tools, selectable_tools = split_mcp_tools(all_tools)
+
+    groups = group_tools_by_category(selectable_tools)
     category_list = list(groups.keys())
     display_categories_for_selection(groups)
 
@@ -679,9 +728,12 @@ def select_tools_interactively(
 
     selected_categories = {category_list[i - 1] for i in selected_indexes}
     selected_tools = [
-        t for t in all_tools
+        t for t in selectable_tools
         if _extract_category(t.metadata.description) in selected_categories
     ]
+
+    # The tools of the MCP servers are always with the agent.
+    selected_tools = selected_tools + mcp_tools
 
     print(
         f"\nSelected {len(selected_categories)} categories ({len(selected_tools)} of {len(all_tools)} tools):"
@@ -689,6 +741,8 @@ def select_tools_interactively(
     for cat in selected_categories:
         cat_tools = groups[cat]
         print(f"  ✓ {cat} ({len(cat_tools)} tools)")
+    if mcp_tools:
+        print(f"  ✓ MCP servers ({len(mcp_tools)} tools) — always included")
     print()
 
     return selected_tools
@@ -707,6 +761,10 @@ def select_tools_by_category(
 
     Useful for future non-interactive mode (e.g. --select-tools).
 
+    The tools of the MCP servers are **not** in the whitelist and are
+    returned anyway: the operator has already chosen the servers by
+    writing the file of the servers, and the agent always has them.
+
     Args:
         all_tools: Pre-discovered tool list.
         categories: Category names to include (case-insensitive).
@@ -717,11 +775,14 @@ def select_tools_by_category(
     if all_tools is None:
         all_tools = _discover_tools()
 
+    mcp_tools, other_tools = split_mcp_tools(all_tools)
+
     if not categories:
-        return []
+        return mcp_tools
 
     lower_cats = {c.lower() for c in categories}
-    return [
-        t for t in all_tools
+    selected = [
+        t for t in other_tools
         if _extract_category(t.metadata.description).lower() in lower_cats
     ]
+    return selected + mcp_tools

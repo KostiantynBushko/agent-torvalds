@@ -47,6 +47,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "MaterializedTool",
+    "TOOL_NAME_PREFIX",
     "materialize_tools",
     "sanitize_name",
     "tool_name",
@@ -60,6 +61,13 @@ _ALLOWED = re.compile(r"[^a-zA-Z0-9_-]")
 
 #: The prefix every tool of a server carries.
 _PREFIX = "mcp"
+
+#: The prefix of the name of every tool of a server, as the agent sees it.
+#:
+#: It is the mark of a tool of a server: the name of the server and the
+#: name of the tool follow it.  The agent reads it to tell a tool of a
+#: server from a tool of the agent.
+TOOL_NAME_PREFIX = f"{_PREFIX}__"
 
 
 def sanitize_name(name: str) -> str:
@@ -93,7 +101,7 @@ def tool_name(server: str, name: str) -> str:
     Returns:
         The name of the tool in the agent.
     """
-    return f"{_PREFIX}__{server}__{name}"
+    return f"{TOOL_NAME_PREFIX}{server}__{name}"
 
 
 @dataclass
