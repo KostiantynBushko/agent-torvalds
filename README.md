@@ -57,6 +57,7 @@ The project documentation:
 | The state file — what the agent remembers between the runs | [docs/state.md](docs/state.md) |
 | MikroTik RouterOS Toolkit — the end-user reference | [docs/mikrotik-toolkit.md](docs/mikrotik-toolkit.md) |
 | Shodan Toolkit — the end-user reference | [docs/shodan-toolkit.md](docs/shodan-toolkit.md) |
+| Gmail MCP — wiring Google's remote Gmail server into the agent | [docs/gmail-mcp.md](docs/gmail-mcp.md) |
 | The multi-window console — the TUI, its panes, and its keys | [docs/tui/](docs/tui/) |
 | The design proposals — the documents the features were designed in | [docs/proposals/](docs/proposals/) |
 | The development rules — how a change to this codebase is made | [DEVELOPMENT_RULES.md](DEVELOPMENT_RULES.md) |

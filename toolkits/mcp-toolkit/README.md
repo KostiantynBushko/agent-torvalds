@@ -357,3 +357,8 @@ The evidence of the design is in
 [the investigation of the MCP interface](../../investigate/unreal-mcp-interface/),
 and the design of record is
 [`docs/proposals/torvalds-mcp-client.md`](../../docs/proposals/torvalds-mcp-client.md).
+
+A worked example of a server wired end to end — the OAuth client, the
+`mcp.toml` block, the sign-in and the troubleshooting — is
+[`docs/gmail-mcp.md`](../../docs/gmail-mcp.md): Google's remote Gmail
+server, reached through the `mcp-remote` bridge.
