@@ -32,6 +32,7 @@ Usage:
 TUI slash commands:
     \\tools              Open the interactive tool category selection menu
     \\tool-list          List every available tool
+    \\mcp                Ask the enabled MCP servers for their tools
     \\projects           List registered projects in the workspace
     \\project-info <n>   Show details for a registered project
     \\project-status     Show the git status of the active project

@@ -245,6 +245,10 @@ class TuiApp:
         self._session_task: Optional[asyncio.Task] = None
         self._chat_command_task: Optional[asyncio.Task] = None
         self._state_refresh_task: Optional[asyncio.Task] = None
+        # The job that asks the MCP servers for their tools.  A handshake
+        # is network I/O and a stdio server is a process: done in the loop
+        # that paints the layout, it would freeze the pane.
+        self._mcp_command_task: Optional[asyncio.Task] = None
         # The job that reads the tree of the agent.
         self._process_task: Optional[asyncio.Task] = None
 
@@ -353,6 +357,7 @@ class TuiApp:
                         self._active_query_task,
                         self._session_task,
                         self._chat_command_task,
+                        self._mcp_command_task,
                         self._state_refresh_task,
                         self._process_task,
                     ):
@@ -1096,6 +1101,25 @@ class TuiApp:
             self._handle_tool_select_command(cmd)
             return
 
+        # ---- The MCP servers of the file ----------------------------
+        #
+        # "What do my servers actually offer?"  The command asks each
+        # enabled server for its catalog - one live tools/list request
+        # per server - and renders it.  It reads the file of the servers
+        # and the protocol, and nothing of the tool selection: the tools
+        # the agent holds are the same before and after it runs.
+        if cmd_lower == "\\mcp":
+            if self._mcp_command_task and not self._mcp_command_task.done():
+                self.state.show_notification(
+                    "The MCP servers are still being asked.", duration=2.5
+                )
+                return
+            self.state.show_notification(
+                "Asking the MCP servers for their tools...", duration=2.0
+            )
+            self._mcp_command_task = asyncio.create_task(self._run_mcp_command())
+            return
+
         # ---- Project management commands ----
         if self.project_manager_enabled:
             from components.tui.project_manager_view import handle_project_command_markdown
@@ -1698,6 +1722,28 @@ class TuiApp:
             )
 
         await self._refresh_chat_session_state_async()
+
+    async def _run_mcp_command(self) -> None:
+        """
+        Ask the MCP servers for their tools - in the background.
+
+        The handshake of a server is network I/O, and the ``stdio``
+        transport spawns the server: done in the loop that paints the
+        layout, it would freeze the pane until the slowest server
+        answered.  The work is therefore done in a thread.
+
+        A server that does not answer is a paragraph in the document and
+        not an exception here: ``mcp_view`` guards each server on its
+        own, so the ones that answered are shown in full.
+        """
+        from components.tui.mcp_view import handle_mcp_command_markdown
+
+        try:
+            mcp_md = await asyncio.to_thread(handle_mcp_command_markdown)
+        except Exception as e:
+            mcp_md = f"# 🔌 MCP Servers\n\n**Error:** {e}"
+
+        self.state.set_markdown_content(mcp_md)
 
     async def _run_question_command(self, cmd: str) -> None:
         """Ask a predefined HITL question and show the outcome.
