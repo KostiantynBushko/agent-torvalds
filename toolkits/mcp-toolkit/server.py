@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from .errors import McpTransportError
 from .protocol import call_tool, list_tools
@@ -44,6 +44,9 @@ class ServerConfig:
         args: The arguments of the program.
         env: The environment of the program, on top of the environment
             of the agent.
+        headers: The headers every request to the server carries.  They
+            are the way a server that wants a fixed key - an API token,
+            a routing key - is reached over ``http`` or ``sse``.
         cwd: The working directory of the program.
         timeout: The seconds a single call may take.
         description: The sentence that says what the server is about.
@@ -68,14 +71,23 @@ class ServerConfig:
     command: str = ""
     args: List[str] = field(default_factory=list)
     env: Dict[str, str] = field(default_factory=dict)
+    headers: Dict[str, str] = field(default_factory=dict)
     cwd: Optional[str] = None
     timeout: float = 120.0
     description: str = ""
     tool_search: bool = False
     enabled: bool = True
 
-    def build_transport(self) -> Transport:
+    def build_transport(
+        self,
+        token_provider: Optional[Callable[[bool], Optional[str]]] = None,
+    ) -> Transport:
         """The transport this server is reached over.
+
+        Args:
+            token_provider: The callable that mints the bearer token,
+                for a server that wants one.  It is handed to the
+                transports that carry HTTP headers.
 
         Returns:
             The transport, ready to carry messages.
@@ -92,7 +104,12 @@ class ServerConfig:
                     f"The MCP server {self.name} has no url, and the http "
                     "transport needs one."
                 )
-            return HttpTransport(self.url, timeout=self.timeout)
+            return HttpTransport(
+                self.url,
+                timeout=self.timeout,
+                headers=self.headers,
+                token_provider=token_provider,
+            )
 
         if kind == "stdio":
             if not self.command:
@@ -114,7 +131,12 @@ class ServerConfig:
                     f"The MCP server {self.name} has no url, and the sse "
                     "transport needs one."
                 )
-            return SseTransport(self.url, timeout=self.timeout)
+            return SseTransport(
+                self.url,
+                timeout=self.timeout,
+                headers=self.headers,
+                token_provider=token_provider,
+            )
 
         raise McpTransportError(
             f"The MCP server {self.name} asks for the transport "

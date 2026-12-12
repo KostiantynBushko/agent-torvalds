@@ -29,9 +29,14 @@ import logging
 import os
 import subprocess
 import threading
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional
 
-from .errors import McpProtocolError, McpTimeoutError, McpTransportError
+from .errors import (
+    McpAuthError,
+    McpProtocolError,
+    McpTimeoutError,
+    McpTransportError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -62,11 +67,24 @@ class Transport:
         session_id: The session the server assigned, when it assigned
             one.  The transports that have no session leave it ``None``.
         protocol_version: The revision of the specification in use.
+        static_headers: Headers every request carries, from the
+            configuration of the server.  They are the way a server that
+            wants a fixed key is reached.
+        token_provider: The callable that mints the bearer token, when
+            the server wants one.  It is called with ``False`` for every
+            request, and with ``True`` after a ``401`` to force a new
+            token.  It returns the token, or ``None`` when it has none.
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        headers: Optional[Dict[str, str]] = None,
+        token_provider: Optional[Callable[[bool], Optional[str]]] = None,
+    ) -> None:
         self.session_id: Optional[str] = None
         self.protocol_version: str = PROTOCOL_VERSION
+        self.static_headers: Dict[str, str] = dict(headers or {})
+        self.token_provider = token_provider
 
     def send(self, message: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """Send one JSON-RPC message and bring the answer back.
@@ -83,17 +101,95 @@ class Transport:
     def close(self) -> None:
         """Release whatever the transport holds."""
 
-    def _headers(self) -> Dict[str, str]:
-        """The headers every request of this transport carries."""
+    def _headers(self, token: Optional[str] = None) -> Dict[str, str]:
+        """The headers every request of this transport carries.
+
+        The static headers of the server are laid down first, so a
+        server that names its own ``Authorization`` keeps it; the token
+        provider, when there is one, then supplies the bearer token.
+
+        Args:
+            token: The token to carry, for the request that follows a
+                refresh.  It is the token the refresh just minted, so
+                the retry cannot be handed the same stale one twice.
+
+        Returns:
+            The headers of the request.
+        """
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
         }
+        headers.update(self.static_headers)
+        if token is None:
+            token = self._token()
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
         if self.session_id:
             headers[SESSION_HEADER] = self.session_id
         if self.protocol_version:
             headers[PROTOCOL_HEADER] = self.protocol_version
         return headers
+
+    def _token(self) -> Optional[str]:
+        """The bearer token of the next request, when there is one.
+
+        A provider that fails to produce a token is not fatal here: the
+        request goes out without one, the server answers ``401``, and
+        that is a far clearer failure than a transport that refuses to
+        send at all.
+
+        Returns:
+            The token, or ``None`` when the server needs none.
+        """
+        if self.token_provider is None:
+            return None
+        try:
+            return self.token_provider(False)
+        except McpAuthError:
+            raise
+        except Exception as exc:  # a provider of its own is not ours
+            logger.warning("The token provider of the transport failed: %s", exc)
+            return None
+
+    def _refresh_token(self) -> Optional[str]:
+        """Force the provider to mint a new token, after a ``401``.
+
+        The token comes back rather than being cached here: the retry
+        carries *this* token, so a provider that mints one on every call
+        cannot hand the retry the stale one a second time.
+
+        Returns:
+            The new token, or ``None`` when none came back.
+        """
+        if self.token_provider is None:
+            return None
+        try:
+            return self.token_provider(True) or None
+        except McpAuthError:
+            raise
+        except Exception as exc:  # a provider of its own is not ours
+            logger.warning("The token provider could not refresh: %s", exc)
+            return None
+
+    def _auth_error(self, response: Any) -> McpAuthError:
+        """The failure of a request the server answered with ``401``.
+
+        Args:
+            response: The response of the server.
+
+        Returns:
+            The failure, carrying the metadata the server pointed at.
+        """
+        pointer = response.headers.get("www-authenticate") or ""
+        metadata = ""
+        marker = 'resource_metadata="'
+        if marker in pointer:
+            metadata = pointer.split(marker, 1)[1].split('"', 1)[0]
+        return McpAuthError(
+            f"HTTP 401: {response.text[:200] or 'the server gave no reason'}",
+            resource_metadata=metadata or None,
+        )
 
 
 class HttpTransport(Transport):
@@ -111,8 +207,14 @@ class HttpTransport(Transport):
         timeout: The seconds a single request may take.
     """
 
-    def __init__(self, url: str, timeout: float = 120.0) -> None:
-        super().__init__()
+    def __init__(
+        self,
+        url: str,
+        timeout: float = 120.0,
+        headers: Optional[Dict[str, str]] = None,
+        token_provider: Optional[Callable[[bool], Optional[str]]] = None,
+    ) -> None:
+        super().__init__(headers=headers, token_provider=token_provider)
         self.url = url
         self.timeout = timeout
         self._client = self._make_client()
@@ -135,22 +237,29 @@ class HttpTransport(Transport):
         return httpx.Client(timeout=self.timeout)
 
     def send(self, message: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """Send one JSON-RPC message over HTTP."""
-        import httpx
+        """Send one JSON-RPC message over HTTP.
 
-        body = json.dumps(message).encode("utf-8")
-        try:
-            response = self._client.post(
-                self.url,
-                content=body,
-                headers=self._headers(),
-            )
-        except httpx.TimeoutException as exc:
-            raise McpTimeoutError(
-                f"The server did not answer within {self.timeout} seconds."
-            ) from exc
-        except httpx.HTTPError as exc:
-            raise McpTransportError(f"The server could not be reached: {exc}") from exc
+        A ``401`` is answered by asking the token provider for a fresh
+        token and sending the message once more.  A second ``401`` is the
+        end of it: the credential is wrong, and no amount of retrying
+        will make it right - so the failure says so and names the
+        operator as the one who can fix it.
+
+        Args:
+            message: The JSON-RPC message to send.
+
+        Returns:
+            The answer of the server, or ``None`` for a notification.
+        """
+        response = self._post(message)
+
+        if response.status_code == 401:
+            fresh = self._refresh_token()
+            if fresh:
+                response = self._post(message, token=fresh)
+
+        if response.status_code == 401:
+            raise self._auth_error(response)
 
         # The session id arrives with the answer of the handshake.
         assigned = response.headers.get(SESSION_HEADER)
@@ -162,13 +271,34 @@ class HttpTransport(Transport):
                 f"HTTP {response.status_code}: {response.text[:200]}"
             )
 
+        return self._answer(response, message.get("id"))
+
+    def _post(self, message: Dict[str, Any], token: Optional[str] = None) -> Any:
+        """One POST, with the failures of the wire mapped to ours."""
+        import httpx
+
+        try:
+            return self._client.post(
+                self.url,
+                content=json.dumps(message).encode("utf-8"),
+                headers=self._headers(token),
+            )
+        except httpx.TimeoutException as exc:
+            raise McpTimeoutError(
+                f"The server did not answer within {self.timeout} seconds."
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise McpTransportError(f"The server could not be reached: {exc}") from exc
+
+    def _answer(self, response: Any, request_id: Any) -> Optional[Dict[str, Any]]:
+        """The JSON-RPC answer a response carries."""
         if not response.content:
             # A notification is answered with 202 and no body.
             return None
 
         content_type = response.headers.get("content-type", "")
         if "text/event-stream" in content_type:
-            return self._from_event_stream(response.text, message.get("id"))
+            return self._from_event_stream(response.text, request_id)
 
         try:
             return response.json()
@@ -361,8 +491,14 @@ class SseTransport(Transport):
         timeout: The seconds a single request may take.
     """
 
-    def __init__(self, url: str, timeout: float = 120.0) -> None:
-        super().__init__()
+    def __init__(
+        self,
+        url: str,
+        timeout: float = 120.0,
+        headers: Optional[Dict[str, str]] = None,
+        token_provider: Optional[Callable[[bool], Optional[str]]] = None,
+    ) -> None:
+        super().__init__(headers=headers, token_provider=token_provider)
         self.url = url
         self.timeout = timeout
         self._client = self._make_client()
@@ -393,7 +529,7 @@ class SseTransport(Transport):
             with self._client.stream(
                 "GET",
                 self.url,
-                headers={"Accept": "text/event-stream"},
+                headers=self._stream_headers(),
             ) as response:
                 if response.status_code >= 400:
                     raise McpProtocolError(
@@ -410,10 +546,34 @@ class SseTransport(Transport):
                 f"The event stream of the server could not be opened: {exc}"
             ) from exc
 
-    def send(self, message: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """Send one JSON-RPC message over the SSE transport."""
+    def _stream_headers(self, token: Optional[str] = None) -> Dict[str, str]:
+        """The headers of the long-lived GET of the event stream."""
+        headers = self._headers(token)
+        headers.pop("Content-Type", None)
+        headers["Accept"] = "text/event-stream"
+        return headers
+
+    def _post(self, message: Dict[str, Any], token: Optional[str] = None) -> Any:
+        """One POST to the endpoint the server named."""
         import httpx
 
+        try:
+            return self._client.post(
+                self._post_url,
+                content=json.dumps(message).encode("utf-8"),
+                headers=self._headers(token),
+            )
+        except httpx.TimeoutException as exc:
+            raise McpTimeoutError(
+                f"The server did not answer within {self.timeout} seconds."
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise McpTransportError(
+                f"The server could not be reached: {exc}"
+            ) from exc
+
+    def send(self, message: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Send one JSON-RPC message over the SSE transport."""
         with self._lock:
             if self._post_url is None:
                 self._open_stream()
@@ -422,20 +582,15 @@ class SseTransport(Transport):
                     "The server did not name the endpoint of its requests."
                 )
 
-            try:
-                response = self._client.post(
-                    self._post_url,
-                    content=json.dumps(message).encode("utf-8"),
-                    headers=self._headers(),
-                )
-            except httpx.TimeoutException as exc:
-                raise McpTimeoutError(
-                    f"The server did not answer within {self.timeout} seconds."
-                ) from exc
-            except httpx.HTTPError as exc:
-                raise McpTransportError(
-                    f"The server could not be reached: {exc}"
-                ) from exc
+            response = self._post(message)
+
+            if response.status_code == 401:
+                fresh = self._refresh_token()
+                if fresh:
+                    response = self._post(message, token=fresh)
+
+            if response.status_code == 401:
+                raise self._auth_error(response)
 
             if response.status_code >= 400:
                 raise McpProtocolError(
@@ -457,7 +612,7 @@ class SseTransport(Transport):
             with self._client.stream(
                 "GET",
                 self.url,
-                headers={"Accept": "text/event-stream"},
+                headers=self._stream_headers(),
             ) as response:
                 for event, data in _event_stream_events(response.iter_lines()):
                     if event not in ("message", ""):

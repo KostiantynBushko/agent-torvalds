@@ -145,6 +145,15 @@ def _server_from_table(table: Dict[str, Any]) -> Optional[ServerConfig]:
         )
         env = {}
 
+    headers = table.get("headers") or {}
+    if not isinstance(headers, dict):
+        logger.warning(
+            "The MCP server %s has headers that are not a table; they were "
+            "left out.",
+            name,
+        )
+        headers = {}
+
     try:
         timeout = float(table.get("timeout", 120.0))
     except (TypeError, ValueError):
@@ -162,6 +171,13 @@ def _server_from_table(table: Dict[str, Any]) -> Optional[ServerConfig]:
         command=str(table.get("command") or "").strip(),
         args=[str(arg) for arg in args],
         env={str(key): str(value) for key, value in env.items()},
+        # A header is where a key lives, so its value may name an
+        # environment variable: the key itself then stays out of the
+        # file, where the next reader of the file would find it.
+        headers={
+            str(key): os.path.expandvars(str(value))
+            for key, value in headers.items()
+        },
         cwd=str(table["cwd"]).strip() if table.get("cwd") else None,
         timeout=timeout,
         description=str(table.get("description") or "").strip(),

@@ -68,6 +68,11 @@ class MockMcpServer:
         url: The endpoint of the server, once it is started.
         tools: The tools the server offers.
         calls: The tool calls the server received, in order.
+        require_token: The bearer token the server insists on, when it
+            insists on one.  The **handshake and the catalog stay open**
+            and only ``tools/call`` is refused, which is the shape of
+            the Gmail MCP server: a client that checks its credential
+            while it connects learns nothing about it there.
     """
 
     def __init__(
@@ -75,13 +80,31 @@ class MockMcpServer:
         tools: Optional[List[Dict[str, Any]]] = None,
         server_name: str = "mock-mcp",
         fail_on: Optional[str] = None,
+        require_token: Optional[str] = None,
     ) -> None:
         self.tools = list(tools or [])
         self.server_name = server_name
         self.fail_on = fail_on
+        self.require_token = require_token
         self.calls: List[Tuple[str, Dict[str, Any]]] = []
         self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
+
+    def _authorized(self, header: Optional[str]) -> bool:
+        """Whether the credential a request carried is good enough.
+
+        A server with no ``require_token`` accepts anything, which is
+        what the tests that are not about credentials want.
+
+        Args:
+            header: The ``Authorization`` header of the request.
+
+        Returns:
+            Whether the call may go ahead.
+        """
+        if self.require_token is None:
+            return True
+        return header == f"Bearer {self.require_token}"
 
     def start(self) -> str:
         """Start the server and return its endpoint.
@@ -167,6 +190,36 @@ class MockMcpServer:
                 if method == "tools/call":
                     name = params.get("name")
                     arguments = params.get("arguments") or {}
+                    if not mock._authorized(self.headers.get("Authorization")):
+                        # The shape of the answer of a Google endpoint: a
+                        # 401 whose body is a JSON-RPC **result** carrying
+                        # ``isError``.  It is not a JSON-RPC error, and a
+                        # client that parses the body before it reads the
+                        # status reports a broken tool instead of a broken
+                        # sign-in - so the shape matters to the test.
+                        self._send(
+                            401,
+                            {
+                                "jsonrpc": "2.0",
+                                "id": request_id,
+                                "result": {
+                                    "content": [
+                                        {
+                                            "type": "text",
+                                            "text": "the request carries no good credential",
+                                        }
+                                    ],
+                                    "isError": True,
+                                },
+                            },
+                            {
+                                "WWW-Authenticate": (
+                                    'Bearer resource_metadata="https://example.test/'
+                                    '.well-known/oauth-protected-resource/mcp"'
+                                )
+                            },
+                        )
+                        return
                     mock.calls.append((name, arguments))
                     if mock.fail_on and name == mock.fail_on:
                         self._send(

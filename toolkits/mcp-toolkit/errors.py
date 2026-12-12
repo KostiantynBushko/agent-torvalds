@@ -27,6 +27,7 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "McpAuthError",
     "McpError",
     "McpProtocolError",
     "McpRpcError",
@@ -59,6 +60,31 @@ class McpTransportError(McpError):
 
 class McpTimeoutError(McpTransportError):
     """The server did not answer in time."""
+
+
+class McpAuthError(McpError):
+    """The server wanted a credential, and it did not get a good one.
+
+    A ``401`` is not a broken connection and it is not a violation of
+    the protocol: the server is answering correctly.  What is wrong is
+    the credential - it is missing, it has expired, or it was granted
+    for a different scope - and the operator is the one who can fix
+    that, so the message says so.
+
+    Attributes:
+        resource_metadata: The address of the OAuth metadata the
+            server pointed at with ``WWW-Authenticate``, when it
+            pointed at one.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        server: Optional[str] = None,
+        resource_metadata: Optional[str] = None,
+    ) -> None:
+        super().__init__(message, server)
+        self.resource_metadata = resource_metadata
 
 
 class McpProtocolError(McpError):
@@ -129,6 +155,13 @@ def describe(exc: BaseException) -> str:
         The message to show.
     """
     server = getattr(exc, "server", None)
+
+    if isinstance(exc, McpAuthError):
+        return (
+            f"{_the_server(server)} refused the credentials. They are "
+            "missing, expired, or granted for something else - sign in "
+            f"again, and check that the scopes cover this call. It said: {exc}"
+        )
 
     if isinstance(exc, McpSessionExpired):
         return (
