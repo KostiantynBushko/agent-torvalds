@@ -45,7 +45,8 @@ TESTPATHS = (
     "toolkits/github-toolkit/tests toolkits/os-toolkit/tests "
     "toolkits/linux-toolkit/tests toolkits/apt-toolkit/tests "
     "toolkits/windows-toolkit/tests toolkits/db-toolkit/tests "
-    "toolkits/xlsx-toolkit/tests toolkits/data-analysis-toolkit/tests"
+    "toolkits/xlsx-toolkit/tests toolkits/data-analysis-toolkit/tests "
+    "toolkits/mcp-toolkit/tests"
 ).split()
 
 #: The directories that are never walked.

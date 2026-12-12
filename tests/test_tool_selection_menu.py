@@ -147,6 +147,21 @@ KNOWN_FULL_ONLY_GAP = {
 KNOWN_DUPLICATE_TOOL_NAMES = {"get_system_info"}
 
 
+def _mcp_tool_names() -> set:
+    """The names of the tools of the MCP servers, out of the inventory.
+
+    The servers of the operator are configured in a file of their own,
+    and the tests read the same inventory the selection reads - so the
+    expectation follows whatever the operator has configured, and the
+    tests do not carry a list of the tools of a server that is not
+    there.
+    """
+    from agent_tool_selection import _discover_tools, split_mcp_tools
+
+    mcp_tools, _ = split_mcp_tools(_discover_tools())
+    return {t.metadata.name for t in mcp_tools}
+
+
 def _load_mw_agent():
     """Load agent-torvalds-mw.py as an importable module."""
     path = ROOT / "agent-torvalds-mw.py"
@@ -405,13 +420,19 @@ class TestSelectingNetwork(unittest.TestCase):
         from agent_tool_selection import select_tools_by_category
 
         tools = select_tools_by_category(categories=["Network"])
-        self.assertEqual({t.metadata.name for t in tools}, MIKROTIK_TOOL_NAMES)
+        self.assertEqual(
+            {t.metadata.name for t in tools},
+            MIKROTIK_TOOL_NAMES | _mcp_tool_names(),
+        )
 
     def test_select_tools_by_category_is_case_insensitive(self):
         from agent_tool_selection import select_tools_by_category
 
         tools = select_tools_by_category(categories=["network"])
-        self.assertEqual({t.metadata.name for t in tools}, MIKROTIK_TOOL_NAMES)
+        self.assertEqual(
+            {t.metadata.name for t in tools},
+            MIKROTIK_TOOL_NAMES | _mcp_tool_names(),
+        )
 
     def test_interactive_selection_picks_the_network_category(self):
         """Drive the interactive flow and pick the 'Network' index."""
@@ -442,7 +463,10 @@ class TestSelectingNetwork(unittest.TestCase):
             builtins.input = original_input
 
         self.assertEqual(len(prompts), 1)
-        self.assertEqual({t.metadata.name for t in selected}, MIKROTIK_TOOL_NAMES)
+        self.assertEqual(
+            {t.metadata.name for t in selected},
+            MIKROTIK_TOOL_NAMES | _mcp_tool_names(),
+        )
 
     def test_menu_displays_the_network_category(self):
         """The rendered menu must mention the Network category."""
@@ -573,7 +597,7 @@ class TestSelectingSecurity(unittest.TestCase):
 
         self.assertEqual(
             {t.metadata.name for t in tools},
-            SHODAN_READONLY_TOOL_NAMES,
+            SHODAN_READONLY_TOOL_NAMES | _mcp_tool_names(),
         )
 
     def test_select_tools_by_category_is_case_insensitive(self):
@@ -584,7 +608,7 @@ class TestSelectingSecurity(unittest.TestCase):
 
         self.assertEqual(
             {t.metadata.name for t in tools},
-            SHODAN_READONLY_TOOL_NAMES,
+            SHODAN_READONLY_TOOL_NAMES | _mcp_tool_names(),
         )
 
     def test_interactive_selection_picks_the_security_category(self):
@@ -619,7 +643,7 @@ class TestSelectingSecurity(unittest.TestCase):
         self.assertEqual(len(prompts), 1)
         self.assertEqual(
             {t.metadata.name for t in selected},
-            SHODAN_READONLY_TOOL_NAMES,
+            SHODAN_READONLY_TOOL_NAMES | _mcp_tool_names(),
         )
 
     def test_menu_displays_the_security_category(self):

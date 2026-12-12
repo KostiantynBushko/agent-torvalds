@@ -1272,14 +1272,18 @@ class TuiApp:
             )
             return
 
-        from agent_tool_selection import group_tools_by_category
+        from agent_tool_selection import group_tools_by_category, split_mcp_tools
 
-        groups = group_tools_by_category(tools)
+        # The MCP servers are not a category of the menu: the operator
+        # has already chosen them by writing the file of the servers.
+        _, selectable_tools = split_mcp_tools(tools)
+
+        groups = group_tools_by_category(selectable_tools)
         loaded = list(self.state.loaded_tools)
         scope = self.state.active_tool_scope
 
         menu = render_categories_markdown(
-            groups, len(tools), loaded=loaded, scope=scope
+            groups, len(selectable_tools), loaded=loaded, scope=scope
         )
         self.state.set_markdown_content(
             menu
@@ -1327,6 +1331,7 @@ class TuiApp:
             _extract_category,
             group_tools_by_category,
             parse_tool_selection,
+            split_mcp_tools,
         )
         from components.tui.tool_selection_view import discover_all_tools
 
@@ -1349,7 +1354,11 @@ class TuiApp:
             )
             return
 
-        groups = group_tools_by_category(tools)
+        # The MCP servers are not a category of the menu: the operator
+        # has already chosen them by writing the file of the servers.
+        mcp_tools, selectable_tools = split_mcp_tools(tools)
+
+        groups = group_tools_by_category(selectable_tools)
         category_list = list(groups.keys())
 
         try:
@@ -1362,9 +1371,12 @@ class TuiApp:
 
         selected_categories = {category_list[i - 1] for i in indexes}
         selected_tools = [
-            t for t in tools
+            t for t in selectable_tools
             if _extract_category(t.metadata.description) in selected_categories
         ]
+
+        # The tools of the MCP servers are always with the agent.
+        selected_tools = selected_tools + mcp_tools
 
         lines = [
             "# 🧰 Tool Selection Result",
@@ -1375,6 +1387,10 @@ class TuiApp:
         ]
         for cat in selected_categories:
             lines.append(f"- ✓ **{cat}** ({len(groups[cat])} tools)")
+        if mcp_tools:
+            lines.append(
+                f"- ✓ **MCP servers** ({len(mcp_tools)} tools) — always included"
+            )
 
         self.state.set_markdown_content("\n".join(lines))
         self.state.show_notification(

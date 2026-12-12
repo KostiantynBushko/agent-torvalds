@@ -122,6 +122,7 @@ def collect_tools(
     include_project_manager_tools: bool = True,  # NEW: Step 05
     include_mikrotik_tools: bool = True,  # NEW: MikroTik RouterOS toolkit
     include_shodan_tools: bool = True,  # NEW: Shodan internet-exposure toolkit
+    include_mcp_tools: bool = True,  # NEW: Model Context Protocol toolkit
 ) -> list:
     """
     Collect the tools of every toolkit, without indexing them.
@@ -322,6 +323,22 @@ def collect_tools(
             # Shodan toolkit not available - skip gracefully
             pass
 
+    # -----------------------------------------------------------------------
+    # 3d. Model Context Protocol toolkit
+    # -----------------------------------------------------------------------
+    # The toolkit talks to the MCP servers of the operator.  It is imported
+    # behind a guard, and a server that is not running is a warning and
+    # not a failed boot - the adapter handles that itself.
+    if include_mcp_tools:
+        try:
+            from toolkits.mcp_toolkit.agent_mcp_toolkit import (
+                get_all_tools as _get_mcp,
+            )
+            all_tools.extend(_get_mcp())
+        except ImportError:
+            # The MCP toolkit is optional - skip gracefully
+            pass
+
     return all_tools
 
 
@@ -342,6 +359,7 @@ def build_tool_retriever(
     include_project_manager_tools: bool = True,  # NEW: Step 05
     include_mikrotik_tools: bool = True,  # NEW: MikroTik RouterOS toolkit
     include_shodan_tools: bool = True,  # NEW: Shodan internet-exposure toolkit
+    include_mcp_tools: bool = True,  # NEW: Model Context Protocol toolkit
     tools: Optional[List[FunctionTool]] = None,
     on_retrieve: Optional[Callable[[List[FunctionTool]], None]] = None,
 ) -> tuple:
@@ -382,6 +400,7 @@ def build_tool_retriever(
             include_project_manager_tools=include_project_manager_tools,
             include_mikrotik_tools=include_mikrotik_tools,
             include_shodan_tools=include_shodan_tools,
+            include_mcp_tools=include_mcp_tools,
         )
     )
 
