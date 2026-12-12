@@ -35,6 +35,19 @@ error with a line number.
     enabled = true
     description = "The filesystem of the machine: read, write and search files."
 
+A server that wants a bearer token says so, and names the file the
+provider of the server gave the operator:
+
+::
+
+    [[servers]]
+    name = "gmail"
+    transport = "http"
+    url = "https://gmailmcp.googleapis.com/mcp/v1"
+    auth = "oauth"
+    oauth_client_info = "~/.config/torvalds/oauth_client_info.json"
+    scopes = ["https://www.googleapis.com/auth/gmail.readonly"]
+
 The ``tool_search`` field says that the server hides its catalog
 behind meta-tools - the tools that describe and call the real ones.
 The meta-tools of such a server are kept always on, because the
@@ -164,6 +177,24 @@ def _server_from_table(table: Dict[str, Any]) -> Optional[ServerConfig]:
         )
         timeout = 120.0
 
+    scopes = table.get("scopes") or []
+    if not isinstance(scopes, list):
+        logger.warning(
+            "The MCP server %s has scopes that are not a list; they were "
+            "left out.",
+            name,
+        )
+        scopes = []
+
+    auth_params = table.get("auth_params") or {}
+    if not isinstance(auth_params, dict):
+        logger.warning(
+            "The MCP server %s has auth_params that are not a table; they "
+            "were left out.",
+            name,
+        )
+        auth_params = {}
+
     return ServerConfig(
         name=name,
         transport=str(table.get("transport") or "http").strip().lower(),
@@ -183,6 +214,16 @@ def _server_from_table(table: Dict[str, Any]) -> Optional[ServerConfig]:
         description=str(table.get("description") or "").strip(),
         tool_search=bool(table.get("tool_search", False)),
         enabled=bool(table.get("enabled", True)),
+        # The credential.  The path of the client file goes through the
+        # same expansion as a header, so the operator may point at it
+        # with an environment variable and keep the path out of the file.
+        auth=str(table.get("auth") or "").strip().lower(),
+        oauth_client_info=os.path.expandvars(
+            str(table.get("oauth_client_info") or "").strip()
+        ),
+        scopes=[str(scope) for scope in scopes],
+        authorization_server=str(table.get("authorization_server") or "").strip(),
+        auth_params={str(key): str(value) for key, value in auth_params.items()},
     )
 
 

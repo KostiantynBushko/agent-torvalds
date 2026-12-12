@@ -42,6 +42,7 @@ PACKAGE_MODULES = (
     "config.py",
     "errors.py",
     "materialize.py",
+    "oauth.py",
     "protocol.py",
     "server.py",
     "session.py",

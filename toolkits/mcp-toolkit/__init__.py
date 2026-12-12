@@ -134,6 +134,16 @@ from .errors import (
     describe,
     log_failure,
 )
+from .oauth import (
+    AuthServerMetadata,
+    ClientInfo,
+    OAuthFlow,
+    OAuthTokenProvider,
+    Token,
+    TokenStore,
+    discover,
+    pkce_pair,
+)
 from .protocol import (
     call_tool,
     list_prompts,
@@ -169,6 +179,15 @@ __all__ = [
     "SseTransport",
     "StdioTransport",
     "Transport",
+    # The credential
+    "AuthServerMetadata",
+    "ClientInfo",
+    "OAuthFlow",
+    "OAuthTokenProvider",
+    "Token",
+    "TokenStore",
+    "discover",
+    "pkce_pair",
     # The configuration
     "CONFIG_ENV_VAR",
     "CONFIG_FILENAME",

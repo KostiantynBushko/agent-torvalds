@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from .errors import McpTransportError
@@ -63,6 +64,15 @@ class ServerConfig:
             two to four times out of eight, so the meta-tools of such
             a server are kept **always on** instead.
         enabled: Whether the server is used at all.
+        auth: How the server is authenticated - ``oauth`` for a server
+            that wants a bearer token.  Empty means the server is
+            reached with its static headers alone, or with none.
+        oauth_client_info: The file of the registration of the agent
+            with the authorization server, for ``auth = "oauth"``.
+        scopes: The scopes to ask for.  A server grants what its own
+            registration allows; asking for less is never wrong.
+        authorization_server: The issuer of the authorization server,
+            when the server does not name it itself in its ``401``.
     """
 
     name: str
@@ -77,6 +87,55 @@ class ServerConfig:
     description: str = ""
     tool_search: bool = False
     enabled: bool = True
+    # The credential.  A server that wants a token says so with auth;
+    # everything else about it is read from the file the provider of
+    # the server gave the operator.
+    auth: str = ""
+    oauth_client_info: str = ""
+    scopes: List[str] = field(default_factory=list)
+    authorization_server: str = ""
+    #: The parameters a provider wants on the consent screen.
+    #:
+    #: Google issues no refresh token without
+    #: ``access_type=offline``, and issues one again only with
+    #: ``prompt=consent``, so this is not a detail: without it the
+    #: operator signs in again every hour.
+    auth_params: Dict[str, str] = field(default_factory=dict)
+
+    def build_token_provider(
+        self,
+        interactive: bool = False,
+    ) -> Optional[Callable[[bool], Optional[str]]]:
+        """The callable that mints the bearer token, when there is one.
+
+        The sign-in is **not** interactive by default: a browser that
+        opens in the middle of a turn surprises the operator, so the
+        agent stays quiet and the 401 names the command that signs in.
+        The command itself builds the same provider as interactive.
+
+        Args:
+            interactive: Whether the provider may start a sign-in by
+                itself when the token it holds is not enough.
+
+        Returns:
+            The provider, or ``None`` when the server wants no token.
+        """
+        kind = (self.auth or "").strip().lower()
+        if kind not in ("oauth", "bearer"):
+            return None
+
+        from .oauth import OAuthTokenProvider
+
+        return OAuthTokenProvider(
+            self.name,
+            Path(self.oauth_client_info).expanduser() if self.oauth_client_info else None,
+            scopes=self.scopes,
+            resource_url=self.url,
+            authorization_server=self.authorization_server,
+            interactive=interactive,
+            extra_authorize_params=self.auth_params,
+            timeout=self.timeout,
+        )
 
     def build_transport(
         self,
@@ -175,7 +234,9 @@ class McpServer:
         Returns:
             The session with the server.
         """
-        transport = self.config.build_transport()
+        transport = self.config.build_transport(
+            token_provider=self.config.build_token_provider()
+        )
         session = McpSession(transport, server_name=self.config.name)
         session.initialize()
         self.session = session
