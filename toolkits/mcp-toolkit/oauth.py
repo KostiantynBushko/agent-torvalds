@@ -825,9 +825,19 @@ class OAuthFlow:
                 address,
             )
             try:
-                self.opener(address)
+                opened = self.opener(address)
             except Exception as exc:  # the operator can still open it by hand
+                opened = False
                 logger.warning("The browser could not be opened: %s", exc)
+            if not opened:
+                # ``webbrowser.open`` answers False when it cannot start a
+                # browser, and saying nothing would leave the operator at a
+                # command that appears to hang while the socket waits.
+                logger.warning(
+                    "The browser was not opened.  Open this address by hand "
+                    "to finish the sign-in:\n\n    %s\n",
+                    address,
+                )
             parameters = loopback.wait()
 
         _refuse_error(parameters)
@@ -1181,8 +1191,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         The exit status.
     """
     import argparse
+    import logging as _logging
 
     from .config import default_config_path, read_servers
+
+    # The documented way to run this is ``python -c "from ... import main"``,
+    # where the module is never ``__main__``: the configuration of logging
+    # belongs here, not in the block at the foot of the file.  Without it the
+    # address of the consent screen is logged to nobody, and a sign-in that
+    # wants a browser looks exactly like a command that hangs.
+    #
+    # The root logger stays at WARNING: at INFO it echoes every request
+    # httpx makes, and a consent screen buried under "HTTP Request: GET
+    # ... 200 OK" is a consent screen the operator scrolls past.
+    _logging.basicConfig(level=_logging.WARNING, format="%(message)s")
+    _logging.getLogger(__name__).setLevel(_logging.INFO)
 
     parser = argparse.ArgumentParser(
         prog="mcp-oauth",
@@ -1230,7 +1253,4 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
 
 if __name__ == "__main__":  # pragma: no cover - the entry point
-    import logging as _logging
-
-    _logging.basicConfig(level=_logging.INFO, format="%(message)s")
     raise SystemExit(main())

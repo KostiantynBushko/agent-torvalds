@@ -31,6 +31,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from ..oauth import (
@@ -42,7 +43,25 @@ from ..oauth import (
     TokenStore,
     pkce_pair,
 )
+from .. import oauth as oauth_module
 from ..errors import McpAuthError
+
+
+class _LoopbackThatNeverAnswers:
+    """The socket of the sign-in, so a test need not wait for a timeout."""
+
+    def __init__(self, timeout: float) -> None:
+        self.timeout = timeout
+        self.redirect_uri = "http://127.0.0.1:9/callback"
+
+    def __enter__(self) -> "_LoopbackThatNeverAnswers":
+        return self
+
+    def __exit__(self, *exc: Any) -> bool:
+        return False
+
+    def wait(self) -> Dict[str, List[str]]:
+        raise McpAuthError("nothing came back from the browser")
 
 
 class _FakeAuthorizationServer:
@@ -430,6 +449,33 @@ class TestTheProvider(_Directory):
             timeout=10.0,
             **kwargs,
         )
+
+    def test_the_browser_is_sent_the_address_of_the_consent_screen(self) -> None:
+        opened: List[str] = []
+        with _FakeAuthorizationServer() as server:
+            provider = self._provider(
+                server, opener=lambda url: (opened.append(url), True)[1]
+            )
+            with patch.object(oauth_module, "_Loopback", _LoopbackThatNeverAnswers):
+                with self.assertRaises(McpAuthError):
+                    provider.sign_in()
+        self.assertEqual(len(opened), 1)
+        self.assertIn("/authorize?", opened[0])
+        self.assertIn("code_challenge_method=S256", opened[0])
+
+    def test_a_browser_that_does_not_open_is_told_the_address_to_use(self) -> None:
+        # ``webbrowser.open`` answers False when no browser starts.  Saying
+        # nothing there leaves the operator watching a command that hangs.
+        with _FakeAuthorizationServer() as server:
+            provider = self._provider(server, opener=lambda url: False)
+            with patch.object(oauth_module, "_Loopback", _LoopbackThatNeverAnswers):
+                with self.assertLogs("toolkits.mcp-toolkit.oauth", level="WARNING") as logs:
+                    with self.assertRaises(McpAuthError):
+                        provider.sign_in()
+        text = "\n".join(logs.output)
+        self.assertIn("Open this address by hand", text)
+        self.assertIn("/authorize?", text)
+        self.assertIn("code_challenge=", text)
 
     def test_a_fresh_token_is_handed_over_without_the_network(self) -> None:
         with _FakeAuthorizationServer() as server:
