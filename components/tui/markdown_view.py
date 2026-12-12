@@ -53,6 +53,7 @@ Capabilities:
 ### Tools, Projects & Chat History:
 - `\\tools` : Open the interactive tool category selection menu
 - `\\tool-list` : List every available tool
+- `\\mcp` : Ask the enabled MCP servers for their tools and show them
 - `\\projects` : List registered projects in the workspace
 - `\\project-info <name>` : Show details for a registered project
 - `\\project-status` : Show the git status of the active project

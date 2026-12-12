@@ -186,6 +186,7 @@ _ALIAS_NAMES = (
     "db_toolkit",
     "xlsx_toolkit",
     "data_analysis_toolkit",
+    "mcp_toolkit",
 )
 
 #: The agent adapters of the toolkits, by module name.
@@ -222,6 +223,7 @@ _ADAPTER_MODULES = (
     "agent_db_toolkit",
     "agent_xlsx_toolkit",
     "agent_data_analysis_toolkit",
+    "agent_mcp_toolkit",
 )
 
 #: The modules that are never published eagerly, whatever package they
@@ -318,6 +320,13 @@ _DATA_ANALYSIS_PACKAGE = "toolkits.data-analysis-toolkit"
 
 #: Dotted path of the valid-identifier alias registered in ``sys.modules``.
 _DATA_ANALYSIS_ALIAS = "toolkits.data_analysis_toolkit"
+
+
+#: Dotted path of the real (hyphenated) package directory.
+_MCP_PACKAGE = "toolkits.mcp-toolkit"
+
+#: Dotted path of the valid-identifier alias registered in ``sys.modules``.
+_MCP_ALIAS = "toolkits.mcp_toolkit"
 
 
 def _publish_submodules(real_dotted: str, alias_dotted: str, package) -> None:
@@ -440,6 +449,11 @@ if _xlsx is not None:
 _data_analysis = _register_alias(_DATA_ANALYSIS_PACKAGE, _DATA_ANALYSIS_ALIAS)
 if _data_analysis is not None:
     data_analysis_toolkit = _data_analysis
+
+
+_mcp = _register_alias(_MCP_PACKAGE, _MCP_ALIAS)
+if _mcp is not None:
+    mcp_toolkit = _mcp
 
 
 #: The aliases that are actually available.  ``from toolkits import *`` must

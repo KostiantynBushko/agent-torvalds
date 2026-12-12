@@ -308,8 +308,14 @@ class TestToolSelectionView(unittest.TestCase):
         self.assertEqual(len(captured), 1)
         self.assertGreater(len(selected), 0)
 
-        # The selected tools must all belong to the first category
-        expected_count = len(groups[categories[0]])
+        # The selected tools are the tools of the first category, and
+        # the tools of the MCP servers - the operator has already chosen
+        # the servers by writing the file of the servers, and the menu
+        # does not ask about them a second time.
+        from agent_tool_selection import split_mcp_tools
+
+        mcp_tools, _ = split_mcp_tools(tools)
+        expected_count = len(groups[categories[0]]) + len(mcp_tools)
         self.assertEqual(len(selected), expected_count)
 
     def test_select_tools_interactive_tui_with_range(self):

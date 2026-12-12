@@ -12,27 +12,27 @@ them is a Python module of this repository: the shell, the git, the
 GitHub API, the database, the spreadsheet, the router of MikroTik.  The
 toolkits are the agent's hands, and they are all written here.
 
-The world is moving faster than the toolkits.  The Unreal Engine Editor
-now embeds a **Model Context Protocol server** in the editor process, and
-any MCP-compatible agent can drive the editor through it.  The
-investigation measured the door and found it cheap — 90 lines of `httpx`,
-two round trips, 467 bytes, no new dependency — and the editor is only
-the first server of its kind: a filesystem server, a database server, a
+The world is moving faster than the toolkits.  Programs now embed a
+**Model Context Protocol server** in their own process, and any
+MCP-compatible agent can drive them through it.  The investigation
+measured the door and found it cheap — 90 lines of `httpx`, two round
+trips, 467 bytes, no new dependency — and the server it measured is
+only the first of its kind: a filesystem server, a database server, a
 browser server and a dozen others speak the same protocol.
 
-The Unreal integration as it was proposed is a **toolkit**: a client of
-one server, written for one server, registered like the other toolkits.
-That is the wrong shape.  The protocol is the same for every server, and
-a client that speaks it once should speak it for all of them.  A
-toolkit per server is a copy of the transport per server, and the copy
-drifts.
+An integration with one server, proposed as a **toolkit**, is a client
+of one server, written for one server, registered like the other
+toolkits.  That is the wrong shape.  The protocol is the same for every
+server, and a client that speaks it once should speak it for all of
+them.  A toolkit per server is a copy of the transport per server, and
+the copy drifts.
 
 ## 2. The goal
 
 A **general MCP client** that:
 
-* connects to **any** MCP server the operator names — the editor, a
-  filesystem, a database, whatever runs on the machine;
+* connects to **any** MCP server the operator names — a filesystem, a
+  database, whatever runs on the machine;
 * speaks the **transports of the specification** — Streamable HTTP,
   stdio, SSE — and not one of them;
 * **materializes** the tools of the server as tools of the agent, so that
@@ -45,8 +45,8 @@ A **general MCP client** that:
 * **never** breaks the boot: a server that fails is a warning, not a
   failed run.
 
-The Unreal integration becomes **a section of the configuration file**,
-not a toolkit.
+An integration with one server becomes **a section of the configuration
+file**, not a toolkit.
 
 ## 3. What the investigation measured
 
@@ -54,9 +54,9 @@ Three facts, and they shape the whole design.
 
 ### 3.1 The transport is generic
 
-The server of the editor speaks the protocol of the specification, and
-the protocol does not know what an editor is.  The probe speaks it with
-`httpx` alone:
+The server that was measured speaks the protocol of the specification,
+and the protocol does not know what that program is.  The probe speaks
+it with `httpx` alone:
 
 | | |
 |---|---|
@@ -67,25 +67,27 @@ the protocol does not know what an editor is.  The probe speaks it with
 | the dependency | none — `httpx` is in the lock already, through LlamaIndex |
 
 The client of the probe is a hundred lines.  **One implementation of
-this serves every server**, and the editor is not special in it.
+this serves every server**, and the one that was measured is not special
+in it.
 
 ### 3.2 The vocabulary is not
 
 The server describes its tools in the language of the protocol —
 *toolsets*, *schemas*, *annotations* — and the model asks in the language
-of the task — *actors*, *blueprints*, *levels*.  The retriever of the
+of the task — *tasks*, *projects*, *deadlines*.  The retriever of the
 agent searches the name and the description of a tool, and the
 measurement is the difference between two worlds:
 
-| what the retriever searches | the Unreal tools in the eight it hands out |
+| what the retriever searches | the tools of the server in the eight it hands out |
 |---|---|
 | the four meta-tools of the server, as the server names them | **0 of 8**, three times out of three |
-| the same four, renamed after the editor | **2 to 4 of 8** |
-| the tools of the editor, materialized as tools of the agent | **7 to 8 of 8** |
+| the same four, renamed after the server | **2 to 4 of 8** |
+| the tools of the server, materialized as tools of the agent | **7 to 8 of 8** |
 
 The unrelated question — *read the file of the project and count the
-lines* — finds **no** Unreal tool in any of the three, so the design
-does not make the tools of the editor appear where they do not belong.
+lines* — finds **no** tool of the server in any of the three, so the
+design does not make the tools of the server appear where they do not
+belong.
 
 This is the one thing that does **not** generalize, and section 6 says
 what the general feature does about it.
@@ -186,14 +188,14 @@ The file of the operator:
 # the agent has no MCP tools and runs as it does today.
 
 [[servers]]
-name = "unreal"
+name = "example"
 transport = "http"                 # http | stdio | sse
 url = "http://127.0.0.1:8000/mcp"
 timeout = 120
 enabled = true
 # The sentence that bridges the two vocabularies.  It is prepended to
 # the description of every tool of this server.
-description = "The Unreal Engine Editor: actors, blueprints, levels, materials, sequencer."
+description = "An example server: the tasks it keeps, the projects they belong to."
 
 [[servers]]
 name = "files"
@@ -230,12 +232,12 @@ the tool of the server          the tool of the agent
 The details that decide whether it works:
 
 * **The name is prefixed, never rewritten.**  The measurement shows the
-  retriever finds `ActorToolset.SpawnActor` because of *actors*,
-  *blueprints* and *levels*.  A prefix does not remove those words; a
+  retriever finds `TaskToolset.CreateTask` because of *tasks*,
+  *projects* and *deadlines*.  A prefix does not remove those words; a
   rewrite would.  The name of the server is prepended and the name of
   the tool is kept.
 * **The name is sanitized, and the sanitizing is lossy.**  The names of
-  the servers carry dots and slashes (`ActorToolset.SpawnActor`,
+  the servers carry dots and slashes (`TaskToolset.CreateTask`,
   `github/create_issue`), and the names of the tools of a model want
   `^[a-zA-Z0-9_-]+$`.  LlamaIndex already does it —
   `ToolMetadata._sanitize_name()` replaces every other character with an
@@ -255,8 +257,8 @@ The details that decide whether it works:
 
 ### 4.5 The hint — the bridge between the two vocabularies
 
-The fix the investigation found for the editor was to hand-write
-`unreal_list_toolsets` and to describe it in the language of the editor.
+The fix the investigation found for the server it measured was to
+hand-write a meta-tool and to describe it in the language of the task.
 A general client cannot hand-write that for every server — but it does
 not have to: **the operator knows what their server is about**, and one
 sentence bridges the two vocabularies for every tool of that server at
@@ -268,20 +270,19 @@ one line of configuration instead of a hand-written adapter.
 
 ### 4.6 The escape hatch
 
-The plugin of the editor runs in **tool-search mode**: `tools/list`
-returns four meta-tools and nothing else, and the catalog is behind
-them.  A general client cannot know that `list_toolsets` means *actors
-and blueprints*.
+A server can run in **tool-search mode**: `tools/list` returns four
+meta-tools and nothing else, and the catalog is behind them.  A general
+client cannot know that `list_toolsets` means *tasks and projects*.
 
 The generic mitigation is to keep the meta-tools of the server, to
 **prefix them with the name of the server** and to give them the hint:
 
 | the tool of the server | the tool of the agent |
 |---|---|
-| `list_toolsets` | `mcp__unreal__list_toolsets` |
-| `describe_toolsets` | `mcp__unreal__describe_toolsets` |
-| `describe_tools` | `mcp__unreal__describe_tools` |
-| `call_tool` | `mcp__unreal__call_tool` |
+| `list_toolsets` | `mcp__example__list_toolsets` |
+| `describe_toolsets` | `mcp__example__describe_toolsets` |
+| `describe_tools` | `mcp__example__describe_tools` |
+| `call_tool` | `mcp__example__call_tool` |
 
 The measurement says that the prefix and the hint are worth **2 to 4 of
 8**, where the names of the server alone are worth **0 of 8**.  The four
@@ -306,8 +307,8 @@ So the general rule has two branches:
 | the handshake | 467 bytes, two round trips | once per session |
 
 The fixed cost of the integration is the same as the one the
-investigation measured for the editor, and it is paid by the requests
-that touch the server and by nobody else.
+investigation measured, and it is paid by the requests that touch the
+server and by nobody else.
 
 ## 6. The limits
 
@@ -331,8 +332,8 @@ The limits are stated here because they are the design, not a footnote.
    hands out, and that number is bounded by the retriever — but a server
    with ten thousand tools is a catalog the retriever has to search, and
    the search is a semantic one over the whole corpus.
-5. **The resources and the prompts of MCP are not used yet.**  The
-   editor ships no resources and no prompts; other servers do.  The
+5. **The resources and the prompts of MCP are not used yet.**  Some
+   servers ship no resources and no prompts; other servers do.  The
    client reads them, and the first version does not turn them into
    tools.
 
@@ -353,16 +354,16 @@ The limits are stated here because they are the design, not a footnote.
   is a hundred lines of `httpx` for HTTP, and the same amount for
   stdio.  The package earns its place when OAuth, sampling and
   elicitation are needed, and not before.
-* **It does not change the security posture of a server.**  The server of
-  the editor has no authentication, and the client does not make it
-  reachable: the loopback interface is the default, and a remote server
-  is the operator's decision.
+* **It does not change the security posture of a server.**  A server
+  that has no authentication of its own keeps none, and the client does
+  not make it reachable: the loopback interface is the default, and a
+  remote server is the operator's decision.
 
 ## 8. The shape of the work
 
-1. **Generalize the probe.**  Turn the mock of the editor into a
-   **generic** mock MCP server — flat tools, and a tool-search-mode
-   variant — and measure the general path: the cost of materializing
+1. **Generalize the probe.**  Turn the mock of the server that was
+   measured into a **generic** mock MCP server — flat tools, and a
+   tool-search-mode variant — and measure the general path: the cost of materializing
    *N* tools, the hit rate with and without the hint, the cost of the
    always-on escape hatch.  The numbers of the investigation are for one
    server; the general feature needs the numbers as a function of the
@@ -374,7 +375,7 @@ The limits are stated here because they are the design, not a footnote.
 4. **Wire the two orchestrators** — `agent-torvalds.py` and
    `agent-torvalds-mw.py` both build their tools, and both have to know
    about the servers.
-5. **The editor becomes a section of the file** — and, if the operator
+5. **A server becomes a section of the file** — and, if the operator
    wants the 8 of 8 for it, a thin per-server adapter on top of the
    core.
 

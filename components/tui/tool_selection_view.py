@@ -42,6 +42,7 @@ from agent_tool_selection import (
     _extract_short_description,
     group_tools_by_category,
     parse_tool_selection,
+    split_mcp_tools,
 )
 
 
@@ -351,7 +352,13 @@ def select_tools_interactive_tui(
     if output_func is None:
         output_func = print
 
-    groups = group_tools_by_category(all_tools)
+    # The MCP servers are not a category of the menu: the operator has
+    # already chosen them by writing the file of the servers.  They are
+    # taken out of the menu and put back into the selection whatever
+    # the operator picks.
+    mcp_tools, selectable_tools = split_mcp_tools(all_tools)
+
+    groups = group_tools_by_category(selectable_tools)
     category_list = list(groups.keys())
     total_categories = len(category_list)
 
@@ -359,7 +366,7 @@ def select_tools_interactive_tui(
         output_func("No tools available for selection.")
         return []
 
-    output_func(render_categories_markdown(groups, len(all_tools)))
+    output_func(render_categories_markdown(groups, len(selectable_tools)))
 
     while True:
         try:
@@ -393,9 +400,12 @@ def select_tools_interactive_tui(
 
     selected_categories = {category_list[i - 1] for i in selected_indexes}
     selected_tools = [
-        t for t in all_tools
+        t for t in selectable_tools
         if _extract_category(t.metadata.description) in selected_categories
     ]
+
+    # The tools of the MCP servers are always with the agent.
+    selected_tools = selected_tools + mcp_tools
 
     summary_lines = [
         f"Selected {len(selected_categories)} categories "
@@ -403,6 +413,10 @@ def select_tools_interactive_tui(
     ]
     for cat in selected_categories:
         summary_lines.append(f"  ✓ {cat} ({len(groups[cat])} tools)")
+    if mcp_tools:
+        summary_lines.append(
+            f"  ✓ MCP servers ({len(mcp_tools)} tools) — always included"
+        )
 
     output_func("\n".join(summary_lines))
 

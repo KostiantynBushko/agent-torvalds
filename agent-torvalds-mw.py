@@ -32,6 +32,7 @@ Usage:
 TUI slash commands:
     \\tools              Open the interactive tool category selection menu
     \\tool-list          List every available tool
+    \\mcp                Ask the enabled MCP servers for their tools
     \\projects           List registered projects in the workspace
     \\project-info <n>   Show details for a registered project
     \\project-status     Show the git status of the active project
@@ -197,6 +198,25 @@ except ImportError:  # pragma: no cover - the toolkit is optional
 
     def get_shodan_tools() -> list:
         """The Shodan toolkit is unavailable - expose no tools."""
+        return []
+
+
+# The MCP toolkit talks to the Model Context Protocol servers of the
+# operator.  It is optional, and a server that is not running is a
+# warning and not a failed boot - the adapter handles that itself.
+try:
+    from toolkits.mcp_toolkit.agent_mcp_toolkit import (
+        get_all_tools as get_mcp_tools,
+        get_always_on_tools as get_mcp_always_on_tools,
+    )
+except ImportError:  # pragma: no cover - the toolkit is optional
+
+    def get_mcp_tools() -> list:
+        """The MCP toolkit is unavailable - expose no tools."""
+        return []
+
+    def get_mcp_always_on_tools() -> list:
+        """The MCP toolkit is unavailable - expose no tools."""
         return []
 
 
@@ -685,6 +705,7 @@ def _collect_all_tools() -> List[FunctionTool]:
         + get_project_manager_tools()
         + get_mikrotik_tools()
         + get_shodan_tools()
+        + get_mcp_tools()
     )
 
     os_name = platform.system()
@@ -883,6 +904,13 @@ def create_agent(
     if skills:
         prompt = f"{prompt}\n\n{skill_section}"
 
+    # The escape hatch of the MCP servers that hide their catalog behind
+    # meta-tools.  They are always there: the model has to be able to
+    # ask for a tool it cannot see, the way the skill tools are always
+    # there.  A server that is not in tool-search mode contributes
+    # nothing here - its tools are found by the retriever.
+    mcp_always_on_tools = get_mcp_always_on_tools()
+
     if use_retriever:
         from agent_tool_retriever import create_agent_with_retriever
         if not is_tui:
@@ -904,7 +932,7 @@ def create_agent(
             similarity_top_k=top_k,
             callback_manager=callback_manager,
             agent_class=HITLFunctionAgent,
-            tools=skill_tools,
+            tools=list(skill_tools) + mcp_always_on_tools,
             indexed_tools=indexed_tools,
             on_retrieve=on_retrieve,
         )
@@ -924,8 +952,9 @@ def create_agent(
                 console.print(f"[dim]Loading {len(tools)} user-selected tools[/dim]")
 
         # The skill tools are always there: a skill is loaded on demand,
-        # and the model cannot ask for one it cannot see.
-        tools = list(tools) + skill_tools
+        # and the model cannot ask for one it cannot see.  The escape
+        # hatch of the MCP servers is always there for the same reason.
+        tools = list(tools) + skill_tools + mcp_always_on_tools
 
         agent = HITLFunctionAgent(
             tools=tools,

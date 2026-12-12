@@ -244,6 +244,17 @@ COMMAND_SPECS: Tuple[CommandSpec, ...] = (
         category="Tools",
         feature=FEATURE_TUI,
     ),
+    CommandSpec(
+        name="\\mcp",
+        description=(
+            "Ask every enabled MCP server of the file of the servers "
+            "(`~/.config/torvalds/mcp.toml`) for its tools - a live "
+            "`tools/list` request - and show what each of them offers."
+        ),
+        usage="\\mcp",
+        category="Tools",
+        feature=FEATURE_TUI,
+    ),
 
     # ---- Project management ---------------------------------------------
     CommandSpec(

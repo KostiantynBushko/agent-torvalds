@@ -242,6 +242,7 @@ pip install -r requirements.txt
 |---|---|
 | MikroTik RouterOS | `pip install asyncssh` |
 | Shodan | `pip install "shodan>=1.31" "setuptools<81"` then `shodan init <api-key>` |
+| MCP | none — `httpx` is in `requirements.txt`; a **stdio** server needs its own program (`npx`, `uvx`, …) on the machine |
 
 The agent boots without optional dependencies and reports them as unavailable.
 
@@ -390,6 +391,33 @@ PY
 
 Both endpoints must respond before starting the agent.
 
+### MCP Servers
+
+The MCP servers are **off by default** — the file of the servers is optional,
+and its absence is the "off" state.  When the file is there, this says which
+servers answer and how many tools each of them offers:
+
+```bash
+source .venv/bin/activate
+python - <<'PY'
+from toolkits.mcp_toolkit import load_servers, McpServer
+
+for config in load_servers():
+    server = McpServer(config)
+    try:
+        server.connect()
+        print(f"{config.name}: {len(server.list_tools())} tools")
+    except Exception as exc:
+        print(f"{config.name}: FAILED - {exc}")
+    finally:
+        server.close()
+PY
+```
+
+A server that does not answer is a **warning**, not a failed boot: the agent
+starts anyway, and the tools of the other servers are there.  The log says
+which server did not answer and why.
+
 ---
 
 ## 10. Model Catalogue and Hardware Sizing
@@ -502,6 +530,81 @@ shodan init <your-api-key>     # writes ~/.config/shodan/api_key (mode 0600)
 | `SHODAN_TOOLKIT_CONFIG` | `~/.config/shodan-toolkit/config.json` | Toolkit config file |
 | `TORVALDS_SHODAN_ALLOW_MUTATING` | unset | Expose write-capable tools. **Off by default.** |
 
+### MCP Toolkit
+
+The MCP toolkit lets the agent reach any program that speaks the **Model
+Context Protocol** — a filesystem, a database, a browser, any program that
+embeds an MCP server in itself.  It is **off by default**: the servers live
+in a file of their own, and without that file the agent has no MCP tools and
+runs exactly as it does today.
+
+The file sits next to the configuration of the agent and follows the
+convention of the platform:
+
+| Platform | Path |
+|---|---|
+| Linux and the BSDs | `~/.config/torvalds/mcp.toml` |
+| macOS | `~/Library/Application Support/torvalds/mcp.toml` |
+| Windows | `%APPDATA%\torvalds\mcp.toml` |
+
+`$XDG_CONFIG_HOME` is honoured on **every** platform, and it moves the folder
+of the file: `$XDG_CONFIG_HOME/torvalds/mcp.toml`.
+
+```toml
+[[servers]]
+name = "example"
+transport = "http"                 # http | stdio | sse
+url = "http://127.0.0.1:8000/mcp"
+timeout = 120
+enabled = true
+description = "An example server: the tasks it keeps, the projects they belong to."
+
+[[servers]]
+name = "files"
+transport = "stdio"
+command = "npx"
+args = ["-y", "@modelcontextprotocol/server-filesystem", "/srv/projects"]
+env = { LOG_LEVEL = "error" }
+timeout = 30
+enabled = true
+description = "The filesystem of the machine: read, write and search files and directories."
+```
+
+| Field | Default | Description |
+|---|---|---|
+| `name` | — | The name of the server. It is the prefix of the names of its tools |
+| `transport` | `http` | `http`, `stdio` or `sse` |
+| `url` | — | The endpoint of the server (`http`, `sse`) |
+| `command` | — | The program to run (`stdio`) |
+| `args` | `[]` | The arguments of the program |
+| `env` | `{}` | The environment of the program, on top of the environment of the agent |
+| `cwd` | — | The working directory of the program |
+| `timeout` | `120` | The seconds a single call may take |
+| `enabled` | `true` | Whether the server is used at all |
+| `description` | `""` | One sentence about what the server is about — see below |
+| `tool_search` | `false` | Whether the server hides its catalog behind meta-tools — see below |
+
+| Variable | Default | Description |
+|---|---|---|
+| `TORVALDS_MCP_CONFIG` | `~/.config/torvalds/mcp.toml` | The file of the MCP servers |
+
+The `description` is the one field that is not a field of the protocol, and it
+is the one that decides whether the tools of the server are found: the server
+describes its tools in the language of the protocol, and the model asks in the
+language of the task.
+
+A server that hides its catalog behind meta-tools is marked with
+`tool_search = true`, and its meta-tools are kept always on, so the model can
+ask for a tool it cannot see.
+
+**A failure is a warning.**  A server that is not running, a file that cannot
+be parsed: none of them stops the agent.  The boot goes on, the tools of the
+other servers are there, and the log says which server did not answer and why.
+
+**A stdio server is arbitrary code.**  The agent starts a program of the
+operator and gives it the tools of the agent.  The servers are off by default,
+and the log says which ones were started.
+
 ---
 
 ## 15. Troubleshooting
@@ -518,6 +621,9 @@ shodan init <your-api-key>     # writes ~/.config/shodan/api_key (mode 0600)
 | Agent starts but every request fails | Wrong endpoint | Check `TORVALDS_OLLAMA_HOST` and `curl http://localhost:11434/api/version` |
 | Agent hangs on first query | Model loading or timeout too low | Raise `TORVALDS_REQUEST_TIMEOUT` |
 | Agent cannot import `agent_tool_retriever` | Embedding client missing | `pip install -r requirements.txt` |
+| The agent has no MCP tools | The file of the servers is missing, or every server in it is switched off | Create `~/.config/torvalds/mcp.toml` — the absence of the file is the "off" state |
+| An MCP server does not answer | The server is not running, or the address is wrong | The log says which one and why; the agent starts anyway |
+| The model does not find the tools of an MCP server | The `description` of the server is missing, or it does not name what the server is about | The retriever searches the name and the description — put the words of the task in one of them |
 
 Check what the agent actually uses:
 

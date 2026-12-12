@@ -245,6 +245,10 @@ class TuiApp:
         self._session_task: Optional[asyncio.Task] = None
         self._chat_command_task: Optional[asyncio.Task] = None
         self._state_refresh_task: Optional[asyncio.Task] = None
+        # The job that asks the MCP servers for their tools.  A handshake
+        # is network I/O and a stdio server is a process: done in the loop
+        # that paints the layout, it would freeze the pane.
+        self._mcp_command_task: Optional[asyncio.Task] = None
         # The job that reads the tree of the agent.
         self._process_task: Optional[asyncio.Task] = None
 
@@ -353,6 +357,7 @@ class TuiApp:
                         self._active_query_task,
                         self._session_task,
                         self._chat_command_task,
+                        self._mcp_command_task,
                         self._state_refresh_task,
                         self._process_task,
                     ):
@@ -1096,6 +1101,25 @@ class TuiApp:
             self._handle_tool_select_command(cmd)
             return
 
+        # ---- The MCP servers of the file ----------------------------
+        #
+        # "What do my servers actually offer?"  The command asks each
+        # enabled server for its catalog - one live tools/list request
+        # per server - and renders it.  It reads the file of the servers
+        # and the protocol, and nothing of the tool selection: the tools
+        # the agent holds are the same before and after it runs.
+        if cmd_lower == "\\mcp":
+            if self._mcp_command_task and not self._mcp_command_task.done():
+                self.state.show_notification(
+                    "The MCP servers are still being asked.", duration=2.5
+                )
+                return
+            self.state.show_notification(
+                "Asking the MCP servers for their tools...", duration=2.0
+            )
+            self._mcp_command_task = asyncio.create_task(self._run_mcp_command())
+            return
+
         # ---- Project management commands ----
         if self.project_manager_enabled:
             from components.tui.project_manager_view import handle_project_command_markdown
@@ -1272,14 +1296,18 @@ class TuiApp:
             )
             return
 
-        from agent_tool_selection import group_tools_by_category
+        from agent_tool_selection import group_tools_by_category, split_mcp_tools
 
-        groups = group_tools_by_category(tools)
+        # The MCP servers are not a category of the menu: the operator
+        # has already chosen them by writing the file of the servers.
+        _, selectable_tools = split_mcp_tools(tools)
+
+        groups = group_tools_by_category(selectable_tools)
         loaded = list(self.state.loaded_tools)
         scope = self.state.active_tool_scope
 
         menu = render_categories_markdown(
-            groups, len(tools), loaded=loaded, scope=scope
+            groups, len(selectable_tools), loaded=loaded, scope=scope
         )
         self.state.set_markdown_content(
             menu
@@ -1327,6 +1355,7 @@ class TuiApp:
             _extract_category,
             group_tools_by_category,
             parse_tool_selection,
+            split_mcp_tools,
         )
         from components.tui.tool_selection_view import discover_all_tools
 
@@ -1349,7 +1378,11 @@ class TuiApp:
             )
             return
 
-        groups = group_tools_by_category(tools)
+        # The MCP servers are not a category of the menu: the operator
+        # has already chosen them by writing the file of the servers.
+        mcp_tools, selectable_tools = split_mcp_tools(tools)
+
+        groups = group_tools_by_category(selectable_tools)
         category_list = list(groups.keys())
 
         try:
@@ -1362,9 +1395,12 @@ class TuiApp:
 
         selected_categories = {category_list[i - 1] for i in indexes}
         selected_tools = [
-            t for t in tools
+            t for t in selectable_tools
             if _extract_category(t.metadata.description) in selected_categories
         ]
+
+        # The tools of the MCP servers are always with the agent.
+        selected_tools = selected_tools + mcp_tools
 
         lines = [
             "# 🧰 Tool Selection Result",
@@ -1375,6 +1411,10 @@ class TuiApp:
         ]
         for cat in selected_categories:
             lines.append(f"- ✓ **{cat}** ({len(groups[cat])} tools)")
+        if mcp_tools:
+            lines.append(
+                f"- ✓ **MCP servers** ({len(mcp_tools)} tools) — always included"
+            )
 
         self.state.set_markdown_content("\n".join(lines))
         self.state.show_notification(
@@ -1682,6 +1722,28 @@ class TuiApp:
             )
 
         await self._refresh_chat_session_state_async()
+
+    async def _run_mcp_command(self) -> None:
+        """
+        Ask the MCP servers for their tools - in the background.
+
+        The handshake of a server is network I/O, and the ``stdio``
+        transport spawns the server: done in the loop that paints the
+        layout, it would freeze the pane until the slowest server
+        answered.  The work is therefore done in a thread.
+
+        A server that does not answer is a paragraph in the document and
+        not an exception here: ``mcp_view`` guards each server on its
+        own, so the ones that answered are shown in full.
+        """
+        from components.tui.mcp_view import handle_mcp_command_markdown
+
+        try:
+            mcp_md = await asyncio.to_thread(handle_mcp_command_markdown)
+        except Exception as e:
+            mcp_md = f"# 🔌 MCP Servers\n\n**Error:** {e}"
+
+        self.state.set_markdown_content(mcp_md)
 
     async def _run_question_command(self, cmd: str) -> None:
         """Ask a predefined HITL question and show the outcome.
