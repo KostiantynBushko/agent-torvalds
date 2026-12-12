@@ -84,6 +84,26 @@ All notable changes to this project are documented in this file.
   of the other toolkits only. The rule lives in the toolkit
   (`is_mcp_tool()`), and the selection module asks the toolkit for it.
 
+- **The credential is the agent's** — a server that wants a bearer
+  token says so with `auth`, and a `401` is not a broken protocol: the
+  transport asks the provider for a credential, and the provider is what
+  knows how to get one. The reason the request could not be authorized
+  travels back as `McpAuthError`, so the tool call fails with a sentence
+  instead of a stack trace.
+
+- **The sign-in runs in the agent** — a server that wants OAuth says so
+  with `auth = "oauth"`, and the toolkit does the rest: the metadata the
+  server points at (or the issuer named in the block, for a server that
+  does not answer `401`), PKCE, a loopback on a port the kernel chooses,
+  the consent screen, the code, the token, and the refresh before it
+  expires. No bridge, no Node, no package fetched from the registry at
+  the moment of a call, and no long-lived token held by a third-party
+  program. The token is kept in `~/.config/torvalds/oauth/<name>.json`,
+  `0600` inside a `0700` directory, written through a temporary file.
+  Measured on the Gmail server of Google: thirty tools listed without a
+  token, the first call refused until the sign-in ran, and a token
+  forced into the past refreshed without a consent screen.
+
 - **The evidence** — the design is of record in
   `docs/proposals/torvalds-mcp-client.md`, and the measurement behind
   it is in the investigation of the MCP interface.
@@ -119,6 +139,19 @@ All notable changes to this project are documented in this file.
   not any more.
 
 ### Fixed
+
+#### The sign-in printed its address to nobody
+
+The command the documentation gives the operator is
+`python -c "from toolkits.mcp_toolkit.oauth import main; ..."`, and the
+configuration of logging sat under `if __name__ == "__main__"` — a block
+that the `-c` form never runs. The address of the consent screen was
+logged into nothing, and a sign-in that wanted a browser looked exactly
+like a command that hangs. The configuration moved into `main()`, the
+root logger stayed at `WARNING` so the requests of `httpx` no longer
+bury the address, and the answer of `webbrowser.open` is read: it
+returns `False` instead of raising when no browser starts, and the
+address is repeated as a warning when it does.
 
 #### The tests of the log read the environment of the operator
 

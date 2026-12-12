@@ -4,15 +4,36 @@ A step-by-step guide to wiring the **Gmail remote MCP server** into the
 agent, so the agent can search the mailbox, read threads, write drafts and
 send mail.
 
-The server is reached through a **bridge**, `mcp-remote`, because the MCP
-client of the agent speaks the protocol but carries no OAuth flow. This
-document is the recipe that produces a working installation, written so it
-can be repeated on another machine or rebuilt from scratch.
+The agent reaches the server **directly**. Its MCP client speaks Streamable
+HTTP and runs the OAuth flow itself, so there is no bridge, no Node, and no
+package downloaded from the registry at the moment of a tool call.
+
+```text
+  agent-torvalds
+       │  MCP over Streamable HTTP + Bearer token
+       ▼
+  https://gmailmcp.googleapis.com/mcp/v1
+       │
+       ▼
+  Gmail
+```
+
+The consequence that matters: **the sign-in is the agent's own.** The
+toolkit mints the token, keeps it in a file of its own, and refreshes it
+before it expires. The agent asks for a tool, the tool call goes out, the
+mail comes back.
 
 The module reference for the client itself — the transports, the config
 format, the way the tools are materialized — is
 [`toolkits/mcp-toolkit/README.md`](../toolkits/mcp-toolkit/README.md). This
 page is the *end-user* reference for one particular server.
+
+> **If you have read an earlier version of this page.** The server used to
+> be reached through `mcp-remote`, a Node program that translated stdio on
+> one side to Streamable HTTP on the other and held the token. The toolkit
+> now speaks HTTP and OAuth on its own, so the bridge is gone: an
+> installation that still names `npx` in its server block is described by
+> [§ 12.7](#127-the-agent-still-starts-the-bridge).
 
 ---
 
@@ -39,35 +60,23 @@ page is the *end-user* reference for one particular server.
 
 Google publishes a **remote MCP server** for Gmail at
 
-```
+```text
 https://gmailmcp.googleapis.com/mcp/v1
 ```
 
 It speaks the Model Context Protocol over Streamable HTTP and authenticates
 with OAuth 2.0 against Google.
 
-The agent's MCP client speaks the protocol over HTTP but carries **no OAuth
-flow and no bearer token** — it is a plain protocol client. So the server is
-reached through a **bridge**: `mcp-remote`, a small Node program that speaks
-the protocol over **stdio** on this side and over **Streamable HTTP** on the
-other, and that owns the sign-in.
+The agent's MCP client speaks HTTP and, since this feature, carries the
+OAuth flow: it walks the discovery, sends the operator through the consent
+screen, redeems the code, keeps the token and refreshes it. The flow lives
+in `toolkits/mcp-toolkit/oauth.py`, and the server block turns it on with
+`auth = "oauth"` and nothing else.
 
-```
-  agent-torvalds
-       │  MCP over stdio (newline-delimited JSON)
-       ▼
-  mcp-remote  ── owns the OAuth token, refreshes it, never shows it ──
-       │  MCP over Streamable HTTP + Bearer token
-       ▼
-  https://gmailmcp.googleapis.com/mcp/v1
-       │
-       ▼
-  Gmail
-```
-
-The consequence that matters: **the agent never sees a credential.** The
-bridge keeps the token in `~/.mcp-auth` and refreshes it on its own. The
-agent asks for a tool, the tool call goes out, the mail comes back.
+What the agent does **not** do is sign in behind the operator's back. A
+server that wants a credential is reached with the token the operator
+granted earlier; if there is no token, the tool call comes back with the
+message that names the command to run — see [§ 7](#7-the-first-sign-in).
 
 ---
 
@@ -78,22 +87,17 @@ Three pieces, and each one lives in a different place:
 | Piece | Where it lives | What it is |
 |---|---|---|
 | the **OAuth client** | `~/.config/torvalds/oauth_client_info.json` | the `client_id` and the `client_secret` of the Google Cloud project |
-| the **server block** | `~/.config/torvalds/mcp.toml` | the `[[servers]]` entry that names the bridge, the URL, the scopes and the description |
-| the **token** | `~/.mcp-auth/mcp-remote-v1/` | written by the bridge at the first sign-in, refreshed by it afterwards |
+| the **server block** | `~/.config/torvalds/mcp.toml` | the `[[servers]]` entry: the URL, the flow, the issuer, the scopes, the description |
+| the **token** | `~/.config/torvalds/oauth/gmail.json` | written at the first sign-in, refreshed by the agent afterwards |
 
-The agent reads only the middle one. The first is read by the bridge, and the
-third is written and read by the bridge alone.
+The agent reads all three. The first two are the operator's configuration;
+the third is written and read by the toolkit alone, and it is the only file
+of the three that changes while the agent runs.
 
 The MCP toolkit itself is part of the agent repository and needs no
 configuration of its own — see
 [`toolkits/mcp-toolkit/README.md`](../toolkits/mcp-toolkit/README.md) for the
 module reference.
-
-> **On the path of the client file.** This guide puts it in
-> `~/.config/torvalds/`, next to the configuration it belongs to. The path is
-> arbitrary — the existing installation on the development machine keeps it in
-> `~/NOTES/GMail-MCP/` — but it must be **absolute** in `mcp.toml`, because the
-> bridge does not expand `~`. See [§ 6.3](#63-the-path-must-be-absolute).
 
 ---
 
@@ -101,25 +105,13 @@ module reference.
 
 | | |
 |---|---|
-| **Node.js 18 or newer** | `mcp-remote` runs under `npx`. Check with `node --version` |
-| **npx** | ships with Node. Check with `npx --version` |
 | **A Google account** | the account whose mailbox the agent will reach |
 | **The agent repository** | with its virtual environment set up — see the [README](../README.md) |
-| **A browser on this machine** | the first sign-in opens one. A headless machine needs the device-code flow instead — see [§ 12](#12-troubleshooting) |
+| **A browser on this machine** | the first sign-in opens one. A machine without a browser needs the sign-in moved to another machine — see [§ 12.3](#123-the-browser-does-not-open) |
 
-> **A note on the Node and npm versions.** A recent `npm` refuses to run on a
-> Node older than the one it was built for, and says so:
->
-> ```
-> npm warn cli npm v12.2.3 does not support Node.js v22.22.1.
-> This version of npm supports the following node versions:
-> `^22.22.2 || ^24.15.0 || >=26.0.0`.
-> ```
->
-> It is a **warning, not a failure** — `npx` still resolves and runs the
-> bridge. It is worth knowing about because it is the first thing printed when
-> the bridge is started by hand, and it looks like the failure when a real one
-> follows it.
+No Node, no npm, no package from the registry. The client is a Python
+module of this repository, and the only dependency it adds is the one the
+toolkit already has.
 
 ---
 
@@ -162,17 +154,16 @@ The Gmail MCP server does not use dynamic client registration. It needs a
 5. Press **Create**.
 
 > **Why "Desktop app" and not "Web application".**
-> The bridge derives its OAuth callback port from the configuration, so the
-> port is not known in advance and can change when the configuration
-> changes. A **Desktop app** client is a native client: Google accepts a
-> loopback redirect URI (`http://localhost:<any port>/oauth/callback`)
-> without the port being registered, so the derived port always works.
+> The sign-in listens on the loopback and lets the **kernel** choose the
+> port, so the redirect URI carries a number that is not known in advance
+> and changes from one sign-in to the next. A **Desktop app** client is a
+> native client: Google accepts a loopback redirect
+> (`http://127.0.0.1:<any port>/callback`) without the port being
+> registered, so the flow works every time.
 >
 > A **Web application** client requires the exact redirect URI to be
-> registered, port included. If you use that type, run the sign-in once
-> ([§ 7](#7-the-first-sign-in)), read the `redirect_uri` out of the URL the
-> bridge prints, and add it to the client's authorised redirect URIs — then
-> repeat the sign-in.
+> registered, port included. With a kernel-chosen port that is a
+> contradiction, so this setup does not work with that client type.
 
 ### 4.5 Download the client
 
@@ -183,64 +174,41 @@ Press **Download JSON** on the new credential. The file is named
 
 ## 5. The OAuth client file
 
-The bridge reads the client from a JSON file of its own, with the two fields
-it needs, **at the top level**:
-
-```json
-{
-  "client_id": "<project-number>.apps.googleusercontent.com",
-  "client_secret": "<the client secret>"
-}
-```
-
-The file downloaded in [§ 4.5](#45-download-the-client) does **not** have
-that shape. Google nests the fields under an `installed` key, and carries
-four more that the bridge does not want:
+The agent reads the file the console gave you, **as it is**. The two fields
+it needs sit under an `installed` key, and the client looks there:
 
 ```json
 {
   "installed": {
-    "client_id": "...",
-    "project_id": "...",
-    "auth_uri": "...",
-    "token_uri": "...",
-    "auth_provider_x509_cert_url": "...",
-    "client_secret": "...",
+    "client_id": "<project-number>.apps.googleusercontent.com",
+    "client_secret": "<the client secret>",
     "redirect_uris": ["http://localhost"]
   }
 }
 ```
 
-So the two fields have to be lifted out of it. With `jq`:
+A file written by hand, with the two fields at the top level, is accepted as
+well — the client looks at the top level first, then under `installed`, then
+under `web`:
 
-```bash
-mkdir -p ~/.config/torvalds
-jq '.installed | {client_id, client_secret}' \
-  ~/Downloads/client_secret_<project-number>.apps.googleusercontent.com.json \
-  > ~/.config/torvalds/oauth_client_info.json
-chmod 600 ~/.config/torvalds/oauth_client_info.json
-```
-
-Without `jq`, the same two fields by hand:
-
-```bash
-cat > ~/.config/torvalds/oauth_client_info.json <<'EOF'
+```json
 {
   "client_id": "<project-number>.apps.googleusercontent.com",
   "client_secret": "<the client secret>"
 }
-EOF
-chmod 600 ~/.config/torvalds/oauth_client_info.json
 ```
 
-Check the result before going on — it must be the two fields, at the top
-level:
+Put it where the server block points, and take the secret out of reach of
+the other accounts of the machine:
 
 ```bash
-cat ~/.config/torvalds/oauth_client_info.json
+mkdir -p ~/.config/torvalds
+install -m 600 \
+  ~/Downloads/client_secret_<project-number>.apps.googleusercontent.com.json \
+  ~/.config/torvalds/oauth_client_info.json
 ```
 
-The `chmod` matters: the file carries a **client secret**. See
+The `chmod`/`install -m` matters: the file carries a **client secret**. See
 [§ 13](#13-security).
 
 ---
@@ -250,7 +218,7 @@ The `chmod` matters: the file carries a **client secret**. See
 The MCP servers of the agent live in a file of their own, next to the
 configuration of the agent:
 
-```
+```text
 ~/.config/torvalds/mcp.toml
 ```
 
@@ -262,29 +230,26 @@ Add this block:
 ```toml
 [[servers]]
 name = "gmail"
-transport = "stdio"
-command = "npx"
-args = [
-  "-y",
-  "mcp-remote",
-  "https://gmailmcp.googleapis.com/mcp/v1",
-  # The OAuth client of the operator.  The file is read by the bridge,
-  # so the secret stays out of the process list, and the file itself is
-  # readable by the operator alone.
-  "--static-oauth-client-info",
-  "@/home/<user>/.config/torvalds/oauth_client_info.json",
-  # The scopes of the client, and only those: the server offers more,
-  # but the OAuth client of the operator carries these four.
-  "--static-oauth-client-metadata",
-  '{"scope": "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.settings.basic"}',
-  # A refresh token, so the sign-in is not asked for every hour, and a
-  # consent screen, so a token is issued even when the client has been
-  # used before.
-  "--authorize-param",
-  "access_type=offline",
-  "--authorize-param",
-  "prompt=consent",
+transport = "http"
+url = "https://gmailmcp.googleapis.com/mcp/v1"
+# The credential.  `oauth` means the toolkit mints and refreshes the
+# bearer token; the file is the registration of the agent with the
+# authorization server, readable by the operator alone.
+auth = "oauth"
+oauth_client_info = "~/.config/torvalds/oauth_client_info.json"
+authorization_server = "https://accounts.google.com"
+# The scopes of the client, and only those: the server offers more, but
+# the OAuth client of the operator carries these four.
+scopes = [
+  "https://www.googleapis.com/auth/gmail.readonly",
+  "https://www.googleapis.com/auth/gmail.compose",
+  "https://www.googleapis.com/auth/gmail.modify",
+  "https://www.googleapis.com/auth/gmail.settings.basic",
 ]
+# A refresh token, so the sign-in is not asked for every hour, and a
+# consent screen, so a token is issued even when the client has been
+# used before.
+auth_params = { access_type = "offline", prompt = "consent" }
 timeout = 120
 enabled = true
 # The sentence that bridges the two vocabularies.  It is prepended to
@@ -299,17 +264,19 @@ description = "The Gmail of the operator: the messages, the threads, the drafts 
 | Field | Why |
 |---|---|
 | `name = "gmail"` | the prefix of every tool of this server — `mcp__gmail__search_threads` |
-| `transport = "stdio"` | the bridge is a child process; the agent talks to it over its pipes |
-| `command = "npx"` | the bridge is run with `npx`, so nothing has to be installed globally |
-| `"-y"` | auto-accept the installation of `mcp-remote` on the first run |
-| the server URL | the Gmail MCP server |
-| `--static-oauth-client-info` | the pre-registered client. The `@` prefix means **read the value from this file** — the secret stays out of the process list, where any other account on the machine could read it |
-| `--static-oauth-client-metadata` | the scopes. The value is merged over the defaults of the bridge |
-| `access_type=offline` | Google does not recognise the `offline_access` scope; this is the parameter that makes it issue a **refresh token** |
-| `prompt=consent` | makes Google issue a token even when the client has been used before |
+| `transport = "http"` | the server is reached over the network; there is no child process |
+| `url` | the Gmail MCP server |
+| `auth = "oauth"` | the toolkit runs the flow, keeps the token, refreshes it |
+| `oauth_client_info` | the pre-registered client. The `~` **is** expanded here, and so is an absolute path — see [§ 6.4](#64-the-paths-are-expanded) |
+| `authorization_server` | the issuer. Google does not let itself be discovered — see [§ 6.3](#63-the-issuer-must-be-named) |
+| `scopes` | the four the client carries; the consent screen lists them |
+| `auth_params` | extra parameters of the consent screen: `access_type=offline` is what makes Google issue a **refresh token**, `prompt=consent` is what makes it reissue one on a repeat sign-in |
 | `timeout = 120` | seconds a single call may take |
 | `enabled = true` | the server is used at all |
 | `description` | **the one field that decides whether the tools are found** — see [§ 6.2](#62-the-description-is-the-bridge) |
+
+The token file is not configured: it is derived from the name of the server
+and lives in `~/.config/torvalds/oauth/<name>.json`.
 
 ### 6.2 The `description` is the bridge
 
@@ -343,95 +310,147 @@ Gmail API resources".
 The mechanism itself is described in
 [§ 5 of the MCP Toolkit README](../toolkits/mcp-toolkit/README.md#5-how-the-tools-are-found).
 
-### 6.3 The path must be absolute
+### 6.3 The issuer must be named
 
-The `@` value is read with Node's `readFile`, which does **not** expand `~`
-and does not resolve a relative path against the working directory of the
-agent. Write the **absolute** path:
+`authorization_server` is not decoration. The protocol lets a client find
+the issuer from the server: an unauthenticated request comes back `401`,
+and the `WWW-Authenticate` header names the metadata of the protected
+resource, which names the authorization servers, which publish their
+endpoints.
 
+**Google does not do this.** Its endpoint answers an unauthenticated
+`initialize` with `200` and asks for a token only on `tools/call` — there is
+no `401` to read, so there is nothing to discover. Measured, on this
+machine:
+
+```text
+discovery without the issuer -> The server answered 200 without naming
+                                 the metadata of its authorization server
+discovery with the issuer    -> authorization_endpoint: https://accounts.google.com/o/oauth2/v2/auth
+                                token_endpoint        : https://oauth2.googleapis.com/token
 ```
-@/home/<user>/.config/torvalds/oauth_client_info.json
+
+So write the issuer out. A server that *does* answer `401` needs no such
+line, and the field stays optional.
+
+### 6.4 The paths are expanded
+
+`~` is expanded by the agent, and a relative path is expanded too — an
+absolute path is the one that never surprises anyone:
+
+```text
+oauth_client_info = "~/.config/torvalds/oauth_client_info.json"
+oauth_client_info = "/home/<user>/.config/torvalds/oauth_client_info.json"
 ```
 
 ---
 
 ## 7. The first sign-in
 
-The sign-in happens **once**. The bridge keeps the token and refreshes it
-on its own afterwards.
+The sign-in happens **once**. Afterwards the agent keeps the token and
+refreshes it on its own.
 
-### 7.1 Run the bridge on its own first
-
-Running it outside the agent is the fastest way to see what it does, and it
-keeps the browser prompt out of the agent's own output:
+### 7.1 Run it once, from the root of the repository
 
 ```bash
-npx -y mcp-remote https://gmailmcp.googleapis.com/mcp/v1 \
-  --static-oauth-client-info "@$HOME/.config/torvalds/oauth_client_info.json" \
-  --static-oauth-client-metadata '{"scope": "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.settings.basic"}' \
-  --authorize-param access_type=offline \
-  --authorize-param prompt=consent
+python -c "from toolkits.mcp_toolkit.oauth import main; raise SystemExit(main())" --server gmail
 ```
 
-The bridge prints the URL it wants the operator to visit:
+The command is spelled this way on purpose: the package directory is
+hyphenated (`mcp-toolkit`), the import hook maps it to
+`toolkits.mcp_toolkit`, and `runpy` will not execute that name as
+`__main__` — so `python -m` resolves for the agent and not for the operator.
 
-```
-Please authorize this client by visiting:
-https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=...&redirect_uri=http%3A%2F%2Flocalhost%3A21631%2Foauth%2Fcallback&state=...&scope=...&access_type=offline&prompt=consent
+### 7.2 What it prints
+
+```text
+The MCP server needs a sign-in: open https://accounts.google.com/o/oauth2/v2/auth?...&code_challenge_method=S256
 ```
 
-It also opens a browser by itself. Either way:
+It also opens the browser. If the browser does not start, the address is
+repeated as a **warning** — copy it out of the terminal and open it by hand:
+
+```text
+The browser was not opened.  Open this address by hand to finish the sign-in:
+
+    https://accounts.google.com/o/oauth2/v2/auth?...
+```
+
+Either way:
 
 1. Open the URL.
 2. Sign in as the account whose mailbox the agent should reach.
 3. Accept the consent — the screen lists the four scopes.
-4. The browser is redirected to `http://localhost:<port>/oauth/callback`,
-   which the bridge is listening on, and the token is written.
+4. The browser is redirected to `http://127.0.0.1:<port>/callback`, which
+   the command is listening on, and the token is written.
 
-The bridge then reports:
+The command then reports:
 
-```
-Saving tokens {"hasAccessToken":true,"hasRefreshToken":true,"expiresIn":"3599 seconds"}
-Re-authorized with the remote server
-```
-
-### 7.2 What was written
-
-```
-~/.mcp-auth/mcp-remote-v1/
-├── <hash>_tokens.json            the access token and the refresh token
-├── <hash>_discovery_state_*.json the OAuth metadata that was discovered
-├── <hash>_code_verifier_*.txt    the PKCE verifier of the sign-in
-└── <hash>_debug.log              the trace of the sign-in
+```text
+The MCP server gmail is signed in; the token is kept at ~/.config/torvalds/oauth/gmail.json
 ```
 
-The `<hash>` is derived from the configuration, so a different configuration
-gets a different store — and a different OAuth session. Two configurations
-tried one after the other leave **two** sets of these files side by side,
-which is normal and not a bug.
+### 7.3 What was written
 
-### 7.3 The sign-in can also be driven from the agent
+```text
+~/.config/torvalds/oauth/
+├── gmail.json                    the access token, the refresh token, the expiry, the scopes granted
+```
 
-The agent starts the bridge itself, and the bridge signs in on the first
-call that comes back unauthorised. The browser opens at that moment. This
-works, but the prompt arrives in the middle of the agent's own output, which
-is harder to read — so do [§ 7.1](#71-run-the-bridge-on-its-own-first) first.
+The directory is created `0700` and the file `0600`, through a temporary
+file with the same mode — a token is never briefly world-readable. The
+write is atomic, so a sign-in interrupted in the middle leaves the previous
+token in place rather than a half-written file.
+
+### 7.4 The agent never starts a sign-in by itself
+
+A sign-in that opens a browser in the middle of a turn is a surprise, so the
+provider the agent builds is **not interactive**. When a tool call comes back
+unauthorised, the operator sees the reason and the command:
+
+```text
+The MCP server gmail needs a sign-in, and this provider was not allowed to start one. Run this from the root of the repository:
+
+    python -c "from toolkits.mcp_toolkit.oauth import main; raise SystemExit(main())" --server gmail
+```
+
+That is the whole failure mode: mail stops, the rest of the agent keeps
+working, and the fix is one command.
 
 ---
 
 ## 8. Verify
 
-### 8.1 The bridge lists the tools
-
-The bridge has a "client" mode that runs the whole flow and prints the
-catalog:
+### 8.1 The server answers, and the tools are listed
 
 ```bash
-npx -p mcp-remote@latest mcp-remote-client https://gmailmcp.googleapis.com/mcp/v1
+python -c "
+from toolkits.mcp_toolkit.config import read_servers, default_config_path
+from toolkits.mcp_toolkit import McpServer
+cfg = [s for s in read_servers(default_config_path()) if s.name == 'gmail'][0]
+srv = McpServer(cfg); srv.connect()
+print(len(srv.list_tools()), 'tools')
+"
 ```
 
-A signed-in bridge prints the tools of the server and exits. If it asks for
-a sign-in, [§ 7](#7-the-first-sign-in) did not complete.
+Thirty tools, and — this is the trap — the listing needs **no token**:
+Google answers `initialize` and `tools/list` without one. A healthy catalog
+is not a working installation. The call is what proves it:
+
+```bash
+python -c "
+import json
+from toolkits.mcp_toolkit.config import read_servers, default_config_path
+from toolkits.mcp_toolkit import McpServer
+cfg = [s for s in read_servers(default_config_path()) if s.name == 'gmail'][0]
+srv = McpServer(cfg); srv.connect()
+out = json.loads(srv.call_tool('list_labels', {})['content'][0]['text'])
+print(len(out['labels']), 'labels')
+"
+```
+
+Nineteen labels and no error means the token is real and the mailbox is
+reachable.
 
 ### 8.2 The agent sees the tools
 
@@ -446,7 +465,7 @@ python agent-torvalds.py
 The tools of the server are **materialized** as tools of the agent, with the
 name of the server in front of their own name:
 
-```
+```text
 mcp__gmail__search_threads
 mcp__gmail__get_thread
 mcp__gmail__create_draft
@@ -472,19 +491,34 @@ the mailbox.
 
 ### 8.4 The process tree, when it is running
 
-The three layers that `ps` shows for one bridge are `npm exec`, a `sh -c`
-from npm, and the `node` process — not three servers:
+There is nothing to look for. The server is reached over the network from
+the agent's own process: no `npx`, no `node`, no child at all.
 
-```
-python3 agent-torvalds-mw.py
-  └─ npm exec mcp-remote https://gmailmcp.googleapis.com/mcp/v1 ...
-       └─ sh -c 'mcp-remote' ...
-            └─ node .../node_modules/.bin/mcp-remote ...
+```bash
+pgrep -af 'mcp-remote'   # prints nothing
 ```
 
-The `node` process is the bridge. Its stdin and stdout are pipes to the
-agent, and it holds an **outbound** HTTPS connection to Google — it does not
-listen on a port, except for the few seconds of the consent callback.
+An HTTPS connection to `gmailmcp.googleapis.com` is all there is to see,
+and it is held by the agent itself.
+
+### 8.5 The token refreshes without the operator
+
+The token expires in about an hour, and the refresh token is what keeps the
+sign-in from happening again. To watch it happen, push the expiry into the
+past and make a call:
+
+```bash
+python -c "
+import json, os, time
+p = os.path.expanduser('~/.config/torvalds/oauth/gmail.json')
+d = json.load(open(p)); d['expires_at'] = time.time() - 60
+json.dump(d, open(p, 'w'))
+"
+```
+
+The next call logs `The token of the MCP server gmail was refreshed`,
+rewrites the file with a new access token and a fresh expiry, and returns
+the mail. **No consent screen** — that is the point of `access_type=offline`.
 
 ---
 
@@ -503,11 +537,11 @@ take effect.
 
 ### 9.2 A server that does not answer is a warning, not a failed boot
 
-If the bridge cannot start, or the token is dead and the sign-in cannot
-complete, the agent **still starts**. The tools of the other servers are
-there, and the log says which server did not answer and why:
+If the server cannot be reached, or the configuration cannot be read, the
+agent **still starts**. The tools of the other servers are there, and the
+log says which server did not answer and why:
 
-```
+```text
 WARNING  toolkits.mcp-toolkit: The MCP server gmail did not answer: ...
 ```
 
@@ -577,7 +611,7 @@ four of them:
 
 The scopes the server offers but this client does not carry:
 
-```
+```text
 https://mail.google.com/
 https://www.googleapis.com/auth/gmail.messages
 https://www.googleapis.com/auth/gmail.messages.readonly
@@ -596,10 +630,12 @@ https://www.googleapis.com/auth/gmail.settings.filters
 https://www.googleapis.com/auth/gmail.settings.filters.readonly
 ```
 
-**Adding a scope means a new sign-in.** The scope is part of the identity of
-the OAuth session, so changing `--static-oauth-client-metadata` changes the
-hash, and the bridge starts a fresh session with no token. The operator is
-asked to consent again.
+**Adding a scope means a new sign-in.** The token file records the scopes
+that were actually granted, and the refresh cannot widen them: Google
+reissues a token for what was consented to and no more. Add the scope to
+`scopes`, run the sign-in again ([§ 7.1](#71-run-it-once-from-the-root-of-the-repository)),
+and the new consent replaces the old one — `prompt=consent` is what makes
+the screen appear even though the client has been used before.
 
 The narrowest set that works is the right one. `gmail.modify` already
 covers the labelling and the filing, and `gmail.compose` already covers the
@@ -612,14 +648,17 @@ sending — `gmail.send` is not needed for the tools above to work.
 ### 12.1 The agent has no Gmail tools
 
 The file of the servers is missing, or the server is switched off, or the
-bridge did not answer.
+block does not parse.
 
 ```bash
 # Is the file there, and is the server enabled?
 grep -A3 'name = "gmail"' ~/.config/torvalds/mcp.toml
 
-# Is the bridge reachable at all?
-npx -p mcp-remote@latest mcp-remote-client https://gmailmcp.googleapis.com/mcp/v1
+# Does it load, and what does the client make of it?
+python -c "
+from toolkits.mcp_toolkit.config import read_servers, default_config_path
+for s in read_servers(default_config_path()): print(s.name, s.transport, s.auth)
+"
 ```
 
 A broken file is a **warning**, not a failed boot — the agent runs without
@@ -632,65 +671,67 @@ server is about. The retriever searches the name and the description, and
 the words of the task have to be in one of them. See
 [§ 6.2](#62-the-description-is-the-bridge).
 
-### 12.3 The sign-in never completes
+### 12.3 The browser does not open
 
-The browser does not open, or the operator cannot reach the callback.
+The address is printed either way — as an info line, and again as a warning
+when the browser refuses to start. Copy it into a browser **on the machine
+that runs the command**: the callback goes to `http://127.0.0.1:<port>`, so
+a browser on another machine cannot complete it.
 
-- **Headless machine, or no browser:** use the device-code flow. The bridge
-  prints a short code and a URL, and the operator approves it on any other
-  machine:
+The port is chosen by the kernel, so nothing has to be registered and
+nothing can be taken: there is no "port is busy" failure in this flow.
 
-  ```bash
-  npx -y mcp-remote https://gmailmcp.googleapis.com/mcp/v1 --device-code
-  ```
+### 12.4 The sign-in ends with an error about discovery
 
-  The server has to advertise a device authorization endpoint; Google does.
+```text
+The server at https://gmailmcp.googleapis.com/mcp/v1 answered 200 without
+naming the metadata of its authorization server; set authorization_server
+for this server in the file of the MCP servers.
+```
 
-- **The callback port is taken:** the bridge walks up to eight ports from the
-  one it derived. If all of them are taken, it fails and says so.
+`authorization_server` is missing from the block. Google does not answer
+`401` to an unauthenticated request, so there is no pointer to follow —
+write the issuer out ([§ 6.3](#63-the-issuer-must-be-named)).
 
-- **The redirect URI is refused:** the client is a **Web application** and
-  the exact URI is not registered. Read the `redirect_uri` out of the URL
-  the bridge prints and add it to the client — or use a **Desktop app**
-  client, which accepts any loopback port.
-
-### 12.4 The token is dead
+### 12.5 The token is dead, or the wrong account signed in
 
 ```bash
-rm -rf ~/.mcp-auth
+rm ~/.config/torvalds/oauth/gmail.json
 ```
 
-Then sign in again ([§ 7](#7-the-first-sign-in)). The store is recreated from
-scratch.
+Then sign in again ([§ 7](#7-the-first-sign-in)). The file is recreated from
+scratch, and the consent screen lets the operator pick a different account.
 
-### 12.5 The bridge fails to start
+A refused refresh looks the same as a dead token, and the agent treats it
+that way: it does not crash, it does not retry forever, it reports the
+sign-in message.
 
-- **`npx` cannot fetch the package:** the first run downloads it. Check the
-  network, and check that `node --version` is 18 or newer.
-- **`npm` warns about the Node version:** it is a warning, not the cause.
-  See [§ 3](#3-prerequisites).
-- **The client file cannot be read:** the path after `@` must be
-  **absolute**. `~` is not expanded.
-- **The client file has the wrong shape:** the bridge wants `client_id` and
-  `client_secret` at the **top level**. The file downloaded from the
-  console nests them under `installed` — see [§ 5](#5-the-oauth-client-file).
-- **The secret is in the process list:** the `@` form is the one that keeps
-  it out. The inline JSON form puts it in the arguments of the process,
-  where any other account on the machine can read it.
+### 12.6 The client file is refused
 
-### 12.6 The trace of the bridge
+- **It cannot be read:** check the path in `oauth_client_info`. `~` is
+  expanded, a typo is not.
+- **The shape is not recognised:** the file must carry `client_id` and
+  `client_secret`, at the top level or under `installed` or `web`. The file
+  downloaded from the console is fine as it is — see [§ 5](#5-the-oauth-client-file).
+- **The secret has the wrong mode:** `chmod 600` it. The agent does not
+  refuse to read it, and it should not be readable by anyone else.
 
-The bridge writes a full trace of the sign-in and of every call:
+### 12.7 The agent still starts the bridge
 
-```
-~/.mcp-auth/mcp-remote-v1/<hash>_debug.log
-```
+The block still says `transport = "stdio"` and `command = "npx"`. Replace it
+with the block in [§ 6](#6-the-server-block-in-mcptoml). Nothing else has to
+be undone: the token the bridge kept in `~/.mcp-auth` is a different
+registration and is simply abandoned, and the directory can be deleted.
 
-Add `--debug` to the arguments of the bridge to get one. The trace names the
-step that failed — the discovery, the consent, the token exchange, the
-refresh. The last line of a run that ended normally is `Shutting down...`.
+Two things worth knowing while the bridge's leftovers are still on disk:
 
-### 12.7 The agent does not see the change
+- the mailbox lists an authorised application for it, in
+  <https://myaccount.google.com/permissions> — revoking it is the
+  operator's call, not the agent's;
+- `~/.mcp-auth` also holds `mcp-remote`'s trace logs, some of them tens of
+  kilobytes, written for a program that no longer runs.
+
+### 12.8 The agent does not see the change
 
 The catalog is read **once per session**. Restart the agent.
 
@@ -701,25 +742,29 @@ The catalog is read **once per session**. Restart the agent.
 **The client secret is a credential.** `oauth_client_info.json` holds it.
 Keep the file at mode `0600`, and keep it out of any repository.
 
-**The token is a credential.** `~/.mcp-auth` holds an access token and a
-refresh token for the mailbox. The refresh token is long-lived — it is what
-makes the sign-in happen once. The directory belongs to the operator alone;
-the bridge creates it `0700` with the files inside it `0600`.
+**The token is a credential, and it is now the agent's.** The previous
+setup kept it inside the bridge, and the agent never held it. The agent now
+mints it, keeps it in `~/.config/torvalds/oauth/gmail.json` (`0700`
+directory, `0600` file) and reads it on every refresh — which means it lives
+in the memory of the agent's process while the agent runs. That is the price
+of not running a third-party program in the middle, and it is worth stating
+plainly rather than inheriting the old sentence.
 
-**The agent never sees either.** The bridge owns the token and refreshes it
-on its own. The agent asks for a tool; the tool call goes out; the mail
-comes back. There is no credential in the prompt, in the context, or in the
-log.
+**The refresh token is long-lived.** It is what makes the sign-in happen
+once. If it leaks, the mailbox is reachable until it is revoked — revoke it
+at <https://myaccount.google.com/permissions>, which kills every token of
+this client at once.
+
+**Nothing from the registry runs in the middle.** The bridge was a package
+fetched by a caret range at the moment of a call, and it held the
+credential. The client is now a module of this repository, reviewed like the
+rest of it. The trade is not free — the agent does more, so the agent has
+more to get wrong — but what it does is in the diff.
 
 **The scopes are the boundary.** The four scopes of this setup reach the
 whole mailbox for reading, and the write operations on it. `gmail.modify`
 does not include permanent deletion, and `gmail.messages.delete` is not
 carried at all.
-
-**A stdio server is arbitrary code.** The agent starts a program of the
-operator and gives it the tools of the agent. The servers are **off by
-default** — the file is optional and its absence is the "off" state — and
-the log says which ones were started.
 
 **Sending is the sharp edge.** The agent can send mail as the operator, to
 anyone, with no further confirmation. The tools are ordinary tools of the
@@ -735,25 +780,32 @@ block is the only place they are named.
 
 | Path | What it is |
 |---|---|
-| `~/.config/torvalds/oauth_client_info.json` | the OAuth client — `client_id` and `client_secret` at the top level, mode `0600` |
+| `~/.config/torvalds/oauth_client_info.json` | the OAuth client — `client_id` and `client_secret`, mode `0600` |
 | `~/.config/torvalds/mcp.toml` | the server block |
-| `~/.mcp-auth/mcp-remote-v1/` | the token store, written by the bridge |
+| `~/.config/torvalds/oauth/gmail.json` | the token store, written by the toolkit: access token, refresh token, expiry, scopes |
+| `~/.mcp-auth/` | leftovers of the bridge, if it was ever used — safe to delete, see [§ 12.7](#127-the-agent-still-starts-the-bridge) |
 
 ### 14.2 The environment variables
 
 | Variable | What it does |
 |---|---|
 | `TORVALDS_MCP_CONFIG` | points the agent at another file of MCP servers — for the tests, for a second installation, or for a second set of servers |
-| `MCP_REMOTE_CONFIG_DIR` | points the bridge at another credential store |
 
 ### 14.3 The commands
 
 ```bash
-# The bridge on its own — the sign-in, and the trace.
-npx -y mcp-remote https://gmailmcp.googleapis.com/mcp/v1 --debug
+# The sign-in, and the only command that opens a browser.
+cd <the agent repository>
+python -c "from toolkits.mcp_toolkit.oauth import main; raise SystemExit(main())" --server gmail
 
-# The catalog of the server.
-npx -p mcp-remote@latest mcp-remote-client https://gmailmcp.googleapis.com/mcp/v1
+# The catalog of the server, and a real call.
+python -c "
+from toolkits.mcp_toolkit.config import read_servers, default_config_path
+from toolkits.mcp_toolkit import McpServer
+cfg = [s for s in read_servers(default_config_path()) if s.name == 'gmail'][0]
+srv = McpServer(cfg); srv.connect()
+print(len(srv.list_tools()), 'tools')
+"
 
 # The agent.
 cd <the agent repository> && source .venv/bin/activate && python agent-torvalds.py
@@ -768,6 +820,6 @@ cd <the agent repository> && source .venv/bin/activate && python agent-torvalds.
 |---|---|
 | the MCP toolkit of the agent | [`toolkits/mcp-toolkit/README.md`](../toolkits/mcp-toolkit/README.md) |
 | the design of the client | [`docs/proposals/torvalds-mcp-client.md`](proposals/torvalds-mcp-client.md) |
-| the bridge | <https://github.com/punkpeye/mcp-remote> |
 | the Gmail MCP server | <https://gmailmcp.googleapis.com/mcp/v1> |
 | the MCP specification | <https://modelcontextprotocol.io> |
+| the OAuth metadata of Google | <https://accounts.google.com/.well-known/oauth-authorization-server> |

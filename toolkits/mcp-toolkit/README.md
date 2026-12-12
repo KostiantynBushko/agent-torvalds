@@ -361,4 +361,4 @@ and the design of record is
 A worked example of a server wired end to end — the OAuth client, the
 `mcp.toml` block, the sign-in and the troubleshooting — is
 [`docs/gmail-mcp.md`](../../docs/gmail-mcp.md): Google's remote Gmail
-server, reached through the `mcp-remote` bridge.
+server, reached over HTTP with its own OAuth flow.
