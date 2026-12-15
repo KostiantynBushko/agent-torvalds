@@ -6,6 +6,56 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+#### The RAG of a project, as a package that runs without the agent
+
+- **The decision** — the retrieval of a project's code and documentation is a
+  package of its own, `RAG/`, and not a feature of the agent. It is
+  importable without `llama_index`, without `components` and without Ollama,
+  and its suite runs offline. A module that reads the global embedding model
+  of the agent can never be tested without the agent, and no later refactoring
+  turns a suite that needs a language model into a suite that does not. The
+  proposal is `docs/proposals/rag-module.md`; this is its phase A.
+
+- **What phase A does** — the corpus, the chunker and the manifest. The corpus
+  is what the project claims (`git ls-files` in a repository, a walk
+  elsewhere) minus an explicit policy, and every path left out is counted with
+  its reason: `excluded`, `ignored_dir`, `denied`, `outside_root`,
+  `symlink_dir`, `not_a_file`, `too_large`, `binary`, `unreadable`. The
+  chunker is a character window of 1,000 with 100 of overlap that ends at a
+  blank line, a newline or a space inside its final fifth, and it keeps the
+  line numbers, because a chunk is a pointer into a file and not a substitute
+  for it. The manifest keeps the sha256 of every file's bytes and the identity
+  of every chunk, so a `touch` embeds nothing, a changed line embeds the
+  chunks of that one file, and a changed chunk size is `IndexIncompatible`
+  rather than a stale index.
+
+- **The numbers of this project** — 354 files, 4,885,755 characters,
+  ~1,221,439 tokens, **5,963 chunks** at 1,000/100 — 7.9% above the probe's
+  5,527, which is the boundary rule doing its work — and 0.17 seconds of
+  reading and chunking. The first build is 5,919 embedding calls; 44 chunks
+  share the text of another chunk and cost nothing. The skips are 361 excluded
+  (the two default prefixes), 1 not a file (the `wiki` submodule) and, in a
+  walk over a working copy rather than over the tracked files, 92 generated
+  directories and `.torvalds/`. The module indexes the project's own text, so
+  the count moves by a handful of chunks with every paragraph added to the
+  project — this entry included. The ratio to the probe is the part that stays.
+
+- **The contract of testability** — six rules, each with a test that fails
+  when it is lost: importing the package puts nothing of the agent in
+  `sys.modules` (checked in a subprocess, because the test process is already
+  polluted); no path of the offline work reaches for a socket; the package
+  holds no module-level state and only `settings.py` reads the environment;
+  the fixture corpus produces exact chunk counts, which is what makes an edge
+  case of the chunker testable at all; every path the tests write is a
+  parameter; and the suite runs alone, from `pytest RAG/tests -q`, with
+  no model and no database.
+
+- **Not here yet** — the store, the two embedders, `ProjectIndex.build()`,
+  `search()`, `selftest()` and the `search_project` tool are phases B to E of
+  the proposal. `python -m RAG build` without `--dry-run` says so and
+  exits 2; `build --dry-run` and `status` work today, offline, and write
+  nothing.
+
 #### The agent reaches any MCP server
 
 - **The feature** — the agent can now drive any program that speaks
