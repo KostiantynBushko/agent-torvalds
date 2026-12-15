@@ -18,7 +18,7 @@ of the part that needs the agent to run.
 ## 1. The decision this document asks for
 
 Whether the RAG is built as a **package that can be run, measured and tested
-on its own** — `project_rag/`, importable without the agent, without
+on its own** — `RAG/`, importable without the agent, without
 LlamaIndex and without Ollama — or as a feature of the agent, which is how
 every other subsystem of this project is built.
 
@@ -85,7 +85,7 @@ against a live model — is a retrieval system nobody will measure.
 
 **Goals.**
 
-1. A package, `project_rag/`, that builds an index of a project's code and
+1. A package, `RAG/`, that builds an index of a project's code and
    documentation, and answers a query with the chunks that match it.
 2. **Importable without the agent.** No import of `components/`, `toolkits/`,
    `project_manager/`, the `agent-*.py` orchestrators — and no import of `llama_index` at
@@ -120,7 +120,7 @@ against a live model — is a retrieval system nobody will measure.
 ## 4. The shape: one package, ten files, one command
 
 ```
-project_rag/
+RAG/
 ├── __init__.py        # the public API — and nothing else in it
 ├── settings.py        # Settings: frozen dataclass, from_env(), no globals
 ├── corpus.py          # which files are indexed, and why the others are not
@@ -130,12 +130,36 @@ project_rag/
 ├── store.py           # Store protocol, NumpyStore (default), the file format
 ├── index.py           # ProjectIndex: build(), search(), status()
 ├── errors.py          # the typed failures (section 9)
-├── cli.py             # python -m project_rag build|search|status|selftest
+├── cli.py             # python -m RAG build|search|status|selftest
 └── tests/
     ├── conftest.py    # a tiny corpus in tmp_path, an index in tmp_path
     ├── fixtures.py    # the corpus: three files, known content, known counts
     └── test_*.py      # section 11
 ```
+
+**Why `RAG/`, and neither `project_rag/` nor `llamarag/`.** The name has to
+survive three facts. The first is that the project is an argument, not an
+identity: `build(root=...)` takes any tree, `corpus.py` is the one place that
+decides what counts as a project, and `TORVALDS_RAG_*` already names the
+settings for RAG and not for a project — so `project_rag` put a caller in the
+name of a caller-agnostic engine. The second is that this package may not
+import `llama_index`: R1 forbids it and `tests/test_standalone.py` fails the
+build if it lands in `sys.modules`, and section 13 records LlamaIndex as the
+rejected *core*, kept only as an optional adapter in phase E — so `llamarag`
+would name a dependency the module does not have and must not have. The third
+is that this directory is the **umbrella over retrieval implementations**, not
+one of them: `Embedder` and `Store` are protocols, so a second implementation
+(LlamaIndex, `chromadb`, `pgvector`) attaches as a subpackage behind them,
+`RAG/llamaindex/`, rather than as a sibling that competes with this one.
+
+On case: PEP 8 asks for a lowercase package and `import RAG` reads to a Python
+reader as a class, which is a real cost, paid deliberately. Against it stands
+the fact that the acronym is already spelled `RAG` everywhere else in the
+project — `TORVALDS_RAG_*`, the prose of every phase document, the
+investigation. One spelling of the acronym throughout beats a lowercase
+directory that agrees with nothing around it. The day a LlamaIndex adapter
+exists, it is *that* file that may carry the library's name, because it is
+that file that carries the library.
 
 **Why a top-level package and not a toolkit.** The `toolkits/` directories
 of this project are `agent_*_toolkit.py` plus operations, and their job is to
@@ -151,12 +175,12 @@ belong inside it.
 **Why not one file.** Nine concerns, each with a suite of its own: the corpus
 rules, the chunk boundaries, the manifest, the vector arithmetic, the store
 format, the two embedders, the two commands. The chunker alone is a
-specification with a dozen edge cases. A single `project_rag.py` of nine
+specification with a dozen edge cases. A single `RAG.py` of nine
 hundred lines is a file nobody tests piece by piece, which is the failure
 this document exists to avoid.
 
-**The one command the operator runs first** (section 16) is
-`python -m project_rag selftest` — offline, on a fixture corpus, no model,
+**The one command the operator runs first** (section 7.9) is
+`python -m RAG selftest` — offline, on a fixture corpus, no model,
 exit code honest enough for CI.
 
 ---
@@ -169,14 +193,14 @@ phase that follows.
 
 ### R1 — Importing the package imports nothing of the agent
 
-`import project_rag` must not put `llama_index`, `components`, `toolkits`
+`import RAG` must not put `llama_index`, `components`, `toolkits`
 or `agent_tool_retriever` into `sys.modules`.
 
 The test is a **subprocess**, because `sys.modules` of the test process is
 polluted by everything pytest has already collected:
 
 ```python
-code = "import sys, project_rag; print('\n'.join(sorted(sys.modules)))"
+code = "import sys, RAG; print('\n'.join(sorted(sys.modules)))"
 out = subprocess.run([sys.executable, "-c", code], cwd=REPO_ROOT, ...)
 for forbidden in ("llama_index", "components", "toolkits", "agent_tool_retriever"):
     assert forbidden not in out.stdout.split()
@@ -234,11 +258,11 @@ leaves the rest of `tmp_path` untouched (a listing before and after, equal).
 ### R6 — The suite runs alone
 
 ```bash
-pytest project_rag/tests -q          # the module's own suite
+pytest RAG/tests -q          # the module's own suite
 ```
 
 works from a clean checkout with no Ollama, no Postgres and no network, and
-it is also reached by the repository suite because `project_rag/tests` is
+it is also reached by the repository suite because `RAG/tests` is
 added to `testpaths` in `pytest.ini`. Its `conftest.py` does **not** import
 the root `conftest.py`, and the module's tests import the module, not the
 project.
@@ -256,7 +280,7 @@ Small, and the same on the first day as in phase D.
 
 ```python
 from pathlib import Path
-from project_rag import ProjectIndex, Settings, Chunk, BuildReport, IndexStatus
+from RAG import ProjectIndex, Settings, Chunk, BuildReport, IndexStatus
 
 index = ProjectIndex(root=Path("."), embedder=OllamaEmbedder())
 report: BuildReport = index.build()                  # or build(dry_run=True)
@@ -490,10 +514,10 @@ the reason it is incompatible if it is. This is what the agent's
 ### 7.8 `cli.py` — the four commands
 
 ```bash
-python -m project_rag build   [--root .] [--dry-run] [--embedder ollama|hash] [--chunk-chars N]
-python -m project_rag search  "how is the context window trimmed" [-k 5]
-python -m project_rag status
-python -m project_rag selftest [--verbose]
+python -m RAG build   [--root .] [--dry-run] [--embedder ollama|hash] [--chunk-chars N]
+python -m RAG search  "how is the context window trimmed" [-k 5]
+python -m RAG status
+python -m RAG selftest [--verbose]
 ```
 
 Output is for a human: counts, the files that were skipped and why, the
@@ -513,7 +537,7 @@ it with three queries whose answers are known, and asserts the expected
 files come back in the expected order. Then it deletes what it wrote.
 
 ```
-project_rag selftest
+RAG selftest
   corpus      6 files, 41 chunks, 1,204 tokens
   embedder    hash-256 (offline, deterministic)
   build       6 files, 41 chunks, 41 embedded, 0 reused, 0.01s
@@ -585,7 +609,7 @@ ProjectRagError
 Each carries `message` and `hint` — one line of what happened and one line of
 what to run. `IndexStale.hint` names the files; `EmbedderUnavailable.hint`
 names the model and the base URL it tried; `IndexMissing.hint` is
-`python -m project_rag build`.
+`python -m RAG build`.
 
 ### 9.2 The mismatch, specifically
 
@@ -632,7 +656,7 @@ rules are stated before the code exists:
 5. **The index directory is git-ignored** (`.torvalds/` is), and the module
    never writes outside `Settings.index_dir` (tested by R5).
 6. **The check is a test, not a promise:**
-   `project_rag/tests/test_no_private_paths.py` builds an index of a fixture
+   `RAG/tests/test_no_private_paths.py` builds an index of a fixture
    corpus and greps the *index files* for the shape of a home directory and
    for the absolute path of `tmp_path`. A generated artifact is a file that
    gets committed, so the module checks its own output the way
@@ -691,11 +715,11 @@ begins before the previous one's acceptance is met.
 `settings.py`, `corpus.py`, `chunker.py`, `manifest.py`, `errors.py`, and
 their suites.
 
-**Acceptance:** `pytest project_rag/tests` green offline; the chunk count for
+**Acceptance:** `pytest RAG/tests` green offline; the chunk count for
 this project is reported and lands within the probe's 5,527 at ±15% (the
 chunker prefers newline boundaries, so small differences are expected and the
 module's own number becomes the reference); the skip table of this project
-prints with every reason populated; `python -m project_rag build --dry-run`
+prints with every reason populated; `python -m RAG build --dry-run`
 works and writes nothing.
 
 ### Phase B — the fixture embedder, the store, the three verbs
@@ -703,8 +727,8 @@ works and writes nothing.
 `embedder.py` with `HashEmbedder`, `store.py`, `index.py`, `cli.py`,
 `selftest`.
 
-**Acceptance:** `python -m project_rag selftest` green, offline, in under two
-seconds; `pytest project_rag/tests` green with the network blocked; R1, R2,
+**Acceptance:** `python -m RAG selftest` green, offline, in under two
+seconds; `pytest RAG/tests` green with the network blocked; R1, R2,
 R3, R5 each held by a test that fails when broken (verified by breaking
 them).
 
@@ -741,7 +765,7 @@ proposal ends where the package can be tested alone.
 | **LlamaIndex `VectorStoreIndex` + `Settings.embed_model` as the core** | the global is written at import time by `agent_tool_retriever.py:104`, so the module cannot be imported, tested or measured without the agent and without Ollama — the exact property the operator asked for. It stays available as an *adapter* behind `Store`/`Embedder` in phase E, lazily imported, where its cost is paid by the agent and not by the suite |
 | **`chromadb` or any vector database server** | 5,527 vectors, 17 MB, one process, one user. A server is a second thing to install, upgrade and start before a question can be asked |
 | **`sqlite-vec` / `faiss` / an ANN index** | a query over 4.2M float32 multiply-adds is below the resolution of everything above it. ANN is for \(10^6\) vectors; this has \(5.5 \times 10^3\) |
-| **one file, `project_rag.py`** | nine concerns, one of which (the chunker) is a dozen edge cases. Testability is the goal of the document; a single file optimises against it |
+| **one file, `RAG.py`** | nine concerns, one of which (the chunker) is a dozen edge cases. Testability is the goal of the document; a single file optimises against it |
 | **inside `toolkits/`, as the other proposal has it** | a toolkit imports the agent's framework by design and cannot run without it. The tool adapter belongs there; the engine does not |
 | **inside `components/`** | `components/` is the agent's infrastructure; a module forbidden to import it does not live in it |
 | **Postgres (`PGVectorStore`) as the default store** | the dependency is declared and unused, and making it required turns an optional knowledge layer into a boot failure. It stays an adapter |
@@ -793,9 +817,9 @@ proposal ends where the package can be tested alone.
 ## 16. The first command, when this is implemented
 
 ```bash
-pytest project_rag/tests -q            # the whole contract, offline, no model
-python -m project_rag selftest         # end to end, one second, no model
-python -m project_rag build --dry-run  # what a real build would spend
+pytest RAG/tests -q            # the whole contract, offline, no model
+python -m RAG selftest         # end to end, one second, no model
+python -m RAG build --dry-run  # what a real build would spend
 ```
 
 Three commands, none of which needs the agent, the network or a model, and
