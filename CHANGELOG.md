@@ -64,6 +64,14 @@ All notable changes to this project are documented in this file.
   environment; exact chunk counts on a fixture corpus; every path the tests write
   is a parameter; and the suite runs alone, with no model and no database.
 
+- **The README of the engine** — `RAG/README.md`: what the package is, the four
+  commands and their exit codes, the corpus and the nine reasons a path is left
+  out of it, the chunk and the line numbers that make it a pointer, the four
+  files of an index and the rename that keeps a half-written one unreadable, the
+  settings, the typed failures and who decides about them. The numbers were in
+  the proposal and the interface was in the docstrings; there was no one page an
+  operator could read before the first build.
+
 - **Not wired into the agent** — the two tools are defined, tested and handed to
   nobody: the orchestrator, the retriever and the tool selection are untouched.
   Connecting them opens a question this change does not answer — whether retrieval
