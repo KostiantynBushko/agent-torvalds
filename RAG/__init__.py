@@ -1,10 +1,10 @@
 """The retrieval of a project's code and documentation, as a package of its own.
 
-This is **phase B** of ``docs/proposals/rag-module.md``: the corpus, the chunker,
-the manifest, the store, the fixture embedder, the three verbs and the four
-commands.  The real embedder is phase C, the incremental rebuild is phase D, and
-the tool that gives this to the agent is phase E, in another package, importing
-this one.
+This is **phases A to C** of ``docs/proposals/rag-module.md``: the corpus, the
+chunker, the manifest, the store, the fixture embedder and the real one, the
+three verbs and the four commands.  The incremental rebuild is phase D, and the
+tool that gives this to the agent is phase E, in another package, importing this
+one.
 
 The package is importable without the agent, without LlamaIndex and without
 Ollama, and it holds no module-level state: everything is an argument.
@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from .chunker import Chunk, chunk_file, chunk_text
 from .corpus import CorpusFile, CorpusScan, Estimate, Skip, SkippedFile, scan_corpus
-from .embedder import Embedder, HashEmbedder, embedder_for, embedder_named
+from .embedder import Embedder, HashEmbedder, OllamaEmbedder, embedder_for, embedder_named
 from .errors import (
     CorpusError,
     EmbedderMismatch,
@@ -65,6 +65,7 @@ __all__ = [
     "IndexStatus",
     "Manifest",
     "NumpyStore",
+    "OllamaEmbedder",
     "ProjectIndex",
     "ProjectRagError",
     "Settings",

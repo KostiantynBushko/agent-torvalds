@@ -107,12 +107,72 @@ All notable changes to this project are documented in this file.
   0.82 s and 14.2 MB of index. At the 768 dimensions of the real model the
   matrix alone would be 18.8 MB.
 
-- **Not here yet** — `OllamaEmbedder` and the integration marker (phase C), the
-  incremental rebuild (phase D), the `search_project` tool (phase E). Phase B
+- **Not here yet, in phase B** — the model, which phase C below is; the
+  incremental rebuild (phase D); the `search_project` tool (phase E). Phase B
   embeds the whole corpus on every build; the reuse it reports is duplicate text
   *inside one build*, and the manifest that makes a real incremental rebuild
   possible is written and compared already.
 
+
+#### The RAG of a project, phase C — the real embedder, and the first honest numbers
+
+- **The model** — `OllamaEmbedder`: `nomic-embed-text` over Ollama's batch
+  endpoint, 768 dimensions, 64 texts to a request, three attempts with a short
+  backoff, and `EmbedderUnavailable` naming the model and the address when the
+  server is not there. The client is imported inside the method that opens the
+  socket, so a caller that asked for the fixture never imports an HTTP library,
+  and a suite that runs with `socket.socket` replaced by a raiser still imports
+  the package. `httpx` was already a dependency; `requirements.txt` gains no
+  line, and the `integration` marker was already declared in `pytest.ini`.
+
+- **The first build of this project** — 381 files, 6,238 chunks, 6,194 embedding
+  calls in **97 requests**, **53.19 s** wall clock, 26 MB of index of which
+  `vectors.npy` is 19 MB: 6,238 × 768 × 4 bytes, against the 18.8 MB the proposal
+  predicted in section 7.6. Batching is the difference between 97 connections and
+  6,194, and it is why the endpoint is `/api/embed` and not the older
+  `/api/embeddings`, which takes one text per call. A second build of the same
+  tree costs the same 55.14 s with the same 6,194 calls, because every build
+  embeds the whole corpus and carrying vectors across is phase D.
+
+- **What the model costs per question** — embedding the question 34.3 ms,
+  loading the 19 MB matrix 122.1 ms, checking the corpus for freshness 23.1 ms,
+  the cosine scan over 6,238 vectors 5.2 ms: **184.6 ms** for one search, against
+  108 ms with the fixture. The scan grew from 0.4 ms to 5.2 ms and is still 3% of
+  the call. A real model makes the matrix bigger, not the arithmetic more
+  expensive, and the conclusion of phase B survives: the caller that searches in a
+  loop holds a loaded store as an argument, and not as a module global.
+
+- **The ten questions, measured and published** — 4 of 10 found with one
+  retrieval, 7 of 10 in the top five, and the three misses are named rather than
+  explained away: `llm_retry.py` at rank 9 behind `hitl_agent.py`, `skills.py` at
+  rank 7 behind its sibling `skills_tools.py`, and `tui/state_bridge.py` outside
+  the top 20 behind a plausible wrong answer. `CHANGELOG.md` ranks second for
+  "how is the context window trimmed", which is what a corpus of prose about the
+  code does. The floor `test_integration.py` asserts is 7 of 10 — the score on the
+  day it was published, so the test says "no worse" and not "good".
+
+- **The integration half** — `test_integration.py`, marked `integration` and the
+  only file in the package allowed to have a model in it: the build of this
+  repository, the ten questions, 768 dimensions end to end, and the model
+  recorded in `meta.json` and adopted by `open_index` without the caller naming
+  it. `pytest -m "not integration"` is 153 tests in 1.6 s; with the server's
+  address pointed at a closed port the offline half stays green and the
+  integration half skips in 0.85 s with the reason it skipped.
+
+- **The model is not tested with a model where a transport will do** — the
+  batching, the retry, the refusal to retry a 404, a vector of the wrong length,
+  a body without embeddings and a refused connection are all exercised offline
+  with `httpx.MockTransport`. The retry loop catches the client's error tree and
+  **not** `Exception`: with the socket replaced by a raiser, the raiser's
+  `AssertionError` escapes, because an embedder that caught everything would
+  charge a defect of its own to the operator's server.
+
+- **Not here yet** — the incremental rebuild (phase D) and the tool (phase E).
+  One defect is found and left to phase D rather than papered over: `status`
+  prints "next build would embed 0 chunks and reuse 6,238" while that build
+  re-embeds all 6,194. The plan is right and the build does not follow it yet, so
+  the line is a promise the build does not keep — printed by the command an
+  operator runs before paying 55 seconds for it.
 
 #### The agent reaches any MCP server
 
