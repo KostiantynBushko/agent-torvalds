@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from RAG import Manifest, Settings, chunk_file, scan_corpus
+from RAG import BuildReport, ProjectIndex, Settings
 from RAG.cli import main
 
 from . import fixtures
@@ -38,24 +38,9 @@ def _snapshot(root: Path) -> list[str]:
     return sorted(str(one.relative_to(root)) for one in root.rglob("*"))
 
 
-def _write_index(corpus_root: Path) -> Manifest:
-    """Write the manifest of the fixture corpus the way a build of phase B would."""
-    settings = Settings(root=corpus_root, embedder="hash")
-    scan = scan_corpus(settings)
-    chunks = {one.path: chunk_file(one.path, one.text, settings) for one in scan.files}
-    plan = Manifest.empty(
-        embedder=settings.embedder_name,
-        chunk_chars=settings.chunk_chars,
-        overlap_chars=settings.overlap_chars,
-    ).plan(
-        scan,
-        chunks,
-        embedder=settings.embedder_name,
-        chunk_chars=settings.chunk_chars,
-        overlap_chars=settings.overlap_chars,
-    )
-    plan.next_manifest.save(settings.index_path / "manifest.json")
-    return plan.next_manifest
+def _write_index(corpus_root: Path) -> BuildReport:
+    """Build the index of the fixture corpus, as a build of phase B does."""
+    return ProjectIndex(settings=Settings(root=corpus_root, embedder="hash")).build()
 
 
 def test_a_dry_run_reports_the_numbers_and_writes_nothing(
@@ -101,15 +86,34 @@ def test_the_verbose_switch_names_the_skipped_files(
     assert "an environment file" in printed
 
 
-def test_a_build_without_the_dry_run_refuses_and_says_why(
+def test_a_build_writes_the_index_and_says_what_it_wrote(
     environment: None, corpus_root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Phase A has no store, and a command that pretended otherwise would be a lie."""
-    assert main(["build", "--root", str(corpus_root)]) == 2
+    """The command that costs the embedding calls, and the four files it leaves."""
+    assert main(["build", "--root", str(corpus_root)]) == 0
+
+    printed = capsys.readouterr().out
+    assert f"{fixtures.EXPECTED.chunks:,} chunks" in printed
+    assert f"{fixtures.EXPECTED.chunks:,} embedded" in printed
+    assert "wrote        .torvalds/project/index" in printed
+
+    index = corpus_root / ".torvalds" / "project" / "index"
+    assert index.is_dir()
+    for name in ("meta.json", "manifest.json", "chunks.jsonl", "vectors.npy"):
+        assert (index / name).is_file()
+    assert not (corpus_root / ".torvalds" / "project" / "index.tmp").exists()
+
+
+def test_a_build_without_the_fixture_embedder_names_phase_c(
+    environment: None, corpus_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The model is phase C, and the module refuses by name instead of half-building."""
+    assert main(["build", "--root", str(corpus_root), "--embedder", "ollama"]) == 2
 
     printed = capsys.readouterr().err
-    assert "phase B" in printed
-    assert "--dry-run" in printed
+    assert "phase C" in printed
+    assert "TORVALDS_RAG_EMBEDDER=hash" in printed
+    assert not (corpus_root / ".torvalds").exists()
 
 
 def test_a_status_without_an_index_names_the_command_that_makes_one(

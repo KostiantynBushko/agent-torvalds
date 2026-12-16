@@ -1,9 +1,10 @@
 """The retrieval of a project's code and documentation, as a package of its own.
 
-This is **phase A** of ``docs/proposals/rag-module.md``: the corpus, the
-chunker and the manifest, with their suite.  ``ProjectIndex``, ``search()``,
-``selftest()``, the store and the two embedders are phase B; the tool that
-gives them to the agent is phase E, in another package, importing this one.
+This is **phase B** of ``docs/proposals/rag-module.md``: the corpus, the chunker,
+the manifest, the store, the fixture embedder, the three verbs and the four
+commands.  The real embedder is phase C, the incremental rebuild is phase D, and
+the tool that gives this to the agent is phase E, in another package, importing
+this one.
 
 The package is importable without the agent, without LlamaIndex and without
 Ollama, and it holds no module-level state: everything is an argument.
@@ -11,17 +12,22 @@ Ollama, and it holds no module-level state: everything is an argument.
 
     from pathlib import Path
 
-    from RAG import Settings, chunk_file, scan_corpus
+    from RAG import ProjectIndex, Settings, open_index
 
-    settings = Settings(root=Path("."))
-    corpus = scan_corpus(settings)
-    chunks = [chunk for one in corpus.files for chunk in chunk_file(one.path, one.text, settings)]
+    index = ProjectIndex(Settings(root=Path("."), embedder="hash"))
+    index.build()
+    for chunk in index.search("how is the context window trimmed", k=5):
+        print(chunk.location, chunk.score)
+
+``python -m RAG selftest`` is the same thing on six files that ship nowhere, in
+under a second, with no model and no network.
 """
 
 from __future__ import annotations
 
 from .chunker import Chunk, chunk_file, chunk_text
 from .corpus import CorpusFile, CorpusScan, Estimate, Skip, SkippedFile, scan_corpus
+from .embedder import Embedder, HashEmbedder, embedder_for, embedder_named
 from .errors import (
     CorpusError,
     EmbedderMismatch,
@@ -32,31 +38,45 @@ from .errors import (
     IndexStale,
     ProjectRagError,
 )
+from .index import BuildReport, IndexStatus, ProjectIndex, open_index, selftest
 from .manifest import ChunkRef, FileEntry, Format, IndexPlan, Manifest
 from .settings import Settings
+from .store import NumpyStore, Store, StoreFormat
 
 __all__ = [
+    "BuildReport",
     "Chunk",
     "ChunkRef",
     "CorpusError",
     "CorpusFile",
     "CorpusScan",
+    "Embedder",
     "EmbedderMismatch",
     "EmbedderUnavailable",
     "Estimate",
     "FileEntry",
     "Format",
+    "HashEmbedder",
     "IndexCorrupt",
     "IndexIncompatible",
     "IndexMissing",
     "IndexPlan",
     "IndexStale",
+    "IndexStatus",
     "Manifest",
+    "NumpyStore",
+    "ProjectIndex",
     "ProjectRagError",
     "Settings",
     "Skip",
     "SkippedFile",
+    "Store",
+    "StoreFormat",
     "chunk_file",
     "chunk_text",
+    "embedder_for",
+    "embedder_named",
+    "open_index",
     "scan_corpus",
+    "selftest",
 ]

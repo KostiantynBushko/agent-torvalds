@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from RAG import Manifest, Settings, chunk_file, scan_corpus
+from RAG import Manifest, ProjectIndex, Settings, chunk_file, scan_corpus
 
 
 def _write_index(settings: Settings) -> Path:
@@ -68,3 +68,44 @@ def test_the_manifest_carries_hashes_and_not_timestamps(settings: Settings) -> N
     assert set(entry) == {"content_hash", "chunks"}
     assert set(entry["chunks"][0]) == {"hash", "start_line", "end_line"}
     assert len(entry["content_hash"]) == 64
+
+
+def test_no_file_of_a_built_index_carries_a_path_of_the_machine(
+    settings: Settings, corpus_root: Path, tmp_path: Path
+) -> None:
+    """The store is the new surface of phase B, and it is checked the same way.
+
+    ``vectors.npy`` is a binary file, so it is read as bytes: a float32 matrix has
+    no paths in it, and the test says so for every file of the directory rather
+    than for the ones that happen to be text.
+    """
+    ProjectIndex(settings=settings).build()
+
+    files = sorted(one for one in settings.index_path.iterdir() if one.is_file())
+    assert {one.name for one in files} == {
+        "meta.json",
+        "manifest.json",
+        "chunks.jsonl",
+        "vectors.npy",
+    }
+
+    for one in files:
+        text = one.read_bytes().decode("utf-8", errors="ignore")
+        for forbidden in (
+            str(tmp_path),
+            str(corpus_root),
+            str(Path.home()),
+            "/home/",
+            "C:\\Users",
+        ):
+            assert forbidden not in text, f"{one.name} carries {forbidden!r}"
+
+
+def test_the_index_directory_is_the_only_one_written(
+    settings: Settings, corpus_root: Path
+) -> None:
+    """Rule R5 from the other side: nothing appears beside the index."""
+    ProjectIndex(settings=settings).build()
+
+    beside = sorted(one.name for one in (corpus_root / ".torvalds" / "project").iterdir())
+    assert beside == ["index"]

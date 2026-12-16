@@ -50,11 +50,69 @@ All notable changes to this project are documented in this file.
   parameter; and the suite runs alone, from `pytest RAG/tests -q`, with
   no model and no database.
 
-- **Not here yet** — the store, the two embedders, `ProjectIndex.build()`,
-  `search()`, `selftest()` and the `search_project` tool are phases B to E of
-  the proposal. `python -m RAG build` without `--dry-run` says so and
-  exits 2; `build --dry-run` and `status` work today, offline, and write
-  nothing.
+- **Not here yet, in phase A** — the store, the embedders, `ProjectIndex` and
+  the `search_project` tool. Phase B, below, is the store, the fixture embedder
+  and the three verbs; the model is phase C, and the tool is phase E in another
+  package, importing this one. What phase A shipped is what it claimed:
+  `build --dry-run` and `status`, offline, writing nothing.
+
+#### The RAG of a project, phase B — the store, the fixture embedder, the three verbs
+
+- **The three verbs** — `ProjectIndex.build()` reads the corpus, chunks it,
+  embeds it and writes the index; `search()` embeds the question and returns
+  the nearest chunks, each a `path:first-last` pointer with a score;
+  `status()` says whether the index exists, what it holds, which files changed
+  since and why it is incompatible when it is. The three read one truth, so an
+  operator and the agent cannot disagree about whether the index is usable.
+
+- **The store is brute force, and measured** — `NumpyStore` keeps an
+  `N` × `D` float32 matrix and scans all of it: 6,121 chunks × 256 dimensions,
+  6.3 MB on disk, 3.0 ms for a query. An approximate index over six thousand
+  vectors is a dependency bought with nothing. `Store` is a protocol, so a
+  `pgvector`, `sqlite-vec` or LlamaIndex implementation attaches behind it
+  instead of competing with it.
+
+- **What a search really costs** — the scan is 3.0 ms and the whole
+  `search()` call measured **102.9 ms**, because every call re-reads the
+  6.3 MB matrix (67.6 ms) and checks the corpus for freshness (32.3 ms). The
+  arithmetic was never the cost. The caller that wants the other 100 ms back
+  holds a loaded store as an argument — phase D or E — and not as a module
+  global, which R3 forbids.
+
+- **The fixture embedder, and what it cannot do** — `hash-256` hashes the
+  tokens of a text into 256 positions and retrieves the files that hold the
+  words of the question. What that buys: the whole module runs offline and
+  deterministically — `pytest RAG/tests` is 144 tests in 0.94 s, and
+  `python -m RAG selftest` is 0.13 s from process start to exit code. What it
+  does not buy is accuracy: a conceptual question shares no word with the file
+  that answers it, and no offline trick makes a lexical fixture find it. The
+  real embedder is phase C, and section 11 of the proposal says so plainly.
+
+- **The rules are held by tests that were broken to prove it** — R1, R2, R3 and
+  R5 each have a test, and each rule was broken in turn: an `import
+  llama_index` in the package, a socket in the store, a module-level cache and
+  an environment read outside `settings.py`, a write beside the index. All four
+  mutations failed the suite, and all four files were restored and checksummed —
+  `scripts/break_the_rules.py` is the harness, and it refuses a mutation whose
+  anchor is not unique, because the first version of it quietly patched a
+  protocol stub and proved nothing.
+
+- **A build that dies leaves the previous index intact** — the build writes into
+  `index.tmp/`, moves the old directory aside, renames the new one into place
+  and puts the old one back when the rename fails. An index read by the agent
+  while it is being written is the one behaviour not acceptable here.
+
+- **Numbers for this project, with the fixture embedder** — 373 files, 6,121
+  chunks, 6,077 embedding calls, 44 chunks reused (their text appears twice),
+  0.82 s and 14.2 MB of index. At the 768 dimensions of the real model the
+  matrix alone would be 18.8 MB.
+
+- **Not here yet** — `OllamaEmbedder` and the integration marker (phase C), the
+  incremental rebuild (phase D), the `search_project` tool (phase E). Phase B
+  embeds the whole corpus on every build; the reuse it reports is duplicate text
+  *inside one build*, and the manifest that makes a real incremental rebuild
+  possible is written and compared already.
+
 
 #### The agent reaches any MCP server
 

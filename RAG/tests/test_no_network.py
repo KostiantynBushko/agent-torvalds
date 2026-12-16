@@ -5,10 +5,11 @@ none of them has a reason to open a socket.  The test replaces ``socket.socket``
 with a raiser and does the whole of the work, so that a single call that reaches
 for a connection fails with the traceback of the caller instead of a timeout.
 
-The embedder of phase B is held to the same rule from the other side: it is
-never constructed offline, and its client is imported inside the method that
-uses it, because a constructor that connects is a constructor that cannot be
-tested.
+Phase B adds the store and the three verbs, and the rule covers them: a full
+build and a full search run with ``socket.socket`` replaced by a raiser.  The
+embedder of phase C is held to the same rule from the other side — it is never
+constructed offline, and its client is imported inside the method that uses it,
+because a constructor that connects is a constructor that cannot be tested.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from RAG import Manifest, Settings, chunk_file, scan_corpus
+from RAG import Manifest, ProjectIndex, Settings, chunk_file, scan_corpus
 
 from . import fixtures
 
@@ -65,3 +66,18 @@ def test_the_command_line_build_dry_run_needs_no_network(no_socket: None, corpus
     from RAG.cli import main
 
     assert main(["build", "--dry-run", "--root", str(corpus_root)]) == 0
+
+
+def test_a_full_build_and_search_never_reaches_for_a_socket(
+    no_socket: None, settings: Settings
+) -> None:
+    """Every verb of phase B, with the network taken away: build, search, status."""
+    index = ProjectIndex(settings=settings)
+
+    report = index.build()
+    hits = index.search("double value", k=3)
+    state = index.status()
+
+    assert report.chunks == fixtures.EXPECTED.chunks
+    assert hits[0].path == "sub/inner.py"
+    assert state.is_fresh

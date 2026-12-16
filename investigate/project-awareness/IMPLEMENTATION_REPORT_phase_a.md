@@ -134,11 +134,13 @@ that arrives red and is baselined has defeated the ratchet it was added to.
 * **The cap** (`max_chunks`) is enforced by the command in this phase; the
   `ProjectIndex` of phase B will enforce it for the caller that never passes
   through a command line.
-* **`--embedder` is not a flag.** The embedder is a setting
-  (`TORVALDS_RAG_EMBEDDER`) because the index records the name it was built
-  with and a flag on the command line is one more way for the two to
-  disagree; the question of allowing `hash` outside the tests is still open
-  (section 15.3).
+* **`--embedder` is not a flag.** *Amended in phase B:* it is one now —
+  section 5 of [`IMPLEMENTATION_REPORT_phase_b.md`](IMPLEMENTATION_REPORT_phase_b.md).
+  The embedder is a setting (`TORVALDS_RAG_EMBEDDER`) because the index records
+  the name it was built with, and the flag exists so that an operator can build
+  a fixture index without exporting a variable. The disagreement this bullet
+  worried about is caught by `EmbedderMismatch` on the next search, and the
+  question of allowing `hash` outside the tests is still open (section 15.3).
 * **The repository suite is red on this machine** — 39 failures, none of them
   in `RAG`, and the same failures appear in a pristine worktree of
   the commit before this change (project-manager confidence scores, the math
