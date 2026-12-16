@@ -132,7 +132,7 @@ def _add_sizes(command: argparse.ArgumentParser) -> None:
         "--embedder",
         default=None,
         choices=("hash", "ollama"),
-        help="the embedder: hash for the fixture, ollama for the model of phase C",
+        help="the embedder: hash for the fixture, ollama for the model",
     )
 
 
@@ -281,7 +281,7 @@ def _work(settings: Settings) -> tuple[CorpusScan, IndexPlan, Manifest | None, f
 
     This is ``status``'s half of the work: it reads the manifest that exists and
     compares it with the project, which is a different question from the one a
-    build asks — a build of phase B embeds the whole corpus, and ``status`` says
+    build asks — a build embeds the whole corpus, and ``status`` says
     how much of it the index already holds.
 
     Args:
@@ -365,6 +365,7 @@ def _print_corpus(
         f"chunks       {chunks:,} at {settings.chunk_chars:,} characters with "
         f"{settings.overlap_chars:,} of overlap"
     )
+    print(f"embedder     {settings.embedder_name}")
     print(f"embedding    {embedded:,} calls, {reused:,} chunks reused")
 
 

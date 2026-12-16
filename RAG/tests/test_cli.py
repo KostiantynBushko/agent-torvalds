@@ -104,16 +104,23 @@ def test_a_build_writes_the_index_and_says_what_it_wrote(
     assert not (corpus_root / ".torvalds" / "project" / "index.tmp").exists()
 
 
-def test_a_build_without_the_fixture_embedder_names_phase_c(
-    environment: None, corpus_root: Path, capsys: pytest.CaptureFixture[str]
+def test_a_build_with_the_model_and_no_server_is_one_line_and_exit_two(
+    environment: None,
+    corpus_root: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The model is phase C, and the module refuses by name instead of half-building."""
+    """The model is reached over HTTP, and a server that is not there is a hint."""
+    monkeypatch.setenv("TORVALDS_OLLAMA_HOST", "http://127.0.0.1:1")
+
     assert main(["build", "--root", str(corpus_root), "--embedder", "ollama"]) == 2
 
     printed = capsys.readouterr().err
-    assert "phase C" in printed
-    assert "TORVALDS_RAG_EMBEDDER=hash" in printed
-    assert not (corpus_root / ".torvalds").exists()
+    assert "nomic-embed-text" in printed
+    assert "not reachable at http://127.0.0.1:1" in printed
+    assert "Traceback" not in printed
+    assert not (corpus_root / ".torvalds" / "project" / "index").exists()
+    assert not (corpus_root / ".torvalds" / "project" / "index.tmp").exists()
 
 
 def test_a_status_without_an_index_names_the_command_that_makes_one(

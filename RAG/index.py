@@ -136,10 +136,10 @@ class ProjectIndex:
         embedder: The embedder this index embeds and searches with.  It is
             constructed on first use and not in the constructor, so that
             ``build(dry_run=True)`` and ``status()`` work on a machine where the
-            model of phase C is not running — the two commands that exist to be
+            embedding server is not running — the two commands that exist to be
             run before anything is embedded.
         embedder_name: The name the index records, which does not need the
-            object: ``hash-256`` today, ``ollama:nomic-embed-text`` in phase C.
+            object: ``hash-256``, or ``ollama:nomic-embed-text``.
     """
 
     def __init__(
@@ -169,7 +169,8 @@ class ProjectIndex:
             The embedder of this index.
 
         Raises:
-            ProjectRagError: The settings name the embedder of phase C.
+            ProjectRagError: The settings name an embedder this module cannot
+                construct.
         """
         if self._embedder is None:
             self._embedder = embedder_for(self.settings)
@@ -617,7 +618,7 @@ def open_index(
         IndexMissing: There is no index at ``Settings.index_dir``.
         EmbedderMismatch: The caller's embedder is not the one the index records.
         ProjectRagError: The recorded embedder cannot be constructed by this
-            module — the model of phase C, today.
+            module — a name it does not know.
     """
     index = ProjectIndex(root, embedder=embedder, settings=settings)
     meta_path = index.settings.index_path / StoreFormat.META
@@ -628,7 +629,7 @@ def open_index(
     if embedder is not None and embedder.name != recorded:
         raise EmbedderMismatch(recorded, embedder.name)
 
-    index.embedder = embedder_named(recorded)
+    index.embedder = embedder_named(recorded, index.settings)
     return index
 
 

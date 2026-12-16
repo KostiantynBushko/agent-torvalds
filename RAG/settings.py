@@ -203,8 +203,8 @@ class Settings:
 
         The name is what the index records and what the store compares on
         open, so it is computed here once and read by everything.  The
-        embedders of phase B carry the same name in their ``name`` attribute,
-        and ``test_rag_settings.py`` holds the two together.
+        embedders carry the same name in their ``name`` attribute, and
+        ``test_settings.py`` holds the two together.
         """
         if self.embedder == "hash":
             return "hash-256"
