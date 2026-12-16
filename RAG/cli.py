@@ -181,7 +181,10 @@ def _build(args: argparse.Namespace) -> int:
         f"build        {report.files:,} files, {report.chunks:,} chunks, "
         f"{report.embedded:,} embedded, {report.reused:,} reused, {report.elapsed:.2f}s"
     )
-    print(f"wrote        {Path(settings.index_dir).as_posix()}")
+    if report.written:
+        print(f"wrote        {Path(settings.index_dir).as_posix()}")
+    else:
+        print(f"untouched    {Path(settings.index_dir).as_posix()} already matches the project")
     return 0
 
 
@@ -280,9 +283,10 @@ def _work(settings: Settings) -> tuple[CorpusScan, IndexPlan, Manifest | None, f
     """Read the corpus, chunk it, and work out what a build would do.
 
     This is ``status``'s half of the work: it reads the manifest that exists and
-    compares it with the project, which is a different question from the one a
-    build asks — a build embeds the whole corpus, and ``status`` says
-    how much of it the index already holds.
+    compares it with the project.  Since phase D a build does the same comparison
+    and keeps what it can, so the line ``status`` prints about the next build is
+    the work that build will do — before phase D it was a promise the build did
+    not keep.
 
     Args:
         settings: The settings of the command.

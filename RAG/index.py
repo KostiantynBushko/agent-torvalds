@@ -17,11 +17,12 @@ which files changed since, and the reason it is incompatible when it is.  It is
 the same truth the other two read, so that an operator and a caller cannot
 disagree about whether the index is usable.
 
-**Phase B embeds the whole corpus on every build.**  The reuse the report counts
-is the duplicate text *inside one build* — a paragraph that appears in two files
-is one call — and not the vectors of a previous build, which phase D carries
-across by chunk hash.  The manifest that would make that possible is written and
-compared already; what phase B does not do is read the old store back.
+**A build is incremental.**  The vectors of a chunk whose text is unchanged are
+carried from the previous store by the hash of that text, so a checkout of the
+project embeds nothing and one edited file costs the chunks of that file.  The
+reuse of duplicate text *inside* one build is counted the same way.  An index of
+another chunk size, overlap, format or embedder is not carried: its vectors are
+not the same units, and a build over it is a full rebuild.
 
 **``selftest``** is the operator's one command: six small files, a build, three
 questions whose answers are known, and no file left behind.  It is ``True`` or
@@ -77,7 +78,10 @@ class BuildReport:
         elapsed: The seconds the build took — or, for a dry run, the seconds the
             reading and the chunking took.
         embedder: The name of the embedder that made the vectors.
-        dry_run: Whether anything was written.
+        dry_run: Whether the build reported and wrote nothing on purpose.
+        written: Whether the store was written.  A rebuild of a project that has
+            not changed writes nothing at all — not even the same bytes again —
+            because the index that is already there is the index it would write.
     """
 
     files: int
@@ -90,6 +94,7 @@ class BuildReport:
     elapsed: float = 0.0
     embedder: str = ""
     dry_run: bool = False
+    written: bool = True
 
 
 @dataclass(frozen=True)
@@ -194,12 +199,23 @@ class ProjectIndex:
     def build(self, *, dry_run: bool = False) -> BuildReport:
         """Build the index, or report what building it would cost.
 
+        A build is incremental: it plans against the manifest of the index that
+        exists and carries the vectors of every chunk whose text is unchanged, by
+        the hash of that text.  A checkout of the project therefore embeds
+        nothing and writes nothing, one edited file costs the chunks of that one
+        file, and moving a paragraph between files costs nothing at all.
+
+        An index that is not the same units — another chunk size, another overlap,
+        another format or another embedder — is not carried.  A build over it is a
+        full rebuild, which is the repair an operator asks for by running one.
+
         Args:
             dry_run: Read the corpus, chunk it and plan, but embed nothing and
                 write nothing.
 
         Returns:
-            The report of the build.
+            The report of the build, with the vectors it had to make and the
+            chunks it did not.
 
         Raises:
             CorpusError: The corpus cannot be read, is empty, or would make more
@@ -211,11 +227,8 @@ class ProjectIndex:
         scan = scan_corpus(self.settings)
         chunks = {one.path: chunk_file(one.path, one.text, self.settings) for one in scan.files}
 
-        plan = Manifest.empty(
-            embedder=self.embedder_name,
-            chunk_chars=self.settings.chunk_chars,
-            overlap_chars=self.settings.overlap_chars,
-        ).plan(
+        previous, carried = self._previous()
+        plan = previous.plan(
             scan,
             chunks,
             embedder=self.embedder_name,
@@ -245,14 +258,19 @@ class ProjectIndex:
         if dry_run:
             return report
 
+        if plan.is_noop:
+            return replace(report, written=False, elapsed=time.perf_counter() - started)
+
         ordered = [chunk for one in scan.files for chunk in chunks[one.path]]
-        store = NumpyStore(
-            self.embedder.dimensions,
-            chunks=ordered,
-            vectors=self._embed(ordered),
-        )
+        vectors, made = self._embed(ordered, carried)
+        store = NumpyStore(self.embedder.dimensions, chunks=ordered, vectors=vectors)
         self._write(plan.next_manifest, store)
-        return replace(report, elapsed=time.perf_counter() - started)
+        return replace(
+            report,
+            embedded=made,
+            reused=len(ordered) - made,
+            elapsed=time.perf_counter() - started,
+        )
 
     def search(self, query: str, k: int | None = None, *, strict: bool = True) -> list[Chunk]:
         """Return the chunks nearest to *query*, best first.
@@ -372,46 +390,56 @@ class ProjectIndex:
             index_dir=shown,
         )
 
-    def _embed(self, chunks: Sequence[Chunk]) -> np.ndarray:
-        """Return the matrix of *chunks*, embedding each distinct text once.
+    def _embed(
+        self, chunks: Sequence[Chunk], carried: Mapping[str, np.ndarray] | None = None
+    ) -> tuple[np.ndarray, int]:
+        """Return the matrix of *chunks*, and how many vectors this call had to make.
 
         The store keeps one row per chunk, duplicates included, because a search
-        returns chunks and not texts.  The cost is one call per distinct text:
-        a paragraph that two files share is paid for once, which is what
-        ``BuildReport.reused`` counts.
+        returns chunks and not texts.  Three things therefore cost nothing: a text
+        that appears twice in this build (one call), a chunk the previous build
+        already embedded (*carried*, by the hash of its text), and every chunk of a
+        file that did not change.
+
+        The identity of a chunk is the sha256 of its own text and not of its path,
+        so a paragraph moved from one file into another is still free.
 
         Args:
             chunks: Every chunk of the corpus, in the order the store keeps them.
+            carried: The vectors of the previous build by chunk hash, or ``None``
+                for a build with nothing to carry.
 
         Returns:
-            A float32 matrix of ``(len(chunks), dimensions)``.
+            The float32 matrix of ``(len(chunks), dimensions)``, and the number of
+            vectors that had to be made — the embedding calls the build costs.
 
         Raises:
             ProjectRagError: The embedder returned a count or a length that
-                disagrees with the protocol.  Order is part of the contract, and
-                an embedder that breaks it would pair a text with a stranger's
-                vector — the failure that makes a retrieval quietly wrong.
+                disagrees with the protocol.  Order is part of the contract, and an
+                embedder that breaks it would pair a text with a stranger's vector
+                — the failure that makes a retrieval quietly wrong.
         """
+        known = carried or {}
+
         first: dict[str, int] = {}
         texts: list[str] = []
         for chunk in chunks:
-            if chunk.hash not in first:
+            if chunk.hash not in known and chunk.hash not in first:
                 first[chunk.hash] = len(texts)
                 texts.append(chunk.text)
 
+        produced: Sequence[Sequence[float]] = ()
+        if texts:
+            produced = self.embedder.embed(texts)
+            if len(produced) != len(texts):
+                raise ProjectRagError(
+                    f"the embedder returned {len(produced)} vectors for {len(texts)} texts",
+                    "order and one-per-text are the contract of Embedder.embed",
+                )
+
         matrix = np.zeros((len(chunks), self.embedder.dimensions), dtype=np.float32)
-        if not texts:
-            return matrix
-
-        produced = self.embedder.embed(texts)
-        if len(produced) != len(texts):
-            raise ProjectRagError(
-                f"the embedder returned {len(produced)} vectors for {len(texts)} texts",
-                "order and one-per-text are the contract of Embedder.embed",
-            )
-
         for row, chunk in enumerate(chunks):
-            vector = produced[first[chunk.hash]]
+            vector = known[chunk.hash] if chunk.hash in known else produced[first[chunk.hash]]
             if len(vector) != self.embedder.dimensions:
                 raise ProjectRagError(
                     f"the embedder returned a vector of {len(vector)} values, not "
@@ -419,7 +447,45 @@ class ProjectIndex:
                     "the dimensions of an embedder are a declaration, not a suggestion",
                 )
             matrix[row] = np.asarray(vector, dtype=np.float32)
-        return matrix
+        return matrix, len(texts)
+
+    def _previous(self) -> tuple[Manifest, dict[str, np.ndarray]]:
+        """Return the manifest on disk, and its vectors, by chunk hash.
+
+        The two are returned together because they are only useful together: a
+        hash the manifest knows and the store does not hold is a hole, and a build
+        embeds it rather than trusting the manifest about it.
+
+        Nothing is carried out of an index that is not the same units.  A vector
+        of 256 dimensions is not a vector of 768, a chunk of 500 characters is not
+        a chunk of 1,000, an index of another format is not this one, and files
+        that cannot be read are not a foundation — each of those is a full
+        rebuild, which is also the repair an operator asks for by running a build.
+
+        Returns:
+            The manifest to plan against — empty when there is nothing usable on
+            disk — and the vectors of the previous build by chunk hash.
+        """
+        empty = Manifest.empty(
+            embedder=self.embedder_name,
+            chunk_chars=self.settings.chunk_chars,
+            overlap_chars=self.settings.overlap_chars,
+        )
+        directory = self.settings.index_path
+        manifest_path = directory / Format.NAME
+        if not manifest_path.is_file():
+            return empty, {}
+
+        try:
+            previous = Manifest.load(manifest_path)
+            previous.check_compatible(
+                self.embedder_name, self.settings.chunk_chars, self.settings.overlap_chars
+            )
+            store = NumpyStore.load(directory)
+        except ProjectRagError:
+            return empty, {}
+
+        return previous, {chunk.hash: row for chunk, row in zip(store.chunks, store.vectors)}
 
     def _write(self, manifest: Manifest, store: NumpyStore) -> None:
         """Write the index into a temporary directory and move it into place.

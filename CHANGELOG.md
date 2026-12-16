@@ -167,12 +167,52 @@ All notable changes to this project are documented in this file.
   `AssertionError` escapes, because an embedder that caught everything would
   charge a defect of its own to the operator's server.
 
-- **Not here yet** — the incremental rebuild (phase D) and the tool (phase E).
-  One defect is found and left to phase D rather than papered over: `status`
-  prints "next build would embed 0 chunks and reuse 6,238" while that build
-  re-embeds all 6,194. The plan is right and the build does not follow it yet, so
-  the line is a promise the build does not keep — printed by the command an
-  operator runs before paying 55 seconds for it.
+- **Not here yet, in phase C** — the incremental rebuild, which phase D below
+  is, and the tool (phase E). Phase C also found the defect phase D closes:
+  `status` printed "next build would embed 0 chunks and reuse 6,238" while that
+  build re-embedded all 6,194, because the plan was right and the build did not
+  follow it. The line was a promise printed by the command an operator runs
+  before paying 55 seconds for it, and now the build keeps it.
+
+#### The RAG of a project, phase D — the incremental rebuild, and a promise kept
+
+- **A build keeps what it had.** It plans against the manifest of the index that
+  exists and carries the vector of every chunk whose text is unchanged, by the
+  sha256 of that text — the identity a chunk already had, and the reason a
+  paragraph moved between files is free. On this project, with an index from the
+  previous phase: **77 embedded and 6,184 reused in 1.13 s**, against 6,194 calls
+  and 55 seconds. A second build of the same tree embeds **nothing**, writes
+  **nothing** and takes **0.25 s**, and says `untouched` instead of `wrote`,
+  because the index that is already there is the index it would write.
+
+- **Nothing is carried out of an index that is not the same units.** Another
+  chunk size, another overlap, another format or another embedder is a full
+  rebuild — a vector of 256 dimensions is not a vector of 768, and a chunk of 500
+  characters is not a chunk of 1,000 — and a build over one repairs it. The
+  offline suite holds that a rebuild at a new chunk size makes exactly the calls
+  a build in an empty directory makes, so the carry provably did not happen.
+
+- **A carried vector is the vector the embedder made.** The test builds one index
+  incrementally over an edited file and one from scratch in an empty directory,
+  then compares the two matrices with `np.array_equal`. A reuse that zeroed a row
+  would still report zero calls; the bytes are what say otherwise.
+
+- **The promise `status` printed is now the work a build does.** `status` said
+  "next build would embed 0 chunks and reuse 6,261" on a fresh index, and a build
+  now embeds 0 and writes nothing. One edited file: 1 call, 6,260 reused, 0.44 s.
+  A `touch` on every file of the project — which is what a checkout does to
+  timestamps — embeds 0, because the manifest holds content hashes and not mtimes.
+  `status --chunk-chars 500` says `incompatible` and exits 2, and `search` with
+  that size raises `IndexIncompatible` rather than returning neighbours that are
+  not near anything.
+
+- **The integration half is no longer dominated by the build** — 56.34 s became
+  **2.92 s**, the ten questions still score 7 of 10, and the only calls it makes
+  now are the ones the project changed since it last ran.
+
+- **Not here yet** — the `search_project` tool, the settings of the agent, and the
+  adapter that catches `ProjectRagError` and hands the model a sentence instead
+  of an exception. That is phase E, in another package, importing this one.
 
 #### The agent reaches any MCP server
 
