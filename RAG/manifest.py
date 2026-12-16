@@ -287,8 +287,8 @@ class Manifest:
         """Write the manifest, atomically.
 
         A build that is interrupted leaves the previous manifest intact: it
-        is the only behaviour acceptable for a file the agent may read while
-        it is being written.
+        is the only behaviour acceptable for a file that may be read while it
+        is being written.
 
         Args:
             path: The file to write.

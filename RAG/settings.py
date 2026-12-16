@@ -12,20 +12,19 @@ started in is a module that indexes the wrong project silently.
 | ``chunk_chars`` | ``TORVALDS_RAG_CHUNK_CHARS`` | ``1000`` |
 | ``overlap_chars`` | ``TORVALDS_RAG_OVERLAP_CHARS`` | ``100`` |
 | ``top_k`` | ``TORVALDS_RAG_TOP_K`` | ``5`` |
-| ``exclude`` | ``TORVALDS_RAG_EXCLUDE`` | ``tests/,investigate/`` |
-| ``index_dir`` | ``TORVALDS_RAG_INDEX_DIR`` | ``.torvalds/project/index`` |
+| ``exclude`` | ``TORVALDS_RAG_EXCLUDE`` | — nothing excluded |
+| ``index_dir`` | ``TORVALDS_RAG_INDEX_DIR`` | ``.rag/index`` |
 | ``max_file_bytes`` | ``TORVALDS_RAG_MAX_FILE_BYTES`` | ``1000000`` |
 | ``max_chunks`` | ``TORVALDS_RAG_MAX_CHUNKS`` | ``20000`` |
 | ``embedder`` | ``TORVALDS_RAG_EMBEDDER`` | ``ollama`` |
 | ``embed_model`` | ``TORVALDS_RAG_EMBED_MODEL`` | ``nomic-embed-text`` |
 | ``ollama_base_url`` | ``TORVALDS_OLLAMA_HOST``, then ``OLLAMA_HOST`` | ``http://localhost:11434`` |
 
-The last two rows are the deliberate, one-directional overlap with the
-agent: the module reads the variable names the agent already documents in
-``components/ollama_config.py``, and computes them itself, so that the
-package can be imported without the agent.  When the agent is wired in (a
-later change), it passes its own resolved value in and the environment is
-read in one place.
+The last two rows are shared with any other process on the machine that
+talks to the same server: the module reads ``TORVALDS_OLLAMA_HOST`` and then
+``OLLAMA_HOST`` itself, so that it can be imported without the application
+that calls it.  A caller that has already resolved an address passes it in,
+and the environment is still read in one place.
 """
 
 from __future__ import annotations
@@ -84,8 +83,8 @@ class Settings:
     chunk_chars: int = 1000
     overlap_chars: int = 100
     top_k: int = 5
-    exclude: tuple[str, ...] = ("tests/", "investigate/")
-    index_dir: str = ".torvalds/project/index"
+    exclude: tuple[str, ...] = ()
+    index_dir: str = ".rag/index"
     max_file_bytes: int = 1_000_000
     max_chunks: int = 20_000
     embedder: str = "ollama"
@@ -118,7 +117,7 @@ class Settings:
             raise ValueError(f"max_file_bytes must not be negative, not {self.max_file_bytes}")
         if self.max_chunks < 0:
             raise ValueError(f"max_chunks must not be negative, not {self.max_chunks}")
-        if not self.exclude or any(not prefix for prefix in self.exclude):
+        if any(not prefix for prefix in self.exclude):
             raise ValueError(
                 "exclude must not contain an empty prefix: it would exclude everything"
             )
@@ -159,7 +158,7 @@ class Settings:
         """
         source = os.environ if env is None else env
 
-        exclude_text = source.get("TORVALDS_RAG_EXCLUDE", "tests/,investigate/")
+        exclude_text = source.get("TORVALDS_RAG_EXCLUDE", "")
         exclude = tuple(part.strip() for part in exclude_text.split(",") if part.strip())
 
         base_url = (
@@ -178,7 +177,7 @@ class Settings:
             ),
             top_k=_integer("TORVALDS_RAG_TOP_K", source.get("TORVALDS_RAG_TOP_K", 5), 1),
             exclude=exclude,
-            index_dir=source.get("TORVALDS_RAG_INDEX_DIR", ".torvalds/project/index"),
+            index_dir=source.get("TORVALDS_RAG_INDEX_DIR", ".rag/index"),
             max_file_bytes=_integer(
                 "TORVALDS_RAG_MAX_FILE_BYTES",
                 source.get("TORVALDS_RAG_MAX_FILE_BYTES", 1_000_000),

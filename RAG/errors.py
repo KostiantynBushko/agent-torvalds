@@ -3,7 +3,7 @@
 Every error carries ``message`` — one line of what happened — and ``hint`` —
 one line of what to run.  The module **raises** and never decides that a
 failure is unimportant: the caller decides, because the caller may as well
-be a test or a shell as the agent (section 9.3 of
+be a test or a shell as a service (section 9.3 of
 ``docs/proposals/rag-module.md``).
 
 ``IndexMissing``, ``IndexStale``, ``IndexCorrupt``, ``IndexIncompatible``,

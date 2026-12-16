@@ -2,13 +2,14 @@
 
 This is **phases A to D** of ``docs/proposals/rag-module.md``: the corpus, the
 chunker, the manifest, the store, the fixture embedder and the real one, the
-three verbs, the four commands and the incremental rebuild.  The tool that gives
-this to the agent is phase E, in another package, importing this one:
-``toolkits/project-rag-toolkit/``.  The engine never learns that the agent
-exists, which is what lets the whole of it be tested alone.
+three verbs, the four commands and the incremental rebuild.  It takes a path to
+a project and nothing else: a caller hands over a directory, gets an index back,
+and asks questions of it.  This package knows no caller — not an application,
+not a toolkit, not a service — which is what lets the whole of it be tested
+alone.
 
-The package is importable without the agent, without LlamaIndex and without
-Ollama, and it holds no module-level state: everything is an argument.
+The package is importable on its own, without LlamaIndex and without Ollama, and
+it holds no module-level state: everything is an argument.
 ``RAG/tests`` proves both, and it runs offline::
 
     from pathlib import Path

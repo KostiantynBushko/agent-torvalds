@@ -107,5 +107,5 @@ def test_the_index_directory_is_the_only_one_written(
     """Rule R5 from the other side: nothing appears beside the index."""
     ProjectIndex(settings=settings).build()
 
-    beside = sorted(one.name for one in (corpus_root / ".torvalds" / "project").iterdir())
+    beside = sorted(one.name for one in (corpus_root / ".rag").iterdir())
     assert beside == ["index"]

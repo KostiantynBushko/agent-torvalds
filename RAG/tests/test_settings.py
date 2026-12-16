@@ -32,8 +32,8 @@ def test_the_defaults_are_the_table_of_the_proposal() -> None:
     assert settings.chunk_chars == 1000
     assert settings.overlap_chars == 100
     assert settings.top_k == 5
-    assert settings.exclude == ("tests/", "investigate/")
-    assert settings.index_dir == ".torvalds/project/index"
+    assert settings.exclude == ()
+    assert settings.index_dir == ".rag/index"
     assert settings.max_file_bytes == 1_000_000
     assert settings.max_chunks == 20_000
     assert settings.embedder == "ollama"
@@ -107,7 +107,6 @@ def test_the_settings_are_frozen() -> None:
         {"top_k": 0},
         {"max_file_bytes": -1},
         {"max_chunks": -1},
-        {"exclude": ()},
         {"exclude": ("tests/", "")},
         {"index_dir": "../index"},
         {"embedder": "openai"},
@@ -135,8 +134,8 @@ def test_a_variable_that_is_not_a_number_names_itself(name: str) -> None:
 
 def test_the_index_lives_inside_the_project(tmp_path: Path) -> None:
     """The directory of the index is relative to the root, and never absolute."""
-    settings = Settings(root=tmp_path, index_dir=".torvalds/project/index")
-    assert settings.index_path == tmp_path / ".torvalds/project/index"
+    settings = Settings(root=tmp_path, index_dir=".rag/index")
+    assert settings.index_path == tmp_path / ".rag/index"
     assert settings.index_path.is_relative_to(tmp_path)
 
 

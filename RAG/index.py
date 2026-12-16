@@ -281,8 +281,7 @@ class ProjectIndex:
             strict: Whether to refuse an index that no longer matches the
                 project.  The default is to refuse: an index that answers from a
                 project that has moved is confident about the wrong thing, and
-                the caller that knows better — the agent's adapter of phase E —
-                says so explicitly.
+                a caller that knows better says so explicitly.
 
         Returns:
             The nearest chunks, each carrying its score.
@@ -490,8 +489,8 @@ class ProjectIndex:
     def _write(self, manifest: Manifest, store: NumpyStore) -> None:
         """Write the index into a temporary directory and move it into place.
 
-        A build into the directory itself would leave a half-written index for
-        the agent to read while it is being written.  The build goes into
+        A build into the directory itself would leave a half-written index to
+        be read while it is being written.  The build goes into
         ``<index>.tmp``, the previous index is moved to ``<index>.old``, and the
         two are renamed in an order that restores the old one when the second
         rename fails.

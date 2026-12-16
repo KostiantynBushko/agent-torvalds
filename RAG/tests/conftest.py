@@ -32,5 +32,11 @@ def settings(corpus_root: Path) -> Settings:
 
     ``hash`` is the embedder of the offline suite: a name that never reaches
     for a model, so that a plan can be written and read without Ollama.
+
+    The exclusions are the fixture project's own choice -- it keeps ``tests/``
+    and ``investigate/`` in the tree to prove that an excluded prefix is
+    skipped.  The module's default excludes nothing.
     """
-    return Settings(root=corpus_root, embedder="hash")
+    return Settings(
+        root=corpus_root, exclude=("tests/", "investigate/"), embedder="hash"
+    )

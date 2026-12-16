@@ -73,7 +73,7 @@ def test_a_dry_run_reports_the_same_numbers_and_writes_nothing(
 
     assert report.chunks == fixtures.EXPECTED.chunks
     assert report.dry_run
-    assert not (corpus_root / ".torvalds").exists()
+    assert not (corpus_root / ".rag").exists()
 
 
 def test_a_search_finds_the_file_that_holds_the_words(settings: Settings) -> None:
@@ -112,7 +112,7 @@ def test_status_of_a_fresh_index_is_fresh(settings: Settings) -> None:
     assert state.stale_files == ()
     assert state.incompatible is None
     assert state.built_at is not None
-    assert state.index_dir == ".torvalds/project/index"
+    assert state.index_dir == ".rag/index"
 
 
 def test_status_of_a_project_with_no_index_says_so(settings: Settings) -> None:
@@ -131,7 +131,7 @@ def test_a_search_without_an_index_names_the_command_that_builds_one(settings: S
         ProjectIndex(settings=settings).search("double value")
 
     assert raised.value.hint == "python -m RAG build"
-    assert ".torvalds/project/index" in raised.value.message
+    assert ".rag/index" in raised.value.message
 
 
 def test_an_empty_question_is_refused(settings: Settings) -> None:
@@ -238,8 +238,8 @@ def test_a_build_writes_inside_the_index_directory_and_nowhere_else(
     assert all(
         one.is_relative_to(index_dir) or index_dir.is_relative_to(one) for one in written
     )
-    assert not (corpus_root / ".torvalds" / "project" / "index.tmp").exists()
-    assert not (corpus_root / ".torvalds" / "project" / "index.old").exists()
+    assert not (corpus_root / ".rag" / "index.tmp").exists()
+    assert not (corpus_root / ".rag" / "index.old").exists()
 
 
 def test_a_build_that_dies_leaves_the_previous_index_intact(
@@ -385,7 +385,7 @@ def test_a_changed_chunk_size_is_incompatible_refused_and_repaired(
     # Nothing was carried: a build of the same project in an empty directory, at
     # the same size, makes exactly the same number of calls.  A carry from the
     # 1,000-character index would have made fewer.
-    scratch = replace(smaller, index_dir=".torvalds/project/scratch-500")
+    scratch = replace(smaller, index_dir=".rag/scratch-500")
     fresh = ProjectIndex(settings=scratch).build()
     assert report.embedded == fresh.embedded
     assert report.embedded + report.reused == report.chunks
@@ -396,8 +396,8 @@ def test_a_carried_vector_is_the_vector_the_embedder_made(
     settings: Settings, corpus_root: Path
 ) -> None:
     """A reuse that zeroed anything would still report zero calls; the bytes say otherwise."""
-    incremental = replace(settings, index_dir=".torvalds/project/incremental")
-    from_scratch = replace(settings, index_dir=".torvalds/project/scratch")
+    incremental = replace(settings, index_dir=".rag/incremental")
+    from_scratch = replace(settings, index_dir=".rag/scratch")
 
     ProjectIndex(settings=incremental).build()
     (corpus_root / "notes.md").write_text("y" * 50, encoding="utf-8", newline="")

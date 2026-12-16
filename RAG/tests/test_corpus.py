@@ -217,7 +217,7 @@ def test_a_git_root_indexes_what_git_tracks_and_nothing_else(tmp_path: Path) -> 
     subprocess.run(["git", "add", "-A"], cwd=root, check=True)
     (root / "scratch.txt").write_text("a thought\n", encoding="utf-8")
 
-    scan = scan_corpus(Settings(root=root))
+    scan = scan_corpus(Settings(root=root, exclude=("tests/",)))
 
     assert [one.path for one in scan.files] == ["tracked.py"]
     assert "scratch.txt" not in {one.path for one in scan.skipped}
@@ -228,7 +228,7 @@ def test_a_git_root_indexes_what_git_tracks_and_nothing_else(tmp_path: Path) -> 
 def test_the_index_directory_is_never_part_of_the_corpus(tmp_path: Path) -> None:
     """A store that indexed itself would never be fresh again.
 
-    The default directory sits under ``.torvalds/``, which the deny-list
+    The default directory sits under ``.rag/``, which the deny-list
     already refuses.  This is about **any** directory the operator names: a
     build writes ``meta.json``, ``manifest.json``, ``chunks.jsonl`` and
     ``vectors.npy`` into it, those files change with every build, and a corpus

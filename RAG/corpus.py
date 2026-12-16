@@ -15,8 +15,8 @@ is a policy that differs between a git root and a plain directory.
 **The paths that are skipped, and why:**
 
 ``excluded``
-    Matches one of ``Settings.exclude`` — ``tests/`` and ``investigate/`` by
-    default, which are 45% of this project's tokens.
+    Matches one of ``Settings.exclude``, which is empty unless the caller sets
+    it: what belongs to a corpus is the caller's decision, not this module's.
 ``ignored_dir``
     A generated directory (``.venv``, ``__pycache__``, ``node_modules``,
     ``.idea``, ``.pytest_cache``, ``.ruff_cache``).  A walk prunes it and
@@ -24,7 +24,7 @@ is a policy that differs between a git root and a plain directory.
 ``denied``
     A secret or the history: ``.env`` and ``.env.*``, ``*.pem``, ``*.key``,
     ``*.p12``, ``id_rsa*``, a name containing ``credential`` or ``secret``,
-    anything under ``.git/`` or ``.torvalds/``.
+    anything under ``.git/`` or ``.rag/``.
 ``outside_root``
     A symlink whose target resolves outside the project.  A link that leaves
     the project is the one way a private path of the machine reaches an
@@ -64,10 +64,9 @@ from .settings import Settings
 class Estimate:
     """How the module estimates tokens, and why it is only an estimate.
 
-    The rule is four characters per token, the one ``components/tokens.py``
-    uses for the agent.  It is repeated here so that the package does not
-    import the agent (rule R1), and it is a ratio and not a tokenizer: every
-    table that prints a token count says so.
+    The rule is four characters per token: a ratio, not a tokenizer, and every
+    table that prints a token count says so.  It is computed here rather than
+    imported, so that the package depends on nothing outside itself (rule R1).
     """
 
     #: The number of characters the module counts as one token.
@@ -128,8 +127,8 @@ class Deny:
     WORDS = ("credential", "secret")
 
     #: Directories that never enter an index, and the prefixes of their paths.
-    DIRECTORIES = (".git", ".torvalds")
-    PATH_PREFIXES = (".git/", ".torvalds/")
+    DIRECTORIES = (".git", ".rag")
+    PATH_PREFIXES = (".git/", ".rag/")
 
 
 class Ignored:
@@ -210,8 +209,8 @@ class CorpusScan:
     def tokens(self) -> int:
         """Return the estimated tokens of the corpus.
 
-        The estimate is the agent's own rule — four characters per token —
-        and it is an estimate.  Every table that prints it says so.
+        The estimate is a rule of thumb — four characters per token — and it
+        is an estimate.  Every table that prints it says so.
         """
         return Estimate.tokens(self.chars)
 
@@ -308,7 +307,7 @@ def _under_index(rel: str, settings: Settings) -> bool:
     under it with every build, so the build after a build would always find
     something to do, and what it embedded would be the index of the index.
 
-    The default directory sits under ``.torvalds/``, which is denied anyway.
+    The default directory sits under ``.rag/``, which is denied anyway.
     This holds for **any** directory the operator names, which is why it is
     computed from the settings and not added to the deny-list.
 

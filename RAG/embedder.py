@@ -7,8 +7,8 @@ with the file that answers it is beyond it, and section 11 of
 ``docs/proposals/rag-module.md`` says so plainly — the offline suite proves the
 machinery, and accuracy is a number with a model in it.
 
-``OllamaEmbedder`` is that model, and ``nomic-embed-text`` is the one the agent
-already uses for its tool retriever.  It is never constructed by the offline
+``OllamaEmbedder`` is that model, and ``nomic-embed-text`` is the one the
+default settings name.  It is never constructed by the offline
 suite and never reached by it either: the client is imported inside the method
 that opens a socket, so a caller that asked for the fixture pays for the fixture
 and nothing else.
