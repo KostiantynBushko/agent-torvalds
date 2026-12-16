@@ -116,66 +116,63 @@ All notable changes to this project are documented in this file.
   *inside one build*, and the manifest that makes a real incremental rebuild
   possible is written and compared already.
 
-
 #### The RAG of a project, phase C — the real embedder, and the first honest numbers
 
 - **The model** — `OllamaEmbedder`: `nomic-embed-text` over Ollama's batch
   endpoint, 768 dimensions, 64 texts to a request, three attempts with a short
   backoff, and `EmbedderUnavailable` naming the model and the address when the
-  server is not there. The client is imported inside the method that opens the
-  socket, so a caller that asked for the fixture never imports an HTTP library,
-  and a suite that runs with `socket.socket` replaced by a raiser still imports
-  the package. `httpx` was already a dependency; `requirements.txt` gains no
-  line, and the `integration` marker was already declared in `pytest.ini`.
+  server is not there. The client is imported where the socket is opened, so a
+  caller that asked for the fixture never imports an HTTP library. No new
+  dependency: `httpx` and the `integration` marker were already declared.
 
-- **The first build of this project** — 381 files, 6,238 chunks, 6,194 embedding
-  calls in **97 requests**, **53.19 s** wall clock, 26 MB of index of which
-  `vectors.npy` is 19 MB: 6,238 × 768 × 4 bytes, against the 18.8 MB the proposal
-  predicted in section 7.6. Batching is the difference between 97 connections and
-  6,194, and it is why the endpoint is `/api/embed` and not the older
-  `/api/embeddings`, which takes one text per call. A second build of the same
-  tree costs the same 55.14 s with the same 6,194 calls, because every build
-  embeds the whole corpus and carrying vectors across is phase D.
+- **The first build of this project** — 381 files, 6,238 chunks, 6,194
+  embedding calls in **97 requests**, **53.19 s** wall clock, 26 MB of index
+  of which `vectors.npy` is 19 MB: 6,238 × 768 × 4 bytes, against the 18.8 MB
+  the proposal predicted. Batching is the difference between 97 connections
+  and 6,194, which is why the endpoint is `/api/embed` and not the older
+  `/api/embeddings`. A second build of the same tree costs the same 55.14 s,
+  because every build embeds the whole corpus; carrying vectors across is
+  phase D.
 
 - **What the model costs per question** — embedding the question 34.3 ms,
-  loading the 19 MB matrix 122.1 ms, checking the corpus for freshness 23.1 ms,
-  the cosine scan over 6,238 vectors 5.2 ms: **184.6 ms** for one search, against
-  108 ms with the fixture. The scan grew from 0.4 ms to 5.2 ms and is still 3% of
-  the call. A real model makes the matrix bigger, not the arithmetic more
-  expensive, and the conclusion of phase B survives: the caller that searches in a
-  loop holds a loaded store as an argument, and not as a module global.
+  loading the 19 MB matrix 122.1 ms, checking the corpus for freshness 23.1
+  ms, the cosine scan over 6,238 vectors 5.2 ms: **184.6 ms** for one search,
+  against 108 ms with the fixture. A real model makes the matrix bigger, not
+  the arithmetic more expensive — the scan is still 3% of the call — and the
+  conclusion of phase B survives: the caller that searches in a loop holds a
+  loaded store as an argument, and not as a module global.
 
 - **The ten questions, measured and published** — 4 of 10 found with one
-  retrieval, 7 of 10 in the top five, and the three misses are named rather than
-  explained away: `llm_retry.py` at rank 9 behind `hitl_agent.py`, `skills.py` at
-  rank 7 behind its sibling `skills_tools.py`, and `tui/state_bridge.py` outside
-  the top 20 behind a plausible wrong answer. `CHANGELOG.md` ranks second for
-  "how is the context window trimmed", which is what a corpus of prose about the
-  code does. The floor `test_integration.py` asserts is 7 of 10 — the score on the
-  day it was published, so the test says "no worse" and not "good".
+  retrieval, 7 of 10 in the top five, and the three misses are named, not
+  explained away: `llm_retry.py` at rank 9 behind `hitl_agent.py`, `skills.py`
+  at rank 7 behind its sibling `skills_tools.py`, and `tui/state_bridge.py`
+  outside the top 20 behind a plausible wrong answer. `CHANGELOG.md` ranks
+  second for "how is the context window trimmed". The floor
+  `test_integration.py` asserts is 7 of 10 — the score of the day, so the test
+  says "no worse", not "good".
 
-- **The integration half** — `test_integration.py`, marked `integration` and the
-  only file in the package allowed to have a model in it: the build of this
+- **The integration half** — `test_integration.py`, marked `integration` and
+  the only file in the package with a model in it: the build of this
   repository, the ten questions, 768 dimensions end to end, and the model
-  recorded in `meta.json` and adopted by `open_index` without the caller naming
-  it. `pytest -m "not integration"` is 153 tests in 1.6 s; with the server's
+  recorded in `meta.json` and adopted by `open_index` without the caller
+  naming it. `pytest -m "not integration"` is 153 tests in 1.6 s; with the
   address pointed at a closed port the offline half stays green and the
-  integration half skips in 0.85 s with the reason it skipped.
+  integration half skips in 0.85 s.
 
 - **The model is not tested with a model where a transport will do** — the
-  batching, the retry, the refusal to retry a 404, a vector of the wrong length,
-  a body without embeddings and a refused connection are all exercised offline
-  with `httpx.MockTransport`. The retry loop catches the client's error tree and
+  batching, the retry, the refusal to retry a 404, a short vector, a body
+  without embeddings and a refused connection are exercised offline with
+  `httpx.MockTransport`. The retry loop catches the client's error tree and
   **not** `Exception`: with the socket replaced by a raiser, the raiser's
   `AssertionError` escapes, because an embedder that caught everything would
   charge a defect of its own to the operator's server.
 
 - **Not here yet, in phase C** — the incremental rebuild, which phase D below
-  is, and the tool (phase E). Phase C also found the defect phase D closes:
-  `status` printed "next build would embed 0 chunks and reuse 6,238" while that
-  build re-embedded all 6,194, because the plan was right and the build did not
-  follow it. The line was a promise printed by the command an operator runs
-  before paying 55 seconds for it, and now the build keeps it.
+  is, and the tool (phase E). Phase C found the defect phase D closes:
+  `status` printed "next build would embed 0 chunks and reuse 6,238" while
+  that build re-embedded all 6,194, because the plan was right and the build
+  did not follow it. The line was a promise printed by the command an operator
+  runs before paying 55 seconds for it, and the build keeps it now.
 
 #### The RAG of a project, phase D — the incremental rebuild, and a promise kept
 
