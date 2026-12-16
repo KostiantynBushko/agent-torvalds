@@ -33,7 +33,7 @@ def test_the_defaults_are_the_table_of_the_proposal() -> None:
     assert settings.overlap_chars == 100
     assert settings.top_k == 5
     assert settings.exclude == ()
-    assert settings.index_dir == ".rag/index"
+    assert settings.index_dir == ".torvalds/.rag/index"
     assert settings.max_file_bytes == 1_000_000
     assert settings.max_chunks == 20_000
     assert settings.embedder == "ollama"

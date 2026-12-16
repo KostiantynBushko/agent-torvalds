@@ -90,7 +90,7 @@ what happened and one of what to do about it:
 
 | the failure | what the model reads |
 |---|---|
-| no index was ever built | *there is no index at `.rag/index`. What to do: `python -m RAG build`* |
+| no index was ever built | *there is no index at `.torvalds/.rag/index`. What to do: `python -m RAG build`* |
 | the index is stale | the answer, and *the index is behind the project: 3 file(s) have changed…* |
 | Ollama is not running | *the embedding model nomic-embed-text is not reachable at `<url>`* |
 | the index was built with other settings | *the index cannot be used with these settings: …* |

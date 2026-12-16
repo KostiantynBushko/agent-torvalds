@@ -13,7 +13,7 @@ started in is a module that indexes the wrong project silently.
 | ``overlap_chars`` | ``TORVALDS_RAG_OVERLAP_CHARS`` | ``100`` |
 | ``top_k`` | ``TORVALDS_RAG_TOP_K`` | ``5`` |
 | ``exclude`` | ``TORVALDS_RAG_EXCLUDE`` | — nothing excluded |
-| ``index_dir`` | ``TORVALDS_RAG_INDEX_DIR`` | ``.rag/index`` |
+| ``index_dir`` | ``TORVALDS_RAG_INDEX_DIR`` | ``.torvalds/.rag/index`` |
 | ``max_file_bytes`` | ``TORVALDS_RAG_MAX_FILE_BYTES`` | ``1000000`` |
 | ``max_chunks`` | ``TORVALDS_RAG_MAX_CHUNKS`` | ``20000`` |
 | ``embedder`` | ``TORVALDS_RAG_EMBEDDER`` | ``ollama`` |
@@ -71,7 +71,8 @@ class Settings:
         overlap_chars: How much of a chunk is repeated in the next one.
         top_k: How many chunks a question retrieves when it does not say.
         exclude: Prefixes of the relative paths that are not indexed.
-        index_dir: Where the index lives, relative to the root and inside it.
+        index_dir: Where the index lives, relative to the root and inside it —
+            under ``.torvalds/``, the private folder a repository ignores whole.
         max_file_bytes: Larger files are counted as ``too_large`` and skipped.
         max_chunks: The cap that stops a runaway build; ``0`` is no cap.
         embedder: ``ollama`` for the model, ``hash`` for the fixture.
@@ -84,7 +85,7 @@ class Settings:
     overlap_chars: int = 100
     top_k: int = 5
     exclude: tuple[str, ...] = ()
-    index_dir: str = ".rag/index"
+    index_dir: str = ".torvalds/.rag/index"
     max_file_bytes: int = 1_000_000
     max_chunks: int = 20_000
     embedder: str = "ollama"
@@ -177,7 +178,7 @@ class Settings:
             ),
             top_k=_integer("TORVALDS_RAG_TOP_K", source.get("TORVALDS_RAG_TOP_K", 5), 1),
             exclude=exclude,
-            index_dir=source.get("TORVALDS_RAG_INDEX_DIR", ".rag/index"),
+            index_dir=source.get("TORVALDS_RAG_INDEX_DIR", ".torvalds/.rag/index"),
             max_file_bytes=_integer(
                 "TORVALDS_RAG_MAX_FILE_BYTES",
                 source.get("TORVALDS_RAG_MAX_FILE_BYTES", 1_000_000),

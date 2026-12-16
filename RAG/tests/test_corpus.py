@@ -228,8 +228,9 @@ def test_a_git_root_indexes_what_git_tracks_and_nothing_else(tmp_path: Path) -> 
 def test_the_index_directory_is_never_part_of_the_corpus(tmp_path: Path) -> None:
     """A store that indexed itself would never be fresh again.
 
-    The default directory sits under ``.rag/``, which the deny-list
-    already refuses.  This is about **any** directory the operator names: a
+    The default directory sits under ``.torvalds/.rag/``, whose ``.rag/``
+    the deny-list refuses wherever it appears.  This is about **any**
+    directory the operator names: a
     build writes ``meta.json``, ``manifest.json``, ``chunks.jsonl`` and
     ``vectors.npy`` into it, those files change with every build, and a corpus
     that held them would find its own store changed the moment it wrote it.

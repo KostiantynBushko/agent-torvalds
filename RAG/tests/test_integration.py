@@ -11,7 +11,7 @@ floor of section 5 of ``IMPLEMENTATION_REPORT_phase_c.md``: the score phase C
 measured, so that a change which makes retrieval worse than the day it was
 published fails here instead of being discovered by an operator.
 
-The index is built into ``.rag/rag-integration`` rather than into the
+The index is built into ``.torvalds/.rag/rag-integration`` rather than into the
 operator's own directory: a test that overwrites the index an operator built is a
 test that has to be explained.  It is not removed afterwards either — a build of
 this project costs a minute with the model, and phase B re-embeds the whole
@@ -36,7 +36,7 @@ ROOT = Path(__file__).resolve().parents[2]
 #: Where the index of the integration run lives.  Inside the project, which is
 #: what the settings require, and in a directory of its own, which is what the
 #: operator's index requires.
-INDEX_DIR = ".rag/rag-integration"
+INDEX_DIR = ".torvalds/.rag/rag-integration"
 
 #: The ten questions of the investigation, each with the file that answers it.
 QUESTIONS: tuple[tuple[str, str], ...] = (

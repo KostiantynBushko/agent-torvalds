@@ -307,9 +307,10 @@ def _under_index(rel: str, settings: Settings) -> bool:
     under it with every build, so the build after a build would always find
     something to do, and what it embedded would be the index of the index.
 
-    The default directory sits under ``.rag/``, which is denied anyway.
-    This holds for **any** directory the operator names, which is why it is
-    computed from the settings and not added to the deny-list.
+    The default directory sits under ``.torvalds/.rag/``, and its ``.rag/``
+    part is denied wherever an operator names it.  This holds for **any**
+    directory the operator names, which is why it is computed from the
+    settings and not added to the deny-list.
 
     Args:
         rel: The path relative to the root, in POSIX form.

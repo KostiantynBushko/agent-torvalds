@@ -73,7 +73,7 @@ def test_a_dry_run_reports_the_same_numbers_and_writes_nothing(
 
     assert report.chunks == fixtures.EXPECTED.chunks
     assert report.dry_run
-    assert not (corpus_root / ".rag").exists()
+    assert not (corpus_root / ".torvalds").exists()
 
 
 def test_a_search_finds_the_file_that_holds_the_words(settings: Settings) -> None:
@@ -112,7 +112,7 @@ def test_status_of_a_fresh_index_is_fresh(settings: Settings) -> None:
     assert state.stale_files == ()
     assert state.incompatible is None
     assert state.built_at is not None
-    assert state.index_dir == ".rag/index"
+    assert state.index_dir == ".torvalds/.rag/index"
 
 
 def test_status_of_a_project_with_no_index_says_so(settings: Settings) -> None:
@@ -131,7 +131,7 @@ def test_a_search_without_an_index_names_the_command_that_builds_one(settings: S
         ProjectIndex(settings=settings).search("double value")
 
     assert raised.value.hint == "python -m RAG build"
-    assert ".rag/index" in raised.value.message
+    assert ".torvalds/.rag/index" in raised.value.message
 
 
 def test_an_empty_question_is_refused(settings: Settings) -> None:
@@ -238,8 +238,8 @@ def test_a_build_writes_inside_the_index_directory_and_nowhere_else(
     assert all(
         one.is_relative_to(index_dir) or index_dir.is_relative_to(one) for one in written
     )
-    assert not (corpus_root / ".rag" / "index.tmp").exists()
-    assert not (corpus_root / ".rag" / "index.old").exists()
+    assert not (corpus_root / ".torvalds" / ".rag" / "index.tmp").exists()
+    assert not (corpus_root / ".torvalds" / ".rag" / "index.old").exists()
 
 
 def test_a_build_that_dies_leaves_the_previous_index_intact(
