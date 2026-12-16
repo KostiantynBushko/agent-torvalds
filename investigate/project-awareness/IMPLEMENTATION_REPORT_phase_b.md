@@ -70,8 +70,8 @@ one, and that is the rule doing its job rather than getting in the way.
 ## 3. The six rules of the contract, and how each was checked
 
 The four that phase B could break, with the test that holds each, and the
-mutation that proves the test is not passing by accident
-(`python scripts/break_the_rules.py`):
+mutation that proves the test is not passing by accident — each mutation applied
+by hand, run against the test that holds the rule, then reverted and checksummed:
 
 | rule | held by | broken by | result |
 |---|---|---|---|
@@ -121,9 +121,10 @@ but that.
 
 ## 5. What the repository needed besides the package
 
-* **`scripts/break_the_rules.py`** — the harness of section 3. It is a script and
-  not a test, because it edits the source tree; it refuses a non-unique anchor,
-  restores every file and verifies the restore.
+* **nothing for the mutations of section 3** — they were applied by hand and
+  reverted. A harness that edits the source tree to prove the tests bite is worth
+  one afternoon, not a file in the repository; the five tests stay, and they are
+  what holds the rules.
 * **`pytest.ini`** — nothing. `RAG/tests` was already in `testpaths` from phase
   A, and the twelve test files of the package are collected by it.
 * **`requirements.txt`** — nothing. `numpy>=2.5.3` was already a dependency of

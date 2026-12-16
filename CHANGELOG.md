@@ -92,10 +92,13 @@ All notable changes to this project are documented in this file.
   R5 each have a test, and each rule was broken in turn: an `import
   llama_index` in the package, a socket in the store, a module-level cache and
   an environment read outside `settings.py`, a write beside the index. All four
-  mutations failed the suite, and all four files were restored and checksummed —
-  `scripts/break_the_rules.py` is the harness, and it refuses a mutation whose
-  anchor is not unique, because the first version of it quietly patched a
-  protocol stub and proved nothing.
+  mutations failed the suite, and all four files were restored and checksummed.
+  The mutations were made by hand and are not kept: what stays is the five
+  tests, because the tests are the contract and a harness that edits the source
+  tree to check on them is a second thing to maintain. One detail of doing it is
+  worth recording anyway — the first attempt at R2 patched the `Store` protocol's
+  stub method instead of its implementation, the suite stayed green, and a
+  mutation that changes nothing proves nothing.
 
 - **A build that dies leaves the previous index intact** — the build writes into
   `index.tmp/`, moves the old directory aside, renames the new one into place
