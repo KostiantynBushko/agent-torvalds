@@ -223,3 +223,42 @@ def test_a_git_root_indexes_what_git_tracks_and_nothing_else(tmp_path: Path) -> 
     assert "scratch.txt" not in {one.path for one in scan.skipped}
     assert _reasons(scan, Skip.DENIED) == [".env"]
     assert _reasons(scan, Skip.EXCLUDED) == ["tests/test_ignored_by_the_policy.py"]
+
+
+def test_the_index_directory_is_never_part_of_the_corpus(tmp_path: Path) -> None:
+    """A store that indexed itself would never be fresh again.
+
+    The default directory sits under ``.torvalds/``, which the deny-list
+    already refuses.  This is about **any** directory the operator names: a
+    build writes ``meta.json``, ``manifest.json``, ``chunks.jsonl`` and
+    ``vectors.npy`` into it, those files change with every build, and a corpus
+    that held them would find its own store changed the moment it wrote it.
+    """
+    root = tmp_path / "project"
+    fixtures.write_tree(root, {"alpha.py": "print('alpha')\n", "index/keep.py": "print('kept')\n"})
+    (root / "store").mkdir()
+    (root / "store" / "meta.json").write_text("{}\n", encoding="utf-8")
+    (root / "store" / "chunks.jsonl").write_text("{}\n", encoding="utf-8")
+
+    scan = scan_corpus(Settings(root=root, index_dir="store"))
+
+    assert [one.path for one in scan.files] == ["alpha.py", "index/keep.py"]
+    assert _reasons(scan, Skip.IGNORED_DIR) == ["store"]
+    assert "the index of the project" in scan.skipped[0].detail
+
+
+def test_a_tracked_index_directory_is_skipped_as_well(tmp_path: Path) -> None:
+    """A repository lists the files git tracks - which may include the store."""
+    if shutil.which("git") is None:
+        pytest.skip("git is not installed")
+
+    root = tmp_path / "repository"
+    root.mkdir()
+    fixtures.write_tree(root, {"tracked.py": "print('tracked')\n", "store/meta.json": "{}\n"})
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+
+    scan = scan_corpus(Settings(root=root, index_dir="store"))
+
+    assert [one.path for one in scan.files] == ["tracked.py"]
+    assert _reasons(scan, Skip.IGNORED_DIR) == ["store/meta.json"]

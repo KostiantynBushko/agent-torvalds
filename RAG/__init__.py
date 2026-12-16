@@ -1,10 +1,11 @@
 """The retrieval of a project's code and documentation, as a package of its own.
 
-This is **phases A to C** of ``docs/proposals/rag-module.md``: the corpus, the
+This is **phases A to D** of ``docs/proposals/rag-module.md``: the corpus, the
 chunker, the manifest, the store, the fixture embedder and the real one, the
-three verbs and the four commands.  The incremental rebuild is phase D, and the
-tool that gives this to the agent is phase E, in another package, importing this
-one.
+three verbs, the four commands and the incremental rebuild.  The tool that gives
+this to the agent is phase E, in another package, importing this one:
+``toolkits/project-rag-toolkit/``.  The engine never learns that the agent
+exists, which is what lets the whole of it be tested alone.
 
 The package is importable without the agent, without LlamaIndex and without
 Ollama, and it holds no module-level state: everything is an argument.
