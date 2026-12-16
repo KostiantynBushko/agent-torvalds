@@ -6,252 +6,68 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
-#### The RAG of a project, as a package that runs without the agent
+#### The RAG of a project
 
 - **The decision** — the retrieval of a project's code and documentation is a
-  package of its own, `RAG/`, and not a feature of the agent. It is
-  importable without `llama_index`, without `components` and without Ollama,
-  and its suite runs offline. A module that reads the global embedding model
-  of the agent can never be tested without the agent, and no later refactoring
-  turns a suite that needs a language model into a suite that does not. The
-  proposal is `docs/proposals/rag-module.md`; this is its phase A.
+  package of its own, `RAG/`, and not a feature of the agent: importable without
+  `llama_index`, without `components` and without Ollama, and its suite runs
+  offline. A module that reads the global embedding model of the agent can never
+  be tested without the agent. The design is `docs/proposals/rag-module.md`.
 
-- **What phase A does** — the corpus, the chunker and the manifest. The corpus
-  is what the project claims (`git ls-files` in a repository, a walk
-  elsewhere) minus an explicit policy, and every path left out is counted with
-  its reason: `excluded`, `ignored_dir`, `denied`, `outside_root`,
-  `symlink_dir`, `not_a_file`, `too_large`, `binary`, `unreadable`. The
-  chunker is a character window of 1,000 with 100 of overlap that ends at a
-  blank line, a newline or a space inside its final fifth, and it keeps the
-  line numbers, because a chunk is a pointer into a file and not a substitute
-  for it. The manifest keeps the sha256 of every file's bytes and the identity
-  of every chunk, so a `touch` embeds nothing, a changed line embeds the
-  chunks of that one file, and a changed chunk size is `IndexIncompatible`
-  rather than a stale index.
+- **The corpus and the chunk** — what the project claims (`git ls-files`, or a
+  walk) minus an explicit policy, and every path left out is counted with its
+  reason. A chunk is a character window of 1,000 with 100 of overlap that ends at
+  a blank line, a newline or a space inside its final fifth, and it keeps the line
+  numbers: a chunk is a `path:first-last` pointer into a file, not a substitute.
 
-- **The numbers of this project** — 354 files, 4,885,755 characters,
-  ~1,221,439 tokens, **5,963 chunks** at 1,000/100 — 7.9% above the probe's
-  5,527, which is the boundary rule doing its work — and 0.17 seconds of
-  reading and chunking. The first build is 5,919 embedding calls; 44 chunks
-  share the text of another chunk and cost nothing. The skips are 361 excluded
-  (the two default prefixes), 1 not a file (the `wiki` submodule) and, in a
-  walk over a working copy rather than over the tracked files, 92 generated
-  directories and `.torvalds/`. The module indexes the project's own text, so
-  the count moves by a handful of chunks with every paragraph added to the
-  project — this entry included. The ratio to the probe is the part that stays.
+- **The manifest buys the second build** — the sha256 of every file's bytes and
+  the identity of every chunk, so a `touch` embeds nothing, a changed line embeds
+  the chunks of that one file, and a build carries the vector of every chunk whose
+  text is unchanged; a changed chunk size is `IndexIncompatible` rather than a
+  stale index. On this project: **77 embedded and 6,184 reused in 1.13 s**, and a
+  build over an unchanged tree embeds nothing, writes nothing and says
+  `untouched`.
 
-- **The contract of testability** — six rules, each with a test that fails
-  when it is lost: importing the package puts nothing of the agent in
-  `sys.modules` (checked in a subprocess, because the test process is already
-  polluted); no path of the offline work reaches for a socket; the package
-  holds no module-level state and only `settings.py` reads the environment;
-  the fixture corpus produces exact chunk counts, which is what makes an edge
-  case of the chunker testable at all; every path the tests write is a
-  parameter; and the suite runs alone, from `pytest RAG/tests -q`, with
-  no model and no database.
+- **The three verbs, and the store behind them** — `build()` reads the corpus,
+  chunks it, embeds it and writes the index; `search()` embeds the question and
+  returns the k nearest chunks with a score; `status()` says what the index holds,
+  which files moved and why it is incompatible when it is. One truth, so the
+  operator and the agent agree on whether the index is usable. The store is the
+  matrix scanned whole — 5.2 ms a query — because an approximate index over six
+  thousand vectors is a dependency bought with nothing; `Store` is a protocol, so
+  a `pgvector` or LlamaIndex backend attaches behind it.
 
-- **Not here yet, in phase A** — the store, the embedders, `ProjectIndex` and
-  the `search_project` tool. Phase B, below, is the store, the fixture embedder
-  and the three verbs; the model is phase C, and the tool is phase E in another
-  package, importing this one. What phase A shipped is what it claimed:
-  `build --dry-run` and `status`, offline, writing nothing.
+- **The model and what it costs** — `nomic-embed-text` over Ollama's batch
+  endpoint, 768 dimensions, 64 texts to a request, and `EmbedderUnavailable`
+  naming the model and the address when the server is absent. No new dependency
+  came with it. A first build of this project: 381 files, 6,238 chunks, 6,194
+  calls in **97 requests** and **53.19 s**; one search **184.6 ms**.
 
-#### The RAG of a project, phase B — the store, the fixture embedder, the three verbs
+- **The accuracy, measured and published** — 4 of 10 questions found with one
+  retrieval, 7 of 10 in the top five, and the misses are named, not explained
+  away. `test_integration.py`, the only file with a model in it, asserts that 7 as
+  a floor: the score of the day, so it says "no worse", not "good".
 
-- **The three verbs** — `ProjectIndex.build()` reads the corpus, chunks it,
-  embeds it and writes the index; `search()` embeds the question and returns
-  the nearest chunks, each a `path:first-last` pointer with a score;
-  `status()` says whether the index exists, what it holds, which files changed
-  since and why it is incompatible when it is. The three read one truth, so an
-  operator and the agent cannot disagree about whether the index is usable.
+- **The toolkit and its boundary** — `toolkits/project-rag-toolkit/` offers
+  `search_project(query, k=3)` and `project_index_status()`: locations and text,
+  never a written answer, because prose that cannot be checked against the source
+  is not retrieval. The engine raises and never decides that a failure is
+  unimportant; the adapter decides, because an agent that dies for a missing
+  knowledge layer has turned it into a dependency — and an untyped failure is a
+  defect, not a sentence. Off by default: without `TORVALDS_PROJECT_INDEX=true`
+  there is no index, and no tool that can only answer "there is no index" reaches
+  a caller.
 
-- **The store is brute force, and measured** — `NumpyStore` keeps an
-  `N` × `D` float32 matrix and scans all of it: 6,121 chunks × 256 dimensions,
-  6.3 MB on disk, 3.0 ms for a query. An approximate index over six thousand
-  vectors is a dependency bought with nothing. `Store` is a protocol, so a
-  `pgvector`, `sqlite-vec` or LlamaIndex implementation attaches behind it
-  instead of competing with it.
+- **The contract of testability** — six rules, each a test that fails when the
+  rule is lost: the import puts nothing of the agent in `sys.modules`; no offline
+  path opens a socket; no module-level state, and only `settings.py` reads the
+  environment; exact chunk counts on a fixture corpus; every path the tests write
+  is a parameter; and the suite runs alone, with no model and no database.
 
-- **What a search really costs** — the scan is 3.0 ms and the whole
-  `search()` call measured **102.9 ms**, because every call re-reads the
-  6.3 MB matrix (67.6 ms) and checks the corpus for freshness (32.3 ms). The
-  arithmetic was never the cost. The caller that wants the other 100 ms back
-  holds a loaded store as an argument — phase D or E — and not as a module
-  global, which R3 forbids.
-
-- **The fixture embedder, and what it cannot do** — `hash-256` hashes the
-  tokens of a text into 256 positions and retrieves the files that hold the
-  words of the question. What that buys: the whole module runs offline and
-  deterministically — `pytest RAG/tests` is 144 tests in 0.94 s, and
-  `python -m RAG selftest` is 0.13 s from process start to exit code. What it
-  does not buy is accuracy: a conceptual question shares no word with the file
-  that answers it, and no offline trick makes a lexical fixture find it. The
-  real embedder is phase C, and section 11 of the proposal says so plainly.
-
-- **The rules are held by tests that were broken to prove it** — R1, R2, R3 and
-  R5 each have a test, and each rule was broken in turn: an `import
-  llama_index` in the package, a socket in the store, a module-level cache and
-  an environment read outside `settings.py`, a write beside the index. All four
-  mutations failed the suite, and all four files were restored and checksummed.
-  The mutations were made by hand and are not kept: what stays is the five
-  tests, because the tests are the contract and a harness that edits the source
-  tree to check on them is a second thing to maintain. One detail of doing it is
-  worth recording anyway — the first attempt at R2 patched the `Store` protocol's
-  stub method instead of its implementation, the suite stayed green, and a
-  mutation that changes nothing proves nothing.
-
-- **A build that dies leaves the previous index intact** — the build writes into
-  `index.tmp/`, moves the old directory aside, renames the new one into place
-  and puts the old one back when the rename fails. An index read by the agent
-  while it is being written is the one behaviour not acceptable here.
-
-- **Numbers for this project, with the fixture embedder** — 373 files, 6,121
-  chunks, 6,077 embedding calls, 44 chunks reused (their text appears twice),
-  0.82 s and 14.2 MB of index. At the 768 dimensions of the real model the
-  matrix alone would be 18.8 MB.
-
-- **Not here yet, in phase B** — the model, which phase C below is; the
-  incremental rebuild (phase D); the `search_project` tool (phase E). Phase B
-  embeds the whole corpus on every build; the reuse it reports is duplicate text
-  *inside one build*, and the manifest that makes a real incremental rebuild
-  possible is written and compared already.
-
-#### The RAG of a project, phase C — the real embedder, and the first honest numbers
-
-- **The model** — `OllamaEmbedder`: `nomic-embed-text` over Ollama's batch
-  endpoint, 768 dimensions, 64 texts to a request, three attempts with a short
-  backoff, and `EmbedderUnavailable` naming the model and the address when the
-  server is not there. The client is imported where the socket is opened, so a
-  caller that asked for the fixture never imports an HTTP library. No new
-  dependency: `httpx` and the `integration` marker were already declared.
-
-- **The first build of this project** — 381 files, 6,238 chunks, 6,194
-  embedding calls in **97 requests**, **53.19 s** wall clock, 26 MB of index
-  of which `vectors.npy` is 19 MB: 6,238 × 768 × 4 bytes, against the 18.8 MB
-  the proposal predicted. Batching is the difference between 97 connections
-  and 6,194, which is why the endpoint is `/api/embed` and not the older
-  `/api/embeddings`. A second build of the same tree costs the same 55.14 s,
-  because every build embeds the whole corpus; carrying vectors across is
-  phase D.
-
-- **What the model costs per question** — embedding the question 34.3 ms,
-  loading the 19 MB matrix 122.1 ms, checking the corpus for freshness 23.1
-  ms, the cosine scan over 6,238 vectors 5.2 ms: **184.6 ms** for one search,
-  against 108 ms with the fixture. A real model makes the matrix bigger, not
-  the arithmetic more expensive — the scan is still 3% of the call — and the
-  conclusion of phase B survives: the caller that searches in a loop holds a
-  loaded store as an argument, and not as a module global.
-
-- **The ten questions, measured and published** — 4 of 10 found with one
-  retrieval, 7 of 10 in the top five, and the three misses are named, not
-  explained away: `llm_retry.py` at rank 9 behind `hitl_agent.py`, `skills.py`
-  at rank 7 behind its sibling `skills_tools.py`, and `tui/state_bridge.py`
-  outside the top 20 behind a plausible wrong answer. `CHANGELOG.md` ranks
-  second for "how is the context window trimmed". The floor
-  `test_integration.py` asserts is 7 of 10 — the score of the day, so the test
-  says "no worse", not "good".
-
-- **The integration half** — `test_integration.py`, marked `integration` and
-  the only file in the package with a model in it: the build of this
-  repository, the ten questions, 768 dimensions end to end, and the model
-  recorded in `meta.json` and adopted by `open_index` without the caller
-  naming it. `pytest -m "not integration"` is 153 tests in 1.6 s; with the
-  address pointed at a closed port the offline half stays green and the
-  integration half skips in 0.85 s.
-
-- **The model is not tested with a model where a transport will do** — the
-  batching, the retry, the refusal to retry a 404, a short vector, a body
-  without embeddings and a refused connection are exercised offline with
-  `httpx.MockTransport`. The retry loop catches the client's error tree and
-  **not** `Exception`: with the socket replaced by a raiser, the raiser's
-  `AssertionError` escapes, because an embedder that caught everything would
-  charge a defect of its own to the operator's server.
-
-- **Not here yet, in phase C** — the incremental rebuild, which phase D below
-  is, and the tool (phase E). Phase C found the defect phase D closes:
-  `status` printed "next build would embed 0 chunks and reuse 6,238" while
-  that build re-embedded all 6,194, because the plan was right and the build
-  did not follow it. The line was a promise printed by the command an operator
-  runs before paying 55 seconds for it, and the build keeps it now.
-
-#### The RAG of a project, phase D — the incremental rebuild, and a promise kept
-
-- **A build keeps what it had.** It plans against the manifest of the index that
-  exists and carries the vector of every chunk whose text is unchanged, by the
-  sha256 of that text — the identity a chunk already had, and the reason a
-  paragraph moved between files is free. On this project, with an index from the
-  previous phase: **77 embedded and 6,184 reused in 1.13 s**, against 6,194 calls
-  and 55 seconds. A second build of the same tree embeds **nothing**, writes
-  **nothing** and takes **0.25 s**, and says `untouched` instead of `wrote`,
-  because the index that is already there is the index it would write.
-
-- **Nothing is carried out of an index that is not the same units.** Another
-  chunk size, another overlap, another format or another embedder is a full
-  rebuild — a vector of 256 dimensions is not a vector of 768, and a chunk of 500
-  characters is not a chunk of 1,000 — and a build over one repairs it. The
-  offline suite holds that a rebuild at a new chunk size makes exactly the calls
-  a build in an empty directory makes, so the carry provably did not happen.
-
-- **A carried vector is the vector the embedder made.** The test builds one index
-  incrementally over an edited file and one from scratch in an empty directory,
-  then compares the two matrices with `np.array_equal`. A reuse that zeroed a row
-  would still report zero calls; the bytes are what say otherwise.
-
-- **The promise `status` printed is now the work a build does.** `status` said
-  "next build would embed 0 chunks and reuse 6,261" on a fresh index, and a build
-  now embeds 0 and writes nothing. One edited file: 1 call, 6,260 reused, 0.44 s.
-  A `touch` on every file of the project — which is what a checkout does to
-  timestamps — embeds 0, because the manifest holds content hashes and not mtimes.
-  `status --chunk-chars 500` says `incompatible` and exits 2, and `search` with
-  that size raises `IndexIncompatible` rather than returning neighbours that are
-  not near anything.
-
-- **The integration half is no longer dominated by the build** — 56.34 s became
-  **2.92 s**, the ten questions still score 7 of 10, and the only calls it makes
-  now are the ones the project changed since it last ran.
-
-- **Not here yet, in phase D** — the `search_project` tool, the settings of the
-  agent, and the adapter that catches `ProjectRagError` and hands the model a
-  sentence instead of an exception. That is phase E, in another package,
-  importing this one: the project RAG toolkit, below.
-
-#### The RAG of a project, phase E — the toolkit, and the boundary that keeps a caller alive
-
-- **The engine now has a toolkit that calls it.** `toolkits/project-rag-toolkit/`
-  is the adapter of `RAG/` in the shape every toolkit here has: the library half
-  imports the engine and nothing of the agent, and the one module that knows about
-  LlamaIndex is `agent_project_rag_toolkit.py`. It is registered in the alias
-  registry and listed in `testpaths`.
-
-- **Two tools, defined and tested, handed to nobody yet.**
-  `search_project(query, k=3)` returns the chunks nearest the question, each
-  headed by `path:first-last`; `project_index_status()` says what the index holds,
-  when it was built and which files moved. Locations and text, never a written
-  answer — prose that cannot be checked against the source is not retrieval.
-
-- **The boundary is the point of the phase.** The engine raises and never decides
-  that a failure is unimportant; the adapter decides, because an agent that dies
-  for a missing knowledge layer has turned it into a dependency. Each typed
-  failure — no index, a stale one, another chunk size, Ollama down, an embedder
-  mismatch, a corrupt store — leaves one line of what happened and one of what to
-  run; an untyped one is a defect and is not swallowed. A stale index answers and
-  says "stale"; `search(strict=True)`, the command line, refuses.
-
-- **A session brings an existing index up to date and builds no new one** — 78
-  embedded and 6,194 reused in 1.26 s here; the first index is reported, never
-  spent; `TORVALDS_PROJECT_INDEX_WARM=false` switches the warm-up off. Off by
-  default: without `TORVALDS_PROJECT_INDEX=true` the adapter hands over an empty
-  list, so no tool that can only answer "there is no index" reaches a caller. The
-  phase also fixed a defect it found — `scan_corpus` indexed the directory the
-  index is written to, so the store's own files joined the corpus.
-
-- **Not wired into the agent, which is the decision this change records.**
-  `agent-torvalds.py`, `agent_tool_retriever.py` and `agent_tool_selection.py`
-  stand exactly as the branch found them: the ways in are `python -m RAG` and the
-  two tools, called directly. Connecting it opens with a question this one does
-  not answer — whether retrieval belongs in the prompt or behind the retriever.
-  Also absent: the profile and symbol map never built for the older proposal, and
-  a score floor — the engine returns the k nearest, no fewer.
+- **Not wired into the agent** — the two tools are defined, tested and handed to
+  nobody: the orchestrator, the retriever and the tool selection are untouched.
+  Connecting them opens a question this change does not answer — whether retrieval
+  belongs in the prompt or behind the retriever.
 
 #### The agent reaches any MCP server
 
