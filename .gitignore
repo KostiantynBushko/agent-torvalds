@@ -113,21 +113,6 @@ pr-body-backup-2026-10-27/
 # the agent.
 /.torvalds/
 
-# The index of the RAG engine — the vectors and the manifest it builds from
-# the files beside it.  It is derived, rebuilt, and never published: a store
-# of vectors is a build artefact, and a checkout that carries one answers
-# from yesterday with the confidence of today.
-#
-# The engine's default is `.torvalds/.rag/index`, and the rule above — the
-# whole folder, ignored — already keeps it out of the repository: the index
-# sits inside the private working directory and nothing of it is published.
-# This rule is for the operator who names `.rag/` at the root instead, via
-# `TORVALDS_RAG_INDEX_DIR`, so that the override is not the one that leaks.
-#
-# The engine denies the directory to its own corpus either way: an index that
-# indexed itself would never be fresh again.
-/.rag/
-
 # The skills of the project — the procedures the agent loads on demand.
 # They are local to this machine, and they are never published.
 #
