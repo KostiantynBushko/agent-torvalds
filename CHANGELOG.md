@@ -210,9 +210,82 @@ All notable changes to this project are documented in this file.
   **2.92 s**, the ten questions still score 7 of 10, and the only calls it makes
   now are the ones the project changed since it last ran.
 
-- **Not here yet** — the `search_project` tool, the settings of the agent, and the
-  adapter that catches `ProjectRagError` and hands the model a sentence instead
-  of an exception. That is phase E, in another package, importing this one.
+- **Not here yet, in phase D** — the `search_project` tool, the settings of the
+  agent, and the adapter that catches `ProjectRagError` and hands the model a
+  sentence instead of an exception. That is phase E, in another package,
+  importing this one: the project RAG toolkit, below.
+
+#### The RAG of a project, phase E — the tool, and the boundary that keeps the agent alive
+
+- **The agent can now search its own project.** `toolkits/project-rag-toolkit/`
+  is the adapter of `RAG/`, in the shape every toolkit of this project has: the
+  library half (`settings.py`, `tools.py`) imports the engine and nothing of the
+  agent, and `agent_project_rag_toolkit.py` is the one module that knows about
+  LlamaIndex. The toolkit is registered in the alias registry, listed in
+  `testpaths`, given its `pyproject.toml`, and its adapter is imported behind a
+  guard in all three places a toolkit is collected.
+
+- **Two tools, and neither is in the prompt.** `search_project(query, k=3)`
+  returns the chunks nearest the question, each headed by `path:first-last` with
+  its text below; `project_index_status()` says whether there is an index, what
+  it holds, when it was built, and which files moved. Both reach the model
+  through the retriever, the way the MCP toolkit's tools do, because a tool
+  schema in the prompt is paid on every request for a layer most requests never
+  touch. On this project: **739 tokens** for a three-chunk answer, **0.13 s**,
+  and the question "how is the context window trimmed" returns
+  `components/context_guard.py`.
+
+- **Locations and text, never a written answer.** A retriever that writes prose
+  is a retriever whose mistakes cannot be checked against the source, so the
+  chunk comes back as a pointer and the model reads the file when the chunk is
+  not enough.
+
+- **The boundary is the point of the phase.** The engine raises and never decides
+  that a failure is unimportant (section 9.3 of the proposal); the adapter
+  decides, because an agent that dies because an optional knowledge layer is
+  missing is an agent that turned a knowledge layer into a dependency. Every
+  typed failure of section 9.1 — no index, a stale one, another chunk size,
+  Ollama down, an embedder mismatch, a corrupt store — leaves `search_project`
+  as **one line of what happened and one of what to run**, and the suite holds
+  all seven to it. An **untyped** failure is a defect and is not swallowed: the
+  boundary is for the failures the engine named, not for bugs.
+
+- **A stale index still answers, and says that it is stale.** That is the useful
+  default for a conversation, and it is the caller of `search(strict=True)` that
+  refuses — the command line. The answer carries the number of changed files and
+  the command that fixes it.
+
+- **Two decisions at the start of a session.** An index that **already exists**
+  is brought up to date: 78 chunks embedded and 6,194 reused in **1.26 s** on
+  this project, and **0.06 s** when nothing changed. The **first** index is never
+  built at start-up — thousands of embedding calls are not spent without being
+  asked — and neither is a rebuild after a change of the chunk size, which is a
+  build from nothing. Both are reported, and `TORVALDS_PROJECT_INDEX_WARM=false`
+  switches the first one off.
+
+- **Off by default.** Without `TORVALDS_PROJECT_INDEX=true` the adapter hands
+  over an empty list, the agent is exactly the agent it was, and no tool that can
+  only answer "there is no index" is put in front of the model. Of the four
+  variables the older proposal names for this layer, one survives
+  (`TORVALDS_PROJECT_INDEX`), one becomes the `k` of the tool's signature, and
+  two were the engine's under another name — the README carries the table.
+
+- **A defect the phase found, and fixed in the engine.** The corpus indexed the
+  directory the index is written to when an operator moved it out of
+  `.torvalds/`: the store's own `meta.json`, `manifest.json`, `chunks.jsonl` and
+  `vectors.npy` became part of the corpus, changed under the build that read
+  them, and a build over a fresh index was never fresh again. `scan_corpus` now
+  excludes `Settings.index_dir` by the settings and not by a name in the
+  deny-list, whether the paths come from `git ls-files` or from a walk, and two
+  tests hold it.
+
+- **Not in this change** — the profile and the symbol map of the older proposal
+  (`docs/proposals/project-aware-agent.md`), which were never built and are the
+  reason the toolkit is named after the index and not after all four layers; and
+  a **score floor** in `search_project`. The engine returns the k nearest and
+  never fewer, so a word that is in no file comes back with `0.00` beside three
+  chunks; a floor would behave differently for the two embedders, and a suite
+  that has to explain that is a suite that lies about one of them.
 
 #### The agent reaches any MCP server
 

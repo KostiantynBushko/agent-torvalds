@@ -17,6 +17,7 @@ each of them::
     toolkits.db-toolkit          ->  toolkits.db_toolkit
     toolkits.xlsx-toolkit        ->  toolkits.xlsx_toolkit
     toolkits.data-analysis-toolkit  ->  toolkits.data_analysis_toolkit
+    toolkits.project-rag-toolkit     ->  toolkits.project_rag_toolkit
 
 This module pins down the two properties that alias has to have.
 
@@ -94,6 +95,9 @@ DATA_ANALYSIS_REAL = "toolkits.data-analysis-toolkit"
 MCP_ALIAS = "mcp_toolkit"
 MCP_REAL = "toolkits.mcp-toolkit"
 
+PROJECT_RAG_ALIAS = "project_rag_toolkit"
+PROJECT_RAG_REAL = "toolkits.project-rag-toolkit"
+
 #: The alias of each toolkit and the ``__init__.py`` that must carry a
 #: code-level reference to it.
 TOOLKITS = (
@@ -117,6 +121,11 @@ TOOLKITS = (
         MCP_ALIAS,
         MCP_REAL,
         REPO_ROOT / "toolkits" / "mcp-toolkit" / "__init__.py",
+    ),
+    (
+        PROJECT_RAG_ALIAS,
+        PROJECT_RAG_REAL,
+        REPO_ROOT / "toolkits" / "project-rag-toolkit" / "__init__.py",
     ),
 )
 
@@ -194,6 +203,11 @@ ADAPTERS = (
         MCP_ALIAS,
         "agent_mcp_toolkit",
         REPO_ROOT / "toolkits" / "mcp-toolkit" / "agent_mcp_toolkit.py",
+    ),
+    (
+        PROJECT_RAG_ALIAS,
+        "agent_project_rag_toolkit",
+        REPO_ROOT / "toolkits" / "project-rag-toolkit" / "agent_project_rag_toolkit.py",
     ),
 )
 

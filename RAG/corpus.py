@@ -244,7 +244,7 @@ def scan_corpus(settings: Settings) -> CorpusScan:
     """
     root = _root_of(settings)
 
-    candidates, skipped = _candidates(root)
+    candidates, skipped = _candidates(root, settings)
     files: list[CorpusFile] = []
 
     for rel in candidates:
@@ -299,11 +299,36 @@ def _root_of(settings: Settings) -> Path:
     return resolved
 
 
-def _candidates(root: Path) -> tuple[list[str], list[SkippedFile]]:
+def _under_index(rel: str, settings: Settings) -> bool:
+    """Whether *rel* is inside the directory the index itself is written to.
+
+    The index is a file of the project and it is **not** knowledge of the
+    project.  A build that indexed its own store would embed the vectors of
+    yesterday's answer, and would never be fresh again: its own files change
+    under it with every build, so the build after a build would always find
+    something to do, and what it embedded would be the index of the index.
+
+    The default directory sits under ``.torvalds/``, which is denied anyway.
+    This holds for **any** directory the operator names, which is why it is
+    computed from the settings and not added to the deny-list.
+
+    Args:
+        rel: The path relative to the root, in POSIX form.
+        settings: The settings, which name the directory of the index.
+
+    Returns:
+        Whether the path belongs to the store.
+    """
+    index_dir = Path(settings.index_dir).as_posix().rstrip("/")
+    return bool(index_dir) and (rel == index_dir or rel.startswith(f"{index_dir}/"))
+
+
+def _candidates(root: Path, settings: Settings) -> tuple[list[str], list[SkippedFile]]:
     """Return every path the project claims, relative and sorted.
 
     Args:
         root: The resolved root of the project.
+        settings: The settings, which name the directory of the index.
 
     Returns:
         The paths to consider, and the paths the walk refused to enter.
@@ -311,7 +336,7 @@ def _candidates(root: Path) -> tuple[list[str], list[SkippedFile]]:
     tracked = _git_paths(root)
     if tracked is not None:
         return tracked, []
-    return _walk_paths(root)
+    return _walk_paths(root, settings)
 
 
 def _git_paths(root: Path) -> list[str] | None:
@@ -345,7 +370,7 @@ def _git_paths(root: Path) -> list[str] | None:
     return sorted(path for path in listed if path)
 
 
-def _walk_paths(root: Path) -> tuple[list[str], list[SkippedFile]]:
+def _walk_paths(root: Path, settings: Settings) -> tuple[list[str], list[SkippedFile]]:
     """Walk a directory that is not a repository.
 
     The generated directories are pruned and counted once, with the reason
@@ -356,6 +381,9 @@ def _walk_paths(root: Path) -> tuple[list[str], list[SkippedFile]]:
 
     Args:
         root: The resolved root of the project.
+        settings: The settings, which name the directory of the index — the
+            one directory the walk always prunes, because a store that indexes
+            itself is never fresh.
 
     Returns:
         The paths to consider, sorted, and the pruned directories.
@@ -373,6 +401,9 @@ def _walk_paths(root: Path) -> tuple[list[str], list[SkippedFile]]:
                 continue
             if name in Deny.DIRECTORIES:
                 skipped.append(SkippedFile(rel, Skip.DENIED, "not part of the project"))
+                continue
+            if _under_index(rel, settings):
+                skipped.append(SkippedFile(rel, Skip.IGNORED_DIR, "the index of the project"))
                 continue
             if full.is_symlink():
                 skipped.append(SkippedFile(rel, Skip.SYMLINK_DIR, "symlinked directory"))
@@ -407,6 +438,9 @@ def _read(
     """
     if any(rel == prefix.rstrip("/") or rel.startswith(prefix) for prefix in settings.exclude):
         return SkippedFile(rel, Skip.EXCLUDED, "in TORVALDS_RAG_EXCLUDE")
+
+    if _under_index(rel, settings):
+        return SkippedFile(rel, Skip.IGNORED_DIR, "the index of the project")
 
     for part in rel.split("/")[:-1]:
         if part in Ignored.NAMES:

@@ -177,6 +177,19 @@ def _discover_tools() -> List[FunctionTool]:
         # The MCP toolkit is optional - skip it when it is not installed.
         pass
 
+    # The retrieval of the agent's own project.  The adapter hands over
+    # nothing unless TORVALDS_PROJECT_INDEX is set, and it degrades to "no
+    # tools" when the engine cannot be imported - a broken or absent
+    # toolkit must never break the selection menu.
+    try:
+        from toolkits.project_rag_toolkit.agent_project_rag_toolkit import (
+            get_all_tools as _get_project_rag,
+        )
+        tools.extend(_get_project_rag())
+    except ImportError:
+        # The project RAG toolkit is optional - skip it when it is not installed.
+        pass
+
     # Platform-specific
     if sys.platform.startswith("linux"):
         # The Linux toolkit lives in ``toolkits/`` and is optional.  A
