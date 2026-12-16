@@ -123,6 +123,21 @@ def test_a_build_with_the_model_and_no_server_is_one_line_and_exit_two(
     assert not (corpus_root / ".torvalds" / "project" / "index.tmp").exists()
 
 
+def test_a_build_of_an_unchanged_project_says_untouched_and_not_wrote(
+    environment: None, corpus_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The second build costs nothing, and the output says so instead of "wrote"."""
+    assert main(["build", "--root", str(corpus_root)]) == 0
+    capsys.readouterr()
+
+    assert main(["build", "--root", str(corpus_root)]) == 0
+
+    printed = capsys.readouterr().out
+    assert "0 embedded" in printed
+    assert "untouched" in printed
+    assert "wrote" not in printed
+
+
 def test_a_status_without_an_index_names_the_command_that_makes_one(
     environment: None, corpus_root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
