@@ -218,25 +218,22 @@ All notable changes to this project are documented in this file.
   sentence instead of an exception. That is phase E, in another package,
   importing this one: the project RAG toolkit, below.
 
-#### The RAG of a project, phase E — the tool, and the boundary that keeps the agent alive
+#### The RAG of a project, phase E — the toolkit, and the boundary that keeps a caller alive
 
-- **The agent can now search its own project.** `toolkits/project-rag-toolkit/`
+- **The engine now has a toolkit that calls it.** `toolkits/project-rag-toolkit/`
   is the adapter of `RAG/`, in the shape every toolkit of this project has: the
   library half (`settings.py`, `tools.py`) imports the engine and nothing of the
   agent, and `agent_project_rag_toolkit.py` is the one module that knows about
   LlamaIndex. The toolkit is registered in the alias registry, listed in
-  `testpaths`, given its `pyproject.toml`, and its adapter is imported behind a
-  guard in all three places a toolkit is collected.
+  `testpaths`, and given its `pyproject.toml`.
 
-- **Two tools, and neither is in the prompt.** `search_project(query, k=3)`
-  returns the chunks nearest the question, each headed by `path:first-last` with
-  its text below; `project_index_status()` says whether there is an index, what
-  it holds, when it was built, and which files moved. Both reach the model
-  through the retriever, the way the MCP toolkit's tools do, because a tool
-  schema in the prompt is paid on every request for a layer most requests never
-  touch. On this project: **739 tokens** for a three-chunk answer, **0.13 s**,
-  and the question "how is the context window trimmed" returns
-  `components/context_guard.py`.
+- **Two tools, defined and tested, handed to nobody yet.**
+  `search_project(query, k=3)` returns the chunks nearest the question, each
+  headed by `path:first-last` with its text below; `project_index_status()` says
+  whether there is an index, what it holds, when it was built, and which files
+  moved. The suite measures them through the adapter: on this project, **739
+  tokens** for a three-chunk answer, **0.13 s**, and the question "how is the
+  context window trimmed" returns `components/context_guard.py`.
 
 - **Locations and text, never a written answer.** A retriever that writes prose
   is a retriever whose mistakes cannot be checked against the source, so the
@@ -266,9 +263,9 @@ All notable changes to this project are documented in this file.
   build from nothing. Both are reported, and `TORVALDS_PROJECT_INDEX_WARM=false`
   switches the first one off.
 
-- **Off by default.** Without `TORVALDS_PROJECT_INDEX=true` the adapter hands
-  over an empty list, the agent is exactly the agent it was, and no tool that can
-  only answer "there is no index" is put in front of the model. Of the four
+- **Off by default, and collected by nobody.** Without
+  `TORVALDS_PROJECT_INDEX=true` the adapter hands over an empty list, and no tool
+  that can only answer "there is no index" reaches a caller. Of the four
   variables the older proposal names for this layer, one survives
   (`TORVALDS_PROJECT_INDEX`), one becomes the `k` of the tool's signature, and
   two were the engine's under another name — the README carries the table.
@@ -289,6 +286,14 @@ All notable changes to this project are documented in this file.
   never fewer, so a word that is in no file comes back with `0.00` beside three
   chunks; a floor would behave differently for the two embedders, and a suite
   that has to explain that is a suite that lies about one of them.
+
+- **Not wired into the agent, which is the decision this change records.**
+  `agent-torvalds.py`, `agent_tool_retriever.py` and `agent_tool_selection.py`
+  stand exactly as the branch found them: the engine and its toolkit are a
+  module of their own, and the ways in are `python -m RAG` and the two tools,
+  called directly. Connecting it is a change of its own, and it opens with a
+  question this one does not answer — whether a retrieval layer belongs in the
+  prompt or behind the retriever.
 
 #### The agent reaches any MCP server
 

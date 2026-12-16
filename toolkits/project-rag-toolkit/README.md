@@ -8,6 +8,14 @@ chunks nearest to it.  This toolkit is the adapter that gives the agent those
 two calls, and the boundary that turns every one of the engine's failures into
 a sentence instead of an exception.
 
+> **Not collected by the agent yet.**  The three places the agent gathers its
+> tools — `agent-torvalds.py`, `agent_tool_retriever.py` and
+> `agent_tool_selection.py` — do not import this toolkit, by decision of the
+> change that added it: the engine and this adapter are a module of their own for
+> now, reached through `python -m RAG` and the two calls below, made directly.
+> The switch and the boundary are built and tested, so connecting it is an import
+> in three places rather than a design.
+
 ```bash
 python -m RAG build            # once, and after the project changes a lot
 export TORVALDS_PROJECT_INDEX=true

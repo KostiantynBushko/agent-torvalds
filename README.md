@@ -547,28 +547,31 @@ describe.  A plain `git clone` leaves the directory empty;
   module reference
 
 ### 21. Project RAG Toolkit (`toolkits/project-rag-toolkit/`)
-- The agent can search **its own project** — the code and the documentation
-  it is working on — and find *which file* explains or implements something
+- The project made searchable as a module of its own — *which file* explains
+  or implements something, found by meaning instead of by a listing of every path
 - The engine is the [`RAG/`](RAG/) package: a corpus, a chunker of 1,000
   characters with 100 of overlap, a manifest of content hashes, and an index
   that is rebuilt incrementally, so a checkout embeds nothing and one edited
   file costs one call
-- Two tools, and neither is in the prompt: `search_project` returns the
-  chunks nearest a question, each headed by `path:first-last`, and
-  `project_index_status` says what the index holds and how far it is from
-  the project — both reach the model through the retriever
+- Two tools: `search_project` returns the chunks nearest a question, each
+  headed by `path:first-last`, and `project_index_status` says what the index
+  holds and how far it is from the project
 - `search_project` returns **locations and text**, never a written answer, so
-  the model reads the file when the chunk is not enough and the answer can be
+  the caller reads the file when the chunk is not enough and the answer can be
   checked against the source
 - A stale index **still answers**, and says by how many files it is behind
 - Every failure of the engine — no index, Ollama down, another chunk size —
-  arrives at the model as a **sentence with what to run about it**, never as
-  an exception: an agent that dies because an optional knowledge layer is
-  missing is an agent that made a knowledge layer into a dependency
+  arrives to the caller as a **sentence with what to run about it**, never as
+  an exception: a caller that dies because an optional knowledge layer is
+  missing is a caller that made a knowledge layer into a dependency
 - The index is **off by default** (`TORVALDS_PROJECT_INDEX`), and the first
-  build is never done at start-up: thousands of embedding calls are not spent
-  without being asked.  An index that already exists is brought up to date at
-  start-up, which embeds nothing on a project that has not changed
+  build is never done without being asked: thousands of embedding calls are not
+  spent silently.  An index that already exists is brought up to date at the
+  start of a session, which embeds nothing on a project that has not changed
+- **Not wired into the agent yet** — the ways in are `python -m RAG` (`build`,
+  `search`, `status`, `selftest`) and the toolkit's two tools, called directly;
+  `agent-torvalds.py`, `agent_tool_retriever.py` and `agent_tool_selection.py`
+  are untouched
 - See the
   [Project RAG Toolkit README](toolkits/project-rag-toolkit/README.md) for
   the two variables and the two decisions

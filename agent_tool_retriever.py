@@ -123,7 +123,6 @@ def collect_tools(
     include_mikrotik_tools: bool = True,  # NEW: MikroTik RouterOS toolkit
     include_shodan_tools: bool = True,  # NEW: Shodan internet-exposure toolkit
     include_mcp_tools: bool = True,  # NEW: Model Context Protocol toolkit
-    include_project_rag_tools: bool = True,  # the retrieval of the agent's own project
 ) -> list:
     """
     Collect the tools of every toolkit, without indexing them.
@@ -340,24 +339,6 @@ def collect_tools(
             # The MCP toolkit is optional - skip gracefully
             pass
 
-    # -----------------------------------------------------------------------
-    # 3e. The retrieval of the agent's own project
-    # -----------------------------------------------------------------------
-    # The adapter of the ``RAG`` package.  It is imported behind a guard, and
-    # it hands over nothing unless TORVALDS_PROJECT_INDEX is set: the index is
-    # the only part of the agent that needs a build, and an agent whose tools
-    # include one that can only answer "there is no index" is worse than an
-    # agent without it.
-    if include_project_rag_tools:
-        try:
-            from toolkits.project_rag_toolkit.agent_project_rag_toolkit import (
-                get_all_tools as _get_project_rag,
-            )
-            all_tools.extend(_get_project_rag())
-        except ImportError:
-            # The project RAG toolkit is optional - skip gracefully
-            pass
-
     return all_tools
 
 
@@ -379,7 +360,6 @@ def build_tool_retriever(
     include_mikrotik_tools: bool = True,  # NEW: MikroTik RouterOS toolkit
     include_shodan_tools: bool = True,  # NEW: Shodan internet-exposure toolkit
     include_mcp_tools: bool = True,  # NEW: Model Context Protocol toolkit
-    include_project_rag_tools: bool = True,  # the retrieval of the agent's own project
     tools: Optional[List[FunctionTool]] = None,
     on_retrieve: Optional[Callable[[List[FunctionTool]], None]] = None,
 ) -> tuple:
@@ -421,7 +401,6 @@ def build_tool_retriever(
             include_mikrotik_tools=include_mikrotik_tools,
             include_shodan_tools=include_shodan_tools,
             include_mcp_tools=include_mcp_tools,
-            include_project_rag_tools=include_project_rag_tools,
         )
     )
 

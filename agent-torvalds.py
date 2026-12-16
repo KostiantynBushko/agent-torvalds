@@ -209,20 +209,6 @@ except ImportError:  # pragma: no cover - the toolkit is optional
         return []
 
 
-# The project RAG toolkit gives the agent the retrieval of its own project.
-# It is optional, and it hands over nothing unless TORVALDS_PROJECT_INDEX is
-# set - the index is the only part of the agent that needs a build.
-try:
-    from toolkits.project_rag_toolkit.agent_project_rag_toolkit import (
-        get_all_tools as get_project_rag_tools,
-    )
-except ImportError:  # pragma: no cover - the toolkit is optional
-
-    def get_project_rag_tools() -> list:
-        """The project RAG toolkit is unavailable - expose no tools."""
-        return []
-
-
 from agent_cache_system import (
     get_all_tools as get_cache_tools,
     start_session,
@@ -717,7 +703,6 @@ def _collect_all_tools() -> List[FunctionTool]:
         + get_mikrotik_tools()
         + get_shodan_tools()
         + get_mcp_tools()
-        + get_project_rag_tools()
     )
 
     os_name = platform.system()
