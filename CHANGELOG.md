@@ -211,6 +211,32 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+#### The active project block of the prompt renders — and it never had
+
+`generate_prompt(question)` raised `ValueError: Invalid placeholder in
+string: line 7, col 13` before it printed a line.  `PROJECT_CONTEXT_TEMPLATE`
+carried `${confidence:.2f}`, and `string.Template` has no format
+specification: the braces it reads are `${name}` and nothing else.  The number
+is formatted now by the code that substitutes it, and the template carries
+`$confidence`.
+
+The raise was hidden behind a second defect, which is why nobody met it: both
+orchestrators build the prompt with `build_system_prompt()` and no question,
+so no project is detected, so the block is skipped — and a session starts with
+the 19-token `### Registered Projects` bullet and nothing else.  What this
+change fixes is the raise; that is the "one line, one test, and its own
+change" that `#141` named when it reported the defect.  Giving the block a
+question is the profile change of `docs/proposals/project-aware-agent.md`, and
+it is deliberately not in this one: it moves the detection and the rendering
+onto the per-turn path, which is a cost the profile has to earn first.
+
+Six tests in `tests/test_prompt_engine.py`, five of which fail without the
+line: a question renders the block, the confidence carries two decimals, a
+project with no number prints `0.00`, an empty question renders no block, the
+template names the nine placeholders it substitutes, and no placeholder of the
+template carries a format specification.  The workspace of the test is a
+temporary directory, so it reads no project of the machine.
+
 #### The sign-in printed its address to nobody
 
 The command the documentation gives the operator is

@@ -31,14 +31,18 @@ logger = logging.getLogger(__name__)
 # machine is written down once and both orchestrators read it.
 DEFAULT_SYSTEM_PROMPT_TEMPLATE = DYNAMIC_SYSTEM_PROMPT_TEMPLATE
 
-# Per-project context template
+# Per-project context template.  The placeholders belong to
+# ``string.Template``, which has no format specification: ``${confidence:.2f}``
+# is not a placeholder it can read and raises ``ValueError`` before a single
+# line is rendered.  A number that needs a shape is formatted by the code that
+# substitutes it, never inside the template.
 PROJECT_CONTEXT_TEMPLATE = """
 ### Active Project: $name ($type)
 Path: $path
 Description: $description
 Framework: $framework
 Language Version: $language_version
-Confidence: ${confidence:.2f}
+Confidence: $confidence
 Git Repository: $git_repo
 Git Branch: $git_branch
 """
@@ -308,7 +312,7 @@ class PromptTemplateEngine:
             description=description,
             framework=framework,
             language_version=language_version,
-            confidence=project.get("confidence", 0.0),
+            confidence=f"{project.get('confidence', 0.0):.2f}",
             git_repo="Yes" if project.get("git_repo") else "No",
             git_branch=project.get("git_branch", "N/A"),
         )
