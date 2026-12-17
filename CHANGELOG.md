@@ -211,6 +211,25 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+#### The report of a request stood under the answer as its last paragraph
+
+The report of the request follows the answer in the document pane, and a blank
+line was the whole of the separation between them.  On a long answer the title
+of the report read as the last paragraph of the answer: the operator asked for
+a line between the two, with a little air around it.
+
+The document of the pane is now the answer, a rule, and the report —
+`format_answer_with_report`, the one place that builds it, so the separator and
+its padding cannot be written twice.  The rule is drawn by markdown across the
+whole of the pane, the same way at two thirds of the width and in the full
+width of the body, and it carries **one blank line on either side**; the
+trailing blanks of the answer are cut before the rule is put in, so an answer
+that ends in blank lines does not push the rule away from itself.  The rule is
+not part of the report: the report of a request still opens with its title, and
+the twelve tests of its form are unchanged.  Four tests hold the rule, the
+padding on either side of it, the answer that ends in blanks, and the report
+that still carries no rule of its own.
+
 #### The report of a request reached one window and not the other
 
 The console of `agent-torvalds.py` ends a request with the panel `Request

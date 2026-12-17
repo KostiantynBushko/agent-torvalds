@@ -127,9 +127,15 @@ number of their invocations.  The console of `agent-torvalds.py` prints the
 same report as a panel under the rule of its answer, and both windows read it
 from one list of rows — they cannot say different things about the same run.
 
-The report is a list in the pane, one line for every measurement of the run:
+The report is a list in the pane, one line for every measurement of the run,
+under a rule that separates it from the answer — with one blank line on either
+side of that rule, and no more:
 
 ```
+You are in the repository root.
+
+---
+
 **Request `711f84f4`**
 
 - **Duration** — 50.67s (50672ms)
@@ -151,6 +157,17 @@ while a terminal without the emoji presentation draws one, and the frame of the
 pane is torn.  That last defect is the one the information sign of the telemetry
 pane had on 2026-11-19.  The list has none of the three, and it wraps where the
 pane wraps.
+
+The rule between the answer and the report is part of the document, and not a
+row of the report: a blank line alone was the whole of the separation until the
+operator asked for a line, and the report of the request read as the last
+paragraph of the answer.  It is drawn by markdown across the whole of the
+pane — the document pane shows it the same way at two thirds of the width and
+in the full width of the body — and `format_answer_with_report` is the one
+place that builds the document, so the padding of the rule is written once.
+The padding is one blank line on either side, and the trailing blanks of the
+answer are cut first: four blank lines in front of a rule is a rule that stands
+away from the text it closes.
 
 The telemetry pane carries the counters of the session, and it is a picture of
 a moment; the report is the one request the operator made, and it stays in the

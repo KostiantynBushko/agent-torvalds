@@ -739,6 +739,47 @@ def format_request_report(stats: RequestStats, show_tools: bool = True) -> str:
     return "\n".join(lines)
 
 
+#: The rule that stands between the answer and the report of the request.
+#:
+#: The report follows the answer in the document of the pane, and a blank
+#: line between them is a blank line the reader takes for a paragraph
+#: break: the last line of a long answer and the title of the report read
+#: as one block, and the report of the request looks like the last
+#: paragraph of the answer.
+#:
+#: The rule is the one markdown draws across the whole of the pane, and it
+#: carries **one blank line on either side** -- the padding of the block.
+#: The padding is small on purpose: the report belongs to the answer it
+#: follows, and half a screen of nothing between them would say it does
+#: not.  The rule is not part of the report -- the report of a request has
+#: no rule of its own, and the panel of the console still has none.
+REQUEST_REPORT_SEPARATOR = "---"
+
+
+def format_answer_with_report(
+    answer: str, stats: RequestStats, show_tools: bool = True
+) -> str:
+    """The document of the pane: the answer, a rule, and the report.
+
+    One place builds the document, so the rule and its padding cannot be
+    written twice -- the defect a separator copied into a second caller
+    always ends in.
+
+    Args:
+        answer: The answer of the agent, as it was written.
+        stats: The statistics of the request.
+        show_tools: Whether the rows of the tools are part of the report.
+
+    Returns:
+        The answer, the rule, and the report, as markdown.
+    """
+    report = format_request_report(stats, show_tools)
+    # The answer is cut of its trailing blanks first: a rule with four
+    # blank lines in front of it is a rule that stands away from the text
+    # it closes, and the padding is one line.
+    return f"{answer.rstrip()}\n\n{REQUEST_REPORT_SEPARATOR}\n\n{report}"
+
+
 # ---------------------------------------------------------------------------
 # Stats renderer
 # ---------------------------------------------------------------------------

@@ -24,9 +24,11 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from components.stats_handler import (  # noqa: E402
+    REQUEST_REPORT_SEPARATOR,
     RequestStats,
     RequestStatsHandler,
     ToolCallRecord,
+    format_answer_with_report,
     format_request_report,
     request_report_markdown_rows,
     request_report_rows,
@@ -163,6 +165,51 @@ class TestTheFormOfTheReportInThePane(unittest.TestCase):
         self.assertNotIn("⚠️", report)
 
 
+class TestTheRuleBetweenTheAnswerAndTheReport(unittest.TestCase):
+    """The report follows the answer under a rule, and the rule has padding.
+
+    A blank line alone was the whole of the separation, and the report of
+    the request read as the last paragraph of the answer: the operator
+    asked for a line between the two, with a little air around it.
+    """
+
+    ANSWER = "You are in the repository root."
+
+    def test_the_rule_stands_between_the_answer_and_the_report(self):
+        document = format_answer_with_report(self.ANSWER, _stats())
+
+        self.assertTrue(document.startswith(self.ANSWER))
+        self.assertIn(REQUEST_REPORT_SEPARATOR, document)
+        self.assertLess(
+            document.index(self.ANSWER), document.index(REQUEST_REPORT_SEPARATOR)
+        )
+        self.assertLess(
+            document.index(REQUEST_REPORT_SEPARATOR),
+            document.index("**Request `711f84f4`**"),
+        )
+
+    def test_the_padding_of_the_rule_is_one_blank_line_on_either_side(self):
+        document = format_answer_with_report(self.ANSWER, _stats())
+
+        self.assertIn(
+            f"{self.ANSWER}\n\n{REQUEST_REPORT_SEPARATOR}\n\n**Request `711f84f4`**",
+            document,
+        )
+        self.assertNotIn(f"{self.ANSWER}\n\n\n", document)
+
+    def test_the_trailing_blanks_of_the_answer_do_not_lengthen_the_padding(self):
+        document = format_answer_with_report(self.ANSWER + "\n\n\n", _stats())
+
+        self.assertTrue(document.startswith(f"{self.ANSWER}\n\n-"), document[:40])
+
+    def test_the_report_itself_still_carries_no_rule(self):
+        """The rule is the separator of the document, not a row of the report."""
+        report = format_request_report(_stats())
+
+        for line in report.splitlines():
+            self.assertNotEqual(line.strip(), REQUEST_REPORT_SEPARATOR)
+
+
 class TestTheReportInTheDocumentPane(unittest.TestCase):
     def _app(self, response, stats):
         from components.tui.state_bridge import TuiState
@@ -192,6 +239,11 @@ class TestTheReportInTheDocumentPane(unittest.TestCase):
         self.assertLess(
             state.markdown_content.index("You are in the repository root."),
             state.markdown_content.index("Request `711f84f4`"),
+        )
+        # and a rule with a blank line on either side of it between them
+        self.assertIn(
+            "You are in the repository root.\n\n---\n\n**Request `711f84f4`**",
+            state.markdown_content,
         )
 
     def test_a_run_without_stats_shows_the_answer_alone(self):

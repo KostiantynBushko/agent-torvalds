@@ -1183,11 +1183,17 @@ class TuiApp:
             # pane -- never the report of the request the operator made.
             # Both read it from ``format_request_report``, so the two
             # windows cannot say different things about the same run.
+            #
+            # A rule stands between them, with one blank line on either
+            # side of it: the operator asked for the separation, and a
+            # blank line alone let the report read as the last paragraph
+            # of the answer.  The rule and its padding are built in one
+            # place -- ``format_answer_with_report`` -- and not here.
             document = response
             if stats:
-                from components.stats_handler import format_request_report
+                from components.stats_handler import format_answer_with_report
 
-                document = f"{response}\n\n{format_request_report(stats)}"
+                document = format_answer_with_report(response, stats)
 
             self.state.set_markdown_content(document, answer_is_complete=True)
 
