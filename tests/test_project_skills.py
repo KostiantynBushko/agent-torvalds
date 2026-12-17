@@ -53,7 +53,11 @@ PROJECT_SKILLS = ROOT / "assets" / "skills"
 #: A skill may name one of these.  A skill that travels names none of the
 #: others: the coupling runs from the specific to the general, and a skill
 #: that names a skill of a project cannot leave that project.
-PORTABLE_SKILLS = {"develop"}
+#:
+#: ``version-control`` is here for the same reason as ``develop``: a branch
+#: and a commit are the vocabulary of every project that keeps a history,
+#: and nothing in it holds for a kind of project alone.
+PORTABLE_SKILLS = {"develop", "version-control"}
 
 
 def project_skills() -> List:
@@ -189,6 +193,10 @@ class TestTheSkillsOfTheProject(unittest.TestCase):
         for skill in self.skills:
             for other in self.skills:
                 if other.name == skill.name:
+                    continue
+                if other.name in PORTABLE_SKILLS:
+                    # A portable skill is there in every project, so naming
+                    # it costs this one nothing: it still travels.
                     continue
                 pattern = re.compile(
                     rf"(?<![\w/]){re.escape(other.name)}(?![\w/-])"
