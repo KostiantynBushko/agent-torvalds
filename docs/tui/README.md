@@ -127,6 +127,31 @@ number of their invocations.  The console of `agent-torvalds.py` prints the
 same report as a panel under the rule of its answer, and both windows read it
 from one list of rows — they cannot say different things about the same run.
 
+The report is a list in the pane, one line for every measurement of the run:
+
+```
+**Request `711f84f4`**
+
+- **Duration** — 50.67s (50672ms)
+- **LLM Calls** — 2
+- **Tokens** — total=81742 (📥81486 📤256)
+- **Tools** — pwd
+- **Tool Calls** — 1 invocation
+```
+
+A table of markdown would be the obvious shape, and it was the first one; it is
+wrong here three times over.  `rich.markdown` draws its tables with
+`box.SIMPLE` — no vertical borders, so a row is a name, a run of spaces and a
+value, and on a pane that is two thirds of a wide terminal the value stands at
+the left of a hundred empty cells.  A table needs a header, and the report has
+none: the empty header was drawn as three blank lines and a rule under them.
+And the cells would carry the icons of the panel — `⏱️` is `U+23F1 U+FE0F`, a
+narrow code point with the variation selector — which Rich counts as two cells
+while a terminal without the emoji presentation draws one, and the frame of the
+pane is torn.  That last defect is the one the information sign of the telemetry
+pane had on 2026-11-19.  The list has none of the three, and it wraps where the
+pane wraps.
+
 The telemetry pane carries the counters of the session, and it is a picture of
 a moment; the report is the one request the operator made, and it stays in the
 document with the answer.

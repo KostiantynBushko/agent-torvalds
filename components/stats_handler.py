@@ -624,7 +624,11 @@ def request_report_rows(
     if show_tools and stats.tool_calls:
         tools = stats.tools_used
         rows.append(("🔧 Tools", ", ".join(tools) if tools else "None"))
-        rows.append(("🛠️ Tool Calls", f"{len(stats.tool_calls)} invocations"))
+        calls = len(stats.tool_calls)
+        rows.append((
+            "🛠️ Tool Calls",
+            f"{calls} invocation" if calls == 1 else f"{calls} invocations",
+        ))
 
         if STATS_VERBOSE:
             for tc in stats.tool_calls:
@@ -645,24 +649,93 @@ def request_report_rows(
     return rows
 
 
-def format_request_report(stats: RequestStats, show_tools: bool = True) -> str:
-    """The report of one request as markdown, for a pane that shows text.
+def _without_icon(label: str) -> str:
+    """The name of a row, without the icon and the branches in front of it.
 
-    The CLI prints the report as a Rich panel; the document pane of the
-    TUI shows markdown, and a panel is not markdown.  The title and the
-    rows are the same, so the operator reads the same report in both
-    windows.
+    The panel of the console names a row with an icon in front of it --
+    ``⏱️ Duration`` -- and a row that belongs to another one carries the
+    branches of the tree -- ``   └─ 📥 Prompt``.  The pane shows the name
+    alone: an icon in front of the word it repeats adds nothing, and the
+    branches of the tree are the indentation of the markdown list.
+
+    A row that is nothing but glyphs keeps them: a name that came out
+    empty would be a bullet with nothing in it.
     """
-    lines = [
-        f"**Request `{stats.request_id}`**",
-        "",
-        "| | |",
-        "|---|---|",
-    ]
+    start = 0
+    while start < len(label) and not label[start].isalnum():
+        start += 1
+    name = label[start:].strip()
+    return name or label.strip()
+
+
+def request_report_markdown_rows(
+    stats: RequestStats, show_tools: bool = True
+) -> List[Tuple[str, str, bool]]:
+    """The rows of the report as the document pane shows them.
+
+    The same rows as :func:`request_report_rows` -- a value written twice
+    is a value that drifts -- with the name alone and with the nesting
+    that the branches of the panel stand for: a row that is nested in the
+    panel is a bullet indented under the row it belongs to.
+
+    Args:
+        stats: The statistics of the request.
+        show_tools: Whether the rows of the tools are part of the report.
+
+    Returns:
+        ``(name, value, nested)`` for every row that has a value.
+    """
+    rows: List[Tuple[str, str, bool]] = []
     for label, value in request_report_rows(stats, show_tools):
         if value is None:
             continue
-        lines.append(f"| {label} | {value} |")
+        rows.append((_without_icon(label), value, label.startswith("   ")))
+    return rows
+
+
+def format_request_report(stats: RequestStats, show_tools: bool = True) -> str:
+    """The report of one request as markdown, for a pane that shows text.
+
+    The console prints the report as a Rich panel; the document pane of
+    the TUI shows markdown, and a panel is not markdown.  The rows are the
+    same ones -- :func:`request_report_markdown_rows` -- so the operator
+    reads the same report in both windows.
+
+    The pane shows them as a **list**, and not as a table of markdown:
+
+    * a table of ``rich.markdown`` is drawn with ``box.SIMPLE``: the
+      vertical borders are gone, and a row is a name, a run of spaces and
+      a value.  On a pane that is two thirds of a wide terminal the value
+      stands at the left of the row and the run of spaces fills the rest
+      of it to the border -- the operator reported it as one torn line,
+      ``⏱️ Duration    50.67s (50672ms)`` and a hundred cells of nothing
+      after it;
+    * a table needs a header of a name for every column, and the report
+      has no header: the empty header ``| | |`` was drawn as a row of
+      blanks and as the rule under it, so the report opened with three
+      blank lines and a rule that belongs to no row;
+    * the icons of the panel are narrow code points with the variation
+      selector ``U+FE0F`` after them -- ``⏱️`` is ``U+23F1 U+FE0F``,
+      ``🛠️`` is ``U+1F6E0 U+FE0F`` -- and Rich counts two cells for them
+      while a terminal without the emoji presentation draws one: the line
+      is a cell short, the border of the pane is drawn a cell early, and
+      the frame of the pane is torn.  That is the defect the information
+      sign of the telemetry pane had on 2026-11-19.
+
+    A list has none of the three.  Every line is one fact, it wraps where
+    the pane wraps, and it is read at a glance.
+
+    Args:
+        stats: The statistics of the request.
+        show_tools: Whether the rows of the tools are part of the report.
+
+    Returns:
+        The report, as markdown.
+    """
+    lines = [f"**Request `{stats.request_id}`**", ""]
+    for name, value, nested in request_report_markdown_rows(stats, show_tools):
+        bullet = "  -" if nested else "-"
+        lines.append(f"{bullet} **{name}** — {value}")
     return "\n".join(lines)
 
 

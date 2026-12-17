@@ -225,8 +225,17 @@ both windows read it: the console builds its panel from it, and the document
 pane of the TUI carries `format_request_report` — the same rows as markdown —
 under the answer.  A label written twice is a label that drifts the day one of
 the two is changed.  The panel of the console is unchanged, byte for byte, and
-eight tests hold the report to its rows; the one that reads the document pane
+twelve tests hold the report to its rows; the one that reads the document pane
 of the TUI fails without the fix.
+
+The pane shows the report as a list, and not as a table of markdown — a table
+of `rich.markdown` is drawn with `box.SIMPLE`, so the vertical borders are gone
+and a row reads as one torn line; it needs a header the report does not have,
+so the empty header was drawn as three blank lines and a rule; and its cells
+would carry the icons of the panel, which are narrow code points with the
+variation selector `U+FE0F` — two cells for Rich, one for a terminal without
+the emoji presentation, which tears the frame of the pane.  The pane carries
+the words and no icons, one fact per line.
 
 #### The active project block of the prompt renders — and it never had
 
