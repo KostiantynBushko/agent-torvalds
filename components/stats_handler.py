@@ -18,7 +18,7 @@ import os
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from llama_index.core.callbacks.base import BaseCallbackHandler
 from llama_index.core.callbacks.schema import CBEventType, EventPayload
@@ -578,6 +578,95 @@ def bind_callback_manager(agent: Any, callback_manager: Optional[Any]) -> bool:
 
 
 # ---------------------------------------------------------------------------
+# The report of a request
+# ---------------------------------------------------------------------------
+
+
+def request_report_rows(
+    stats: RequestStats, show_tools: bool = True
+) -> List[Tuple[str, Optional[str]]]:
+    """The lines of the report of one request — the one list of them.
+
+    Two windows print this report: the console of the CLI agent, as a Rich
+    panel, and the document pane of the TUI, as a block of markdown.  A
+    label or a value written twice is a label that drifts the day one of
+    the two is changed, so both read the report from here.
+
+    A row whose value is ``None`` is a blank line of the panel: it
+    separates the count from the breakdown that follows it, and the
+    markdown renderer leaves it out.
+    """
+    rows: List[Tuple[str, Optional[str]]] = []
+
+    # Timing
+    rows.append((
+        "⏱️ Duration",
+        f"{stats.total_duration_ms / 1000:.2f}s ({stats.total_duration_ms:.0f}ms)",
+    ))
+
+    # LLM calls
+    rows.append(("🔁 LLM Calls", str(stats.llm_call_count)))
+    if STATS_VERBOSE and stats.llm_call_count > 0:
+        rows.append(("   └─ Avg per call", f"{stats.avg_llm_call_ms:.0f}ms"))
+
+    # Tokens
+    rows.append((
+        "🔢 Tokens",
+        f"total={stats.total_tokens} "
+        f"(📥{stats.total_prompt_tokens} 📤{stats.total_completion_tokens})",
+    ))
+    if STATS_VERBOSE:
+        rows.append(("", None))
+        rows.append(("   ├─ 📥 Prompt", str(stats.total_prompt_tokens)))
+        rows.append(("   └─ 📤 Completion", str(stats.total_completion_tokens)))
+
+    # Tools
+    if show_tools and stats.tool_calls:
+        tools = stats.tools_used
+        rows.append(("🔧 Tools", ", ".join(tools) if tools else "None"))
+        rows.append(("🛠️ Tool Calls", f"{len(stats.tool_calls)} invocations"))
+
+        if STATS_VERBOSE:
+            for tc in stats.tool_calls:
+                rows.append((f"   └─ {tc.tool_name}", f"{tc.duration_ms:.0f}ms"))
+
+    # Errors
+    if stats.errors:
+        rows.append(("⚠️ Errors", f"{len(stats.errors)}"))
+        if STATS_VERBOSE:
+            for err in stats.errors[:5]:
+                rows.append((
+                    "   └─",
+                    err[:60] + "..." if len(err) > 60 else err,
+                ))
+    elif STATS_VERBOSE:
+        rows.append(("⚠️ Errors", "0"))
+
+    return rows
+
+
+def format_request_report(stats: RequestStats, show_tools: bool = True) -> str:
+    """The report of one request as markdown, for a pane that shows text.
+
+    The CLI prints the report as a Rich panel; the document pane of the
+    TUI shows markdown, and a panel is not markdown.  The title and the
+    rows are the same, so the operator reads the same report in both
+    windows.
+    """
+    lines = [
+        f"**Request `{stats.request_id}`**",
+        "",
+        "| | |",
+        "|---|---|",
+    ]
+    for label, value in request_report_rows(stats, show_tools):
+        if value is None:
+            continue
+        lines.append(f"| {label} | {value} |")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
 # Stats renderer
 # ---------------------------------------------------------------------------
 
@@ -605,59 +694,11 @@ class StatsRenderer:
         table.add_column("Label", style="dim cyan")
         table.add_column("Value", style="bold white")
 
-        # Timing
-        table.add_row(
-            "⏱️ Duration",
-            f"{stats.total_duration_ms / 1000:.2f}s ({stats.total_duration_ms:.0f}ms)",
-        )
-
-        # LLM calls
-        table.add_row("🔁 LLM Calls", str(stats.llm_call_count))
-
-        if STATS_VERBOSE and stats.llm_call_count > 0:
-            table.add_row(
-                "   └─ Avg per call",
-                f"{stats.avg_llm_call_ms:.0f}ms",
-            )
-
-        # Tokens
-        table.add_row(
-            "🔢 Tokens",
-            f"total={stats.total_tokens} "
-            f"(📥{stats.total_prompt_tokens} 📤{stats.total_completion_tokens})",
-        )
-
-        if STATS_VERBOSE:
-            table.add_row("")
-            table.add_row("   ├─ 📥 Prompt", str(stats.total_prompt_tokens))
-            table.add_row("   └─ 📤 Completion", str(stats.total_completion_tokens))
-
-        # Tools
-        if show_tools and stats.tool_calls:
-            tools = stats.tools_used
-            table.add_row("🔧 Tools", ", ".join(tools) if tools else "None")
-            table.add_row(
-                "🛠️ Tool Calls",
-                f"{len(stats.tool_calls)} invocations",
-            )
-
-            if STATS_VERBOSE:
-                # Show per-tool timing
-                for tc in stats.tool_calls:
-                    table.add_row(
-                        f"   └─ {tc.tool_name}",
-                        f"{tc.duration_ms:.0f}ms",
-                    )
-
-        # Errors
-        if stats.errors:
-            table.add_row("⚠️ Errors", f"{len(stats.errors)}")
-            if STATS_VERBOSE:
-                for err in stats.errors[:5]:
-                    table.add_row("   └─", err[:60] + "..." if len(err) > 60 else err)
-        else:
-            if STATS_VERBOSE:
-                table.add_row("⚠️ Errors", "0")
+        for label, value in request_report_rows(stats, show_tools):
+            if value is None:
+                table.add_row(label)
+            else:
+                table.add_row(label, value)
 
         panel = Panel(
             table,

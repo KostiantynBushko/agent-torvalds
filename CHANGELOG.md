@@ -211,6 +211,23 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+#### The report of a request reached one window and not the other
+
+The console of `agent-torvalds.py` ends a request with the panel `Request
+<id>`: the duration, the calls, the tokens, the tools and the number of their
+invocations.  The TUI collected the same statistics, through the same
+`RequestStatsHandler`, and then handed them to the telemetry pane — a running
+counter of the session — and to the cache.  A run of the multi-window agent
+ended with the answer and nothing that said what it had cost.
+
+The report of a request is now one list of rows, `request_report_rows`, and
+both windows read it: the console builds its panel from it, and the document
+pane of the TUI carries `format_request_report` — the same rows as markdown —
+under the answer.  A label written twice is a label that drifts the day one of
+the two is changed.  The panel of the console is unchanged, byte for byte, and
+eight tests hold the report to its rows; the one that reads the document pane
+of the TUI fails without the fix.
+
 #### The active project block of the prompt renders — and it never had
 
 `PROJECT_CONTEXT_TEMPLATE` carried `${confidence:.2f}`, which

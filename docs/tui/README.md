@@ -119,6 +119,18 @@ pane that carries it whole is a pane that carries nothing else.
 The home of the operator is hidden in every argument of every tool — the
 path is shown the way a shell writes it, as `~/notes/todo.md`.
 
+## The report of a request
+
+A run ends with the report of the request, in the document pane and under the
+answer: the duration, the number of the calls, the tokens, the tools and the
+number of their invocations.  The console of `agent-torvalds.py` prints the
+same report as a panel under the rule of its answer, and both windows read it
+from one list of rows — they cannot say different things about the same run.
+
+The telemetry pane carries the counters of the session, and it is a picture of
+a moment; the report is the one request the operator made, and it stays in the
+document with the answer.
+
 ## The commands of the TUI
 
 The TUI is a command-driven interface: every command of the classic

@@ -1176,7 +1176,20 @@ class TuiApp:
             # on the screen: it was written while the operator watched
             # it.  The answer is complete, and the window of the pane
             # goes to the end of it.
-            self.state.set_markdown_content(response, answer_is_complete=True)
+            #
+            # The report of the request follows the answer.  The console
+            # of the CLI prints it under the rule of the answer, and the
+            # TUI showed only the counters of the run in the telemetry
+            # pane -- never the report of the request the operator made.
+            # Both read it from ``format_request_report``, so the two
+            # windows cannot say different things about the same run.
+            document = response
+            if stats:
+                from components.stats_handler import format_request_report
+
+                document = f"{response}\n\n{format_request_report(stats)}"
+
+            self.state.set_markdown_content(document, answer_is_complete=True)
 
             if stats:
                 self.state.update_telemetry_stats(stats)
