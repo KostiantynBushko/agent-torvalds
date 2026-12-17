@@ -211,6 +211,51 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+#### The report of a request stood under the answer as its last paragraph
+
+The report of the request follows the answer in the document pane, and a blank
+line was the whole of the separation between them.  On a long answer the title
+of the report read as the last paragraph of the answer: the operator asked for
+a line between the two, with a little air around it.
+
+The document of the pane is now the answer, a rule, and the report —
+`format_answer_with_report`, the one place that builds it, so the separator and
+its padding cannot be written twice.  The rule is drawn by markdown across the
+whole of the pane, the same way at two thirds of the width and in the full
+width of the body, and it carries **one blank line on either side**; the
+trailing blanks of the answer are cut before the rule is put in, so an answer
+that ends in blank lines does not push the rule away from itself.  The rule is
+not part of the report: the report of a request still opens with its title, and
+the twelve tests of its form are unchanged.  Four tests hold the rule, the
+padding on either side of it, the answer that ends in blanks, and the report
+that still carries no rule of its own.
+
+#### The report of a request reached one window and not the other
+
+The console of `agent-torvalds.py` ends a request with the panel `Request
+<id>`: the duration, the calls, the tokens, the tools and the number of their
+invocations.  The TUI collected the same statistics, through the same
+`RequestStatsHandler`, and then handed them to the telemetry pane — a running
+counter of the session — and to the cache.  A run of the multi-window agent
+ended with the answer and nothing that said what it had cost.
+
+The report of a request is now one list of rows, `request_report_rows`, and
+both windows read it: the console builds its panel from it, and the document
+pane of the TUI carries `format_request_report` — the same rows as markdown —
+under the answer.  A label written twice is a label that drifts the day one of
+the two is changed.  The panel of the console is unchanged, byte for byte, and
+twelve tests hold the report to its rows; the one that reads the document pane
+of the TUI fails without the fix.
+
+The pane shows the report as a list, and not as a table of markdown — a table
+of `rich.markdown` is drawn with `box.SIMPLE`, so the vertical borders are gone
+and a row reads as one torn line; it needs a header the report does not have,
+so the empty header was drawn as three blank lines and a rule; and its cells
+would carry the icons of the panel, which are narrow code points with the
+variation selector `U+FE0F` — two cells for Rich, one for a terminal without
+the emoji presentation, which tears the frame of the pane.  The pane carries
+the words and no icons, one fact per line.
+
 #### The active project block of the prompt renders — and it never had
 
 `PROJECT_CONTEXT_TEMPLATE` carried `${confidence:.2f}`, which
