@@ -211,6 +211,15 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+#### The active project block of the prompt renders — and it never had
+
+`PROJECT_CONTEXT_TEMPLATE` carried `${confidence:.2f}`, which
+`string.Template` cannot read, so `generate_prompt(question)` raised before
+printing a line; the substituting code formats the confidence now.  The block
+stays skipped too — nothing passes a question to `build_system_prompt()` yet;
+that is the change of `docs/proposals/project-aware-agent.md`.  Six tests,
+five failing without the fix.
+
 #### The sign-in printed its address to nobody
 
 The command the documentation gives the operator is
