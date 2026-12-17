@@ -18,7 +18,7 @@ project that has none.
 Two branches are permanent, and **neither receives a commit of its own**.
 
 * `main`, or `master` where the project says so — the most stable code,
-  release-ready at every commit.  A change reaches it through the merge of
+  ready to ship at every commit.  A change reaches it through the merge of
   a `release/` or `hotfix/` branch, and the merge is followed by a **tag**
   that names the version.  Direct commits are prohibited, and where the
   repository can enforce it, they are prohibited at the repository level.
@@ -26,13 +26,13 @@ Two branches are permanent, and **neither receives a commit of its own**.
   merge into it, so it moves between states of readiness and is not always
   whole.  Direct commits are prohibited here too.
 
-**`develop` never merges into `main`.**  What crosses is a release branch,
+**`develop` never merges into `main`.**  What crosses is a `release/` branch,
 and the tag on `main` is what marks the crossing.
 
 *The project with one permanent branch.*  A project that keeps no
 `develop` has nowhere else to integrate: its `feature/` and `bugfix/`
 branches go to `main` by pull request, and the tag is still what marks a
-release.  What does not change is the prohibition — the branch is reached
+version.  What does not change is the prohibition — the branch is reached
 by a reviewed merge, never by a commit.
 
 ## 2. The prefixes
@@ -44,32 +44,32 @@ description when the project issues one.
 | prefix | what it is | departs from | returns to |
 |---|---|---|---|
 | `feature/<short-description>` | new functionality | `develop` | `develop` |
-| `bugfix/<ticket-number>-<short-description>` | an error in the code under development or in a release | the branch that carries the buggy code | the branch it departed |
+| `bugfix/<ticket-number>-<short-description>` | an error in the code under development, or in a `release/` branch | the branch that carries the buggy code | the branch it departed |
 | `release/<version>` | preparing a version to ship | `develop` | `main` **and** `develop` |
 | `hotfix/<short-description>` | a serious error in the product | `main` | `main`, `develop`, and every active branch |
 | `support/<version>` | long-term support of a released version | the tag of that version | itself |
 
 **`release/`.**  On this branch, and only here: the critical errors that
 must be fixed before shipping, the documentation and the materials of the
-release, the resources it needs — build and packaging scripts, a prepared
+version, the resources it needs — build and packaging scripts, a prepared
 database — and the test run that says it meets its requirements.  A
-critical error found while the release is tested is fixed here.  When it is
+critical error found while the branch is tested is fixed here.  When it is
 ready, it is merged into `main` and into `develop`, tagged, and deleted.
 
-**`hotfix/`.**  For what cannot wait for the next release.  It departs from
+**`hotfix/`.**  For what cannot wait for the next version.  It departs from
 `main`, fixes the error, and is merged into `main`, into `develop` and into
-every active branch, so that the next release does not reintroduce it.
+every active branch, so that the next version does not reintroduce it.
 Then it is tagged and deleted.
 
 **`support/`.**  Only critical errors and vulnerabilities, never a new
 feature: the point is that a user who cannot or will not upgrade still runs
 something safe.  A `support/` branch is a version of the product in its own
-right, and the whole flow above runs inside it — its features, its releases,
-its hotfixes.
+right, and the whole flow above runs inside it — its features, its `release/`
+branches, its hotfixes.
 
 **`bugfix/`.**  The branch it departs from is the evidence in the report:
-a defect of the development version departs from `develop`, a defect found
-in a release departs from that `release/` branch, and a defect of production
+a defect of the development version departs from `develop`, a defect found in a
+`release/` branch departs from it, and a defect of production
 is a `hotfix/`, not a `bugfix/`.
 
 ## 3. Before the branch exists
@@ -138,8 +138,8 @@ untracked is read before it is added: the default answer is no.
 **A defect.**
 
 1. Take the version from the report, and with it the branch the fix departs
-   from: `develop` for the development version, the release branch for a
-   release, and `hotfix/` from `main` for production.
+   from: `develop` for the development version, the `release/` branch for a version
+   being shipped, and `hotfix/` from `main` for production.
 2. Fetch the branch, then `bugfix/<ticket-number>-<short-description>`.
 3. Commit the fix with the test that proves it, and the regression test the
    project needs.
