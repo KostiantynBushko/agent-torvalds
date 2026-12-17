@@ -43,6 +43,7 @@ Each module has its own README with the full reference:
 | Excel Toolkit | [toolkits/xlsx-toolkit/README.md](toolkits/xlsx-toolkit/README.md) |
 | Data Analysis Toolkit | [toolkits/data-analysis-toolkit/README.md](toolkits/data-analysis-toolkit/README.md) |
 | MCP Toolkit | [toolkits/mcp-toolkit/README.md](toolkits/mcp-toolkit/README.md) |
+| Project RAG Toolkit | [toolkits/project-rag-toolkit/README.md](toolkits/project-rag-toolkit/README.md) |
 
 The project documentation:
 
@@ -544,6 +545,36 @@ describe.  A plain `git clone` leaves the directory empty;
   optional, and its absence is the "off" state
 - See the [MCP Toolkit README](toolkits/mcp-toolkit/README.md) for the
   module reference
+
+### 21. Project RAG Toolkit (`toolkits/project-rag-toolkit/`)
+- The project made searchable as a module of its own — *which file* explains
+  or implements something, found by meaning instead of by a listing of every path
+- The engine is the [`RAG/`](RAG/) package: a corpus, a chunker of 1,000
+  characters with 100 of overlap, a manifest of content hashes, and an index
+  that is rebuilt incrementally, so a checkout embeds nothing and one edited
+  file costs one call
+- Two tools: `search_project` returns the chunks nearest a question, each
+  headed by `path:first-last`, and `project_index_status` says what the index
+  holds and how far it is from the project
+- `search_project` returns **locations and text**, never a written answer, so
+  the caller reads the file when the chunk is not enough and the answer can be
+  checked against the source
+- A stale index **still answers**, and says by how many files it is behind
+- Every failure of the engine — no index, Ollama down, another chunk size —
+  arrives to the caller as a **sentence with what to run about it**, never as
+  an exception: a caller that dies because an optional knowledge layer is
+  missing is a caller that made a knowledge layer into a dependency
+- The index is **off by default** (`TORVALDS_PROJECT_INDEX`), and the first
+  build is never done without being asked: thousands of embedding calls are not
+  spent silently.  An index that already exists is brought up to date at the
+  start of a session, which embeds nothing on a project that has not changed
+- **Not wired into the agent yet** — the ways in are `python -m RAG` (`build`,
+  `search`, `status`, `selftest`) and the toolkit's two tools, called directly;
+  `agent-torvalds.py`, `agent_tool_retriever.py` and `agent_tool_selection.py`
+  are untouched
+- See the
+  [Project RAG Toolkit README](toolkits/project-rag-toolkit/README.md) for
+  the two variables and the two decisions
 
 ## Key Features
 

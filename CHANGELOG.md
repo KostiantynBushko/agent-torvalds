@@ -6,6 +6,77 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+#### The RAG of a project
+
+- **The decision** — the retrieval of a project's code and documentation is a
+  package of its own, `RAG/`, and not a feature of the agent: importable without
+  `llama_index`, without `components` and without Ollama, and its suite runs
+  offline. A module that reads the global embedding model of the agent can never
+  be tested without the agent. The design is `docs/proposals/rag-module.md`.
+
+- **The corpus and the chunk** — what the project claims (`git ls-files`, or a
+  walk) minus an explicit policy, and every path left out is counted with its
+  reason. A chunk is a character window of 1,000 with 100 of overlap that ends at
+  a blank line, a newline or a space inside its final fifth, and it keeps the line
+  numbers: a chunk is a `path:first-last` pointer into a file, not a substitute.
+
+- **The manifest buys the second build** — the sha256 of every file's bytes and
+  the identity of every chunk, so a `touch` embeds nothing, a changed line embeds
+  the chunks of that one file, and a build carries the vector of every chunk whose
+  text is unchanged; a changed chunk size is `IndexIncompatible` rather than a
+  stale index. On this project: **77 embedded and 6,184 reused in 1.13 s**, and a
+  build over an unchanged tree embeds nothing, writes nothing and says
+  `untouched`.
+
+- **The three verbs, and the store behind them** — `build()` reads the corpus,
+  chunks it, embeds it and writes the index; `search()` embeds the question and
+  returns the k nearest chunks with a score; `status()` says what the index holds,
+  which files moved and why it is incompatible when it is. One truth, so the
+  operator and the agent agree on whether the index is usable. The store is the
+  matrix scanned whole — 5.2 ms a query — because an approximate index over six
+  thousand vectors is a dependency bought with nothing; `Store` is a protocol, so
+  a `pgvector` or LlamaIndex backend attaches behind it.
+
+- **The model and what it costs** — `nomic-embed-text` over Ollama's batch
+  endpoint, 768 dimensions, 64 texts to a request, and `EmbedderUnavailable`
+  naming the model and the address when the server is absent. No new dependency
+  came with it. A first build of this project: 381 files, 6,238 chunks, 6,194
+  calls in **97 requests** and **53.19 s**; one search **184.6 ms**.
+
+- **The accuracy, measured and published** — 4 of 10 questions found with one
+  retrieval, 7 of 10 in the top five, and the misses are named, not explained
+  away. `test_integration.py`, the only file with a model in it, asserts that 7 as
+  a floor: the score of the day, so it says "no worse", not "good".
+
+- **The toolkit and its boundary** — `toolkits/project-rag-toolkit/` offers
+  `search_project(query, k=3)` and `project_index_status()`: locations and text,
+  never a written answer, because prose that cannot be checked against the source
+  is not retrieval. The engine raises and never decides that a failure is
+  unimportant; the adapter decides, because an agent that dies for a missing
+  knowledge layer has turned it into a dependency — and an untyped failure is a
+  defect, not a sentence. Off by default: without `TORVALDS_PROJECT_INDEX=true`
+  there is no index, and no tool that can only answer "there is no index" reaches
+  a caller.
+
+- **The contract of testability** — six rules, each a test that fails when the
+  rule is lost: the import puts nothing of the agent in `sys.modules`; no offline
+  path opens a socket; no module-level state, and only `settings.py` reads the
+  environment; exact chunk counts on a fixture corpus; every path the tests write
+  is a parameter; and the suite runs alone, with no model and no database.
+
+- **The README of the engine** — `RAG/README.md`: what the package is, the four
+  commands and their exit codes, the corpus and the nine reasons a path is left
+  out of it, the chunk and the line numbers that make it a pointer, the four
+  files of an index and the rename that keeps a half-written one unreadable, the
+  settings, the typed failures and who decides about them. The numbers were in
+  the proposal and the interface was in the docstrings; there was no one page an
+  operator could read before the first build.
+
+- **Not wired into the agent** — the two tools are defined, tested and handed to
+  nobody: the orchestrator, the retriever and the tool selection are untouched.
+  Connecting them opens a question this change does not answer — whether retrieval
+  belongs in the prompt or behind the retriever.
+
 #### The agent reaches any MCP server
 
 - **The feature** — the agent can now drive any program that speaks

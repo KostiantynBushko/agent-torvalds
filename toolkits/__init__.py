@@ -21,6 +21,13 @@ Each toolkit package carries its own agent adapter **inside the package** -
 adapter is the only module of a toolkit that depends on LlamaIndex; the
 reusable library half around it does not.
 
+The project RAG toolkit (``toolkits/project-rag-toolkit/``) is the adapter of
+the ``RAG`` package at the root of the repository: its library half calls the
+engine and imports nothing of the agent, and its two tools -
+``search_project`` and ``project_index_status`` - are not given to the agent at
+all unless ``TORVALDS_PROJECT_INDEX`` is set.  Its README carries the two
+variables it owns and the two decisions it takes at the start of a session.
+
 --------------------------------------------------------------------------------
 Import aliases for the hyphenated toolkit directories
 --------------------------------------------------------------------------------
@@ -187,6 +194,7 @@ _ALIAS_NAMES = (
     "xlsx_toolkit",
     "data_analysis_toolkit",
     "mcp_toolkit",
+    "project_rag_toolkit",
 )
 
 #: The agent adapters of the toolkits, by module name.
@@ -224,6 +232,7 @@ _ADAPTER_MODULES = (
     "agent_xlsx_toolkit",
     "agent_data_analysis_toolkit",
     "agent_mcp_toolkit",
+    "agent_project_rag_toolkit",
 )
 
 #: The modules that are never published eagerly, whatever package they
@@ -327,6 +336,13 @@ _MCP_PACKAGE = "toolkits.mcp-toolkit"
 
 #: Dotted path of the valid-identifier alias registered in ``sys.modules``.
 _MCP_ALIAS = "toolkits.mcp_toolkit"
+
+
+#: Dotted path of the real (hyphenated) package directory.
+_PROJECT_RAG_PACKAGE = "toolkits.project-rag-toolkit"
+
+#: Dotted path of the valid-identifier alias registered in ``sys.modules``.
+_PROJECT_RAG_ALIAS = "toolkits.project_rag_toolkit"
 
 
 def _publish_submodules(real_dotted: str, alias_dotted: str, package) -> None:
@@ -454,6 +470,11 @@ if _data_analysis is not None:
 _mcp = _register_alias(_MCP_PACKAGE, _MCP_ALIAS)
 if _mcp is not None:
     mcp_toolkit = _mcp
+
+
+_project_rag = _register_alias(_PROJECT_RAG_PACKAGE, _PROJECT_RAG_ALIAS)
+if _project_rag is not None:
+    project_rag_toolkit = _project_rag
 
 
 #: The aliases that are actually available.  ``from toolkits import *`` must
