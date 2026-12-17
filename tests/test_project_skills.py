@@ -190,6 +190,10 @@ class TestTheSkillsOfTheProject(unittest.TestCase):
             for other in self.skills:
                 if other.name == skill.name:
                     continue
+                if other.name in PORTABLE_SKILLS:
+                    # A portable skill is there in every project, so naming
+                    # it costs this one nothing: it still travels.
+                    continue
                 pattern = re.compile(
                     rf"(?<![\w/]){re.escape(other.name)}(?![\w/-])"
                 )
