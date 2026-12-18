@@ -1,0 +1,219 @@
+# `core.web_search`
+
+The search of the web — the question, the engines, and the answer.
+
+The module asks one or more engines a question, and answers with a
+**ranked list of pages**: a title, an absolute URL, the words around the
+match, and the position.  It never fetches the page it points at and
+never summarises it — a result is a pointer, and reading is the work of
+the caller.
+
+It is a **plain Python library**: no LlamaIndex import, no agent
+framework, no third-party dependency.  The reference transport is the
+standard library, and the providers that ship with the module need no
+account and no key.  Any application can use it.
+
+## The interface
+
+```python
+from core.web_search import search
+
+response = search("searxng json format", limit=5)
+
+for result in response:
+    print(result.rank, result.title, result.url)
+
+print(response.providers)          # the engines that answered
+print(response.failed)             # the engines that did not
+print(response.warnings)           # and why
+print(response.duplicates_removed) # the pages that were already there
+print(response.elapsed_ms)         # what it cost
+print(response.cached)             # whether the wire was spared
+```
+
+A caller that searches more than once builds an engine of its own — the
+cache of a search belongs to the engine that made it:
+
+```python
+from core.web_search import SearchQuery, default_engine
+
+engine = default_engine()               # DuckDuckGo, Wikipedia, and
+                                        # SearXNG when it is configured
+engine.search("a question")
+engine.search(SearchQuery(text="a question", limit=20, language="de"))
+```
+
+An engine of the caller's own:
+
+```python
+from core.web_search import DuckDuckGoProvider, WebSearchEngine
+
+engine = WebSearchEngine([DuckDuckGoProvider()])
+```
+
+| Member | What it does |
+|---|---|
+| `search(text, limit=10, ...)` | one search with a fresh default engine |
+| `default_engine(...)` | the engine that ships with the module |
+| `WebSearchEngine(providers, ...)` | an engine over the given providers |
+| `ResultCache(ttl, max_entries)` | the memory of an engine |
+
+The providers are asked **at the same time**, so a search costs the
+slowest of them and not the sum of them.
+
+## The response
+
+| Field | What it is |
+|---|---|
+| `query` | the question, with the limit the engine applied |
+| `results` | the results, ranked from 1; iterating a response iterates them |
+| `providers` | the engines that answered, in the order they were asked |
+| `failed` | the engines that did not answer |
+| `warnings` | one line per failure, naming the engine and the reason |
+| `duplicates_removed` | how many results pointed at a page already in the list |
+| `elapsed_ms` | how long the answer took |
+| `cached` | whether the answer came out of the cache |
+| `truncated` | whether results were dropped to honour the limit |
+| `ok` | whether at least one engine answered |
+
+## The rules
+
+These are the semantics, and they are the reason the interface looks the
+way it does.
+
+1. **The order of the providers is the order of the answer.**  The
+   scores of two engines measure two different things and are never
+   compared — a merge that sorted by them would rank a weak result of a
+   strict engine above a good result of a lenient one.  Within one
+   engine, the order of the engine is kept.
+2. **A score is the one the engine gave, or `None`.**  The module never
+   invents a relevance.
+3. **One engine failing is a search with fewer results.**  The failure
+   is named in `failed` and explained in `warnings`, and the search goes
+   on.  `SearchError` is raised only when **no** engine answered, so a
+   response is always the answer of at least one engine, and an empty
+   list of results never means two different things.
+4. **An empty answer is an answer.**  Every engine answering *nothing
+   matched* is a response with no results and `ok` true.
+5. **A page two engines found is one result.**  The URL is canonicalised
+   first, so the tracking parameters of an engine do not make one page
+   into two.  Which copy survives is the one of the higher-ranked
+   engine.
+6. **A result carries a URL a reader can follow.**  The redirect wrapper
+   of the engine is unwrapped, the relative link is resolved, the
+   tracking parameters are dropped, and a `mailto:` is not a result.
+7. **The text is text.**  No markup and no entity reaches a caller: what
+   an engine returns as HTML is cleaned before it is reported.
+8. **The cache is on by default, and it is small.**  Five minutes and
+   128 questions in `default_engine`; an answer is served with
+   `cached = True`.  A stale answer is dropped, not served.
+9. **The logging is DEBUG, and it is never configured.**  The module adds
+   no handler and sets no level; the application decides both.
+
+## The providers
+
+| Provider | Engine | Key | What it answers |
+|---|---|---|---|
+| `duckduckgo` | DuckDuckGo, HTML endpoint | none | the general web |
+| `wikipedia` | MediaWiki API | none | one language of the encyclopedia |
+| `searxng` | a SearXNG instance | none | the engines that instance aggregates |
+
+The DuckDuckGo provider reads the **HTML endpoint**, not an API: there is
+no contract and no version, and the day the markup changes its parser is
+what changes.  That is the price of a search that works on a machine
+with no account.
+
+**A datacenter address is refused.**  Measured on 2026-12-18: the
+`html` endpoint, its `lite` sibling, and both `GET` and `POST` answered
+**HTTP 202** with a puzzle — *select all squares containing a duck* —
+from a server address, while the API of Wikipedia answered normally from
+the same machine.  The provider reports that page as a **refusal** and
+never as a search that found nothing: the engine did not say the web has
+no answer, it said it does not know whether the caller is a person.
+From a residential address the endpoint answers results, which is where
+an agent usually runs.
+
+The Wikipedia provider is the counterweight — a documented API that
+answers JSON — and it is narrow on purpose: one language, one site.
+
+## The configuration
+
+The module owns one variable, and reads it **when the engine is built**,
+not when the module is imported:
+
+| Variable | What it is |
+|---|---|
+| `TORVALDS_SEARXNG_URL` | the base URL of a SearXNG instance, such as `http://127.0.0.1:8080` |
+
+Nothing else is configured.  Without the variable the SearXNG provider
+is **not in the list** — an address is the operator's, and a guess would
+send the questions of the agent to a machine nobody chose.
+
+A SearXNG instance answers `format=json` only when its own settings allow
+it; a default installation does not.  In `settings.yml` of the instance:
+
+```yaml
+search:
+  formats:
+    - html
+    - json
+```
+
+A refusal is reported as the failure it is — `the answer is not JSON` —
+and never as a search that found nothing.
+
+## The failure
+
+| Error | Where it comes from | What it means |
+|---|---|---|
+| `ValueError` | `SearchQuery` | an empty question, or a limit outside 1–50 |
+| `ProviderError` | a provider | one engine could not answer |
+| `TransportError` | the transport | the wire carried no answer |
+| `SearchError` | the engine | no engine answered at all |
+
+A provider never raises anything but `ProviderError`, and it names
+itself in it.  An **untyped** failure of a provider is a defect of that
+provider: the engine catches it, names the type of the error in the
+warning, and keeps the search alive — a search that dies for one broken
+engine has turned it into a dependency.
+
+## Adding an engine
+
+A provider is a shape, not a base class:
+
+```python
+from core.web_search import RawResult, SearchQuery, ProviderError
+
+
+class MyEngine:
+    name = "my-engine"
+
+    def __init__(self, transport):
+        self._transport = transport
+
+    def search(self, query: SearchQuery):
+        answer = self._transport.get("https://api.example.org/search",
+                                     params={"q": query.text})
+        if not answer.ok:
+            raise ProviderError(self.name, f"HTTP {answer.status}")
+        return [RawResult(title=item["title"], url=item["url"])
+                for item in answer.json()]
+```
+
+Then `WebSearchEngine([DuckDuckGoProvider(), MyEngine(transport)])`, with
+the new engine wherever its position in the answer belongs.
+
+An engine that needs a key is a class of its own, and the key belongs
+where the key belongs — the environment of the application, or the
+configuration of the toolkit that wraps this module, never this file.
+
+## The tests
+
+```bash
+python -m pytest core/web_search/tests
+```
+
+The suite opens **no connection** and waits for nothing: the transport is
+a table of answers (`tests/fixtures.py::StubTransport`), a provider is a
+list of results, and the time is a function the test holds.  A recorded
+answer is a fixture, and a parser is proven against it.

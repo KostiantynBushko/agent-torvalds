@@ -6,6 +6,69 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+#### The web search engine
+
+- **The decision** - the search of the web is a module of the core,
+  `core/web_search/`, and not a toolkit: a plain library that knows nothing of
+  the agent, imports no framework and brings no dependency. The transport is the
+  standard library, and the three engines it ships with need no account and no
+  key - a search that requires a paid API to be written is a search that cannot
+  be tested on the machine it runs on. The design is `core/web_search/README.md`.
+
+- **The seam, twice** - `SearchProvider` is what an engine has to answer: a
+  name, and a search that returns raw facts. `HttpTransport` is what a provider
+  needs of the wire, and it is the reason the three parsers are proven against
+  recorded answers: the suite opens no connection and waits for nothing, and an
+  engine in another package attaches without importing the core.
+
+- **The order is the contract** - the providers are asked at the same time and
+  merged in the order they were given, because the score of one engine and the
+  score of another measure different things; a result carries the score of its
+  own provider or `None`, never a number the module made up. One engine failing
+  is a search with fewer results, named in `failed` and explained in
+  `warnings`; `SearchError` is raised only when no engine answered, so an empty
+  list of results never means two different things. An untyped failure of a
+  provider is caught and named with its type, because a search that dies for one
+  broken engine has turned it into a dependency.
+
+- **A page is one page** - the URL is canonicalised before the merge: the
+  redirect wrapper of the engine is unwrapped, the tracking parameters and the
+  fragment are dropped, the relative link is resolved, and a `mailto:` is not a
+  result. What survives is the copy of the higher-ranked engine, and the count of
+  what was dropped is reported instead of hidden.
+
+- **The cache is on by default, and the rate limit is not** - five minutes and
+  128 questions, a stale answer dropped rather than served, and the second ask of
+  a question costs no request. The spacing of the requests of one provider is a
+  parameter that defaults to zero, because a library that waits without being
+  told to is a library that surprises.
+
+- **The three engines** - DuckDuckGo reads the HTML endpoint: no contract, no
+  version, no key, and its parser is what changes when the markup does.
+  Wikipedia reads the MediaWiki API of one language, which is the documented
+  answer and the honest counterweight to a page that has to be parsed. SearXNG
+  reads an instance of the operator's own, configured through
+  `TORVALDS_SEARXNG_URL` at the moment the engine is built and never guessed: an
+  address nobody stated is a machine nobody chose. A refusal of the JSON format
+  is reported as the failure it is, not as a search that found nothing.
+
+- **A datacenter address is refused, and the refusal is named** - measured on
+  2026-12-18: the `html` endpoint of DuckDuckGo, its `lite` sibling, `GET` and
+  `POST` alike, answered **HTTP 202** with a bot puzzle while the API of
+  Wikipedia answered normally from the same machine. The provider recognises
+  the challenge and reports a refusal - *the search was refused, not answered
+  with nothing* - because the engine did not say the web has no answer, it said
+  it does not know whether the caller is a person. The distinction is what keeps
+  the response of a search worth reading when an engine is silent.
+
+- **The tests** - 160 of them, in 0.15 s, over a transport that is a table of
+  answers: the result page of DuckDuckGo, the JSON of the two APIs, the failure
+  of the wire, the challenge served with 202, the page two engines both found,
+  the provider that raises something it never should, and the log that must stay
+  under DEBUG. `core/web_search/tests` is in `testpaths`, and
+  `tests/test_no_stray_test_files.py` names it too - a suite that pytest does not
+  collect is a suite the gate cannot see.
+
 #### The RAG of a project
 
 - **The decision** — the retrieval of a project's code and documentation is a
