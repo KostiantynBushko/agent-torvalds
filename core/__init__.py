@@ -14,6 +14,10 @@ The first module of the core is :mod:`core.proc`: the reader of the
 process tree of the agent, the CPU and the memory it costs, and the
 machine it runs on.
 
+The second is :mod:`core.web_search`: the search of the web, the
+providers that answer it, the transport they read and the two seams a
+new engine attaches to.
+
 Category: Core
-Retriever Keywords: core, runtime, library, process, telemetry
+Retriever Keywords: core, runtime, library, process, telemetry, search
 """
