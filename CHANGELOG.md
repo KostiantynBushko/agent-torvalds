@@ -61,11 +61,32 @@ All notable changes to this project are documented in this file.
   it does not know whether the caller is a person. The distinction is what keeps
   the response of a search worth reading when an engine is silent.
 
-- **The tests** - 160 of them, in 0.15 s, over a transport that is a table of
+- **The settings, and the file they live in** - the search is configured through
+  the `[web_search]` table of `~/.config/torvalds/config.toml`, which the
+  application already owned: `providers`, `searxng_url` and
+  `wikipedia_language`, written into the template that `--write-default-config`
+  produces and reported with its source by `\config`. The configuration is
+  **optional** - no file and no variable asks DuckDuckGo and Wikipedia - and the
+  file sits under the environment variables, so an operator who has
+  `TORVALDS_SEARXNG_URL` in a shell profile keeps the engine the module had
+  before the file existed. The core reads **no file**: `WebSearchConfig` takes
+  the three values from anything that answers `get`, and `engine_from_config`
+  builds the engine, so the search stays a library and the application keeps its
+  settings. A value that cannot be used is refused by the key it was written
+  under and never repaired silently: an engine that does not exist, an empty
+  list, a repeated name, an address without a scheme, a language that is not a
+  code. `default_engine` now delegates to the same builder, so the rule about
+  the address exists once instead of twice. The gate stays green: 0 new
+  failures, 4,762 passed.
+
+- **The tests** - 201 of them, in 0.20 s, over a transport that is a table of
   answers: the result page of DuckDuckGo, the JSON of the two APIs, the failure
   of the wire, the challenge served with 202, the page two engines both found,
-  the provider that raises something it never should, and the log that must stay
-  under DEBUG. `core/web_search/tests` is in `testpaths`, and
+  the provider that raises something it never should, the log that must stay
+  under DEBUG, and the settings - the defaults of an installation with no file,
+  the order the file gives, the refusal of every value that cannot be used, and
+  the join from the real `components.config.Config` to the engine that the file
+  describes. `core/web_search/tests` is in `testpaths`, and
   `tests/test_no_stray_test_files.py` names it too - a suite that pytest does not
   collect is a suite the gate cannot see.
 

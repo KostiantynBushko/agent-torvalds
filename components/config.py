@@ -425,6 +425,22 @@ SETTINGS: tuple[Setting, ...] = (
             2000, KIND_INTEGER,
             "How many tokens the body of a skill may take when it is loaded."),
 
+    # -- the web search ---------------------------------------------------
+    Setting("web_search.providers", "TORVALDS_WEB_SEARCH_PROVIDERS",
+            None, KIND_STRING,
+            "The engines the search asks, in the order their results are "
+            "ranked, separated by a comma.  Left empty it asks duckduckgo "
+            "and wikipedia, and adds searxng when its address is given.  "
+            "The known ones are duckduckgo, searxng and wikipedia.",
+            example="duckduckgo,wikipedia"),
+    Setting("web_search.searxng_url", "TORVALDS_SEARXNG_URL",
+            "", KIND_STRING,
+            "The base URL of a SearXNG instance.  No instance is guessed, "
+            "so the engine is not asked while this is empty.",
+            example="http://127.0.0.1:8888"),
+    Setting("web_search.wikipedia_language", None, "en", KIND_STRING,
+            "The language of Wikipedia, as a code such as \"de\"."),
+
     # -- the human in the loop -------------------------------------------
     Setting("hitl.enabled", "TORVALDS_HITL_ENABLED",
             True, KIND_BOOLEAN,

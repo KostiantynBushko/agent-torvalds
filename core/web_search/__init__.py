@@ -72,6 +72,17 @@ from .model import DEFAULT_LIMIT, MAX_LIMIT, SearchQuery, SearchResponse, Search
 from .normalize import canonical_url, clean_text, strip_tags, unwrap_redirect
 from .provider import ProviderError, RawResult, SearchProvider
 from .providers.duckduckgo import DuckDuckGoProvider
+from .config import (
+    DEFAULT_LANGUAGE,
+    DEFAULT_PROVIDERS,
+    KEY_LANGUAGE,
+    KEY_PROVIDERS,
+    KEY_SEARXNG_URL,
+    KNOWN_PROVIDERS,
+    WebSearchConfig,
+    WebSearchConfigError,
+    engine_from_config,
+)
 from .providers.searxng import ENDPOINT_ENVIRONMENT_VARIABLE, SearXNGProvider
 from .providers.wikipedia import WikipediaProvider
 from .transport import (
@@ -90,9 +101,15 @@ __all__ = [
     "DEFAULT_MAX_ENTRIES",
     "DEFAULT_TIMEOUT",
     "DEFAULT_TTL",
+    "DEFAULT_LANGUAGE",
+    "DEFAULT_PROVIDERS",
     "DuckDuckGoProvider",
     "ENDPOINT_ENVIRONMENT_VARIABLE",
     "HttpResponse",
+    "KEY_LANGUAGE",
+    "KEY_PROVIDERS",
+    "KEY_SEARXNG_URL",
+    "KNOWN_PROVIDERS",
     "HttpTransport",
     "MAX_LIMIT",
     "ProviderError",
@@ -105,12 +122,15 @@ __all__ = [
     "SearchResult",
     "SearXNGProvider",
     "TransportError",
+    "WebSearchConfigError",
+    "WebSearchConfig",
     "UrllibTransport",
     "WebSearchEngine",
     "WikipediaProvider",
     "canonical_url",
     "clean_text",
     "default_engine",
+    "engine_from_config",
     "search",
     "strip_tags",
     "unwrap_redirect",
@@ -152,29 +172,16 @@ def default_engine(
         The engine, with the providers in the order their results are
         ranked: DuckDuckGo, Wikipedia, SearXNG.
     """
-    shared_transport = (
-        transport if transport is not None else UrllibTransport()
-    )
     endpoint = (
         searxng_endpoint
         if searxng_endpoint is not None
         else os.environ.get(ENDPOINT_ENVIRONMENT_VARIABLE, "")
     )
-    providers: list = [
-        DuckDuckGoProvider(transport=shared_transport, timeout=timeout),
-        WikipediaProvider(transport=shared_transport, timeout=timeout),
-    ]
-    if endpoint.strip():
-        providers.append(
-            SearXNGProvider(
-                endpoint=endpoint,
-                transport=shared_transport,
-                timeout=timeout,
-            )
-        )
-    return WebSearchEngine(
-        providers,
-        cache=cache if cache is not None else ResultCache(),
+    return engine_from_config(
+        WebSearchConfig.from_values(searxng_url=endpoint),
+        transport=transport,
+        cache=cache,
+        timeout=timeout,
     )
 
 

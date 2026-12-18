@@ -136,6 +136,44 @@ an agent usually runs.
 The Wikipedia provider is the counterweight — a documented API that
 answers JSON — and it is narrow on purpose: one language, one site.
 
+## The settings
+
+The search is configured, and the configuration is **optional**: no file
+and no variable is a working installation that asks DuckDuckGo and
+Wikipedia.
+
+The file belongs to the **application**. `components/config.py` owns its
+location, the precedence of the four layers — flag, environment
+variable, file, default — and the provenance that `\\config` prints.
+The core reads **no file**: it takes three values from anything that
+answers `get` with a dotted key, which is what
+`WebSearchConfig.from_config` does, and builds the engine.
+
+    [web_search]
+    providers = "duckduckgo,wikipedia"
+    searxng_url = ""
+    wikipedia_language = "en"
+
+| key | default | what it does |
+|---|---|---|
+| `providers` | the default list | the engines, in the order their results are ranked |
+| `searxng_url` | empty | the base URL of an instance; no instance is ever guessed |
+| `wikipedia_language` | `en` | the language of the encyclopedia |
+
+**The default list follows the address.** Left empty, `providers` means
+DuckDuckGo then Wikipedia, and a stated `searxng_url` — in the file or
+in `TORVALDS_SEARXNG_URL` — adds the instance to it. A list that *is*
+written is taken exactly as it stands, and then `searxng` needs an
+address. The distinction matters because the address was the only
+setting this module had before the file existed, and a file must not
+take it away from the operator who has one.
+
+**A value that cannot be used is refused, not repaired**: an engine that
+does not exist, an empty list, a repeated name, an address without
+`http://`, a language that is not a code. `WebSearchConfigError` names
+the key of the file, because a typo repaired silently is a search of a
+different engine.
+
 ## The configuration
 
 The module owns one variable, and reads it **when the engine is built**,
