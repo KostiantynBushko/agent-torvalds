@@ -92,95 +92,32 @@ All notable changes to this project are documented in this file.
 
 #### The web browser module — the package, dark
 
-- **The decision** — the page the search finds is read by a second module of
-  the core, `core/web_browser/`, and not by a function inside the search. The
-  search is URL-less by design: its result is a pointer, and it never fetches
-  the page. This is the module that begins at the pointer, and its contract is
-  *browsing* — a page in, a numbered set of things to act on out — even though
-  the only implementation today is a static read: one HTTP request, one parse,
-  no JavaScript. The module is named for the contract and not for the
-  mechanism, because the mechanism is the part that is expected to be replaced,
-  and a package renamed after its first implementation is a package every later
-  change has to chase. The design is `docs/proposals/web_browser_module.md`.
+- **The decision** — the page the search finds is read by `core/web_browser/`,
+  a second module of the core, not by the search, which returns a pointer
+  and never fetches. The contract is *browsing*; today it is a static read.
+  The design is `docs/proposals/web_browser_module.md`.
 
-- **The seam is the whole design** — `Fetcher` is one method: a URL in, a
-  `FetchedPage` out, and a `FetchedPage` is the *bytes* of a page and the facts
-  about the request that carried them, never the interpretation of them. The
-  interpretation is `PageView`, and it does not know who produced the HTML.
-  That is why the split is `fetch` / `parse` and not one `read_page()`
-  function: `trafilatura` and `lxml` do not care who produced the HTML, so the
-  parse layer, its fixtures and its tests are the asset both the scraper and
-  the browser inherit.
+- **The seam** — `Fetcher` takes a URL and returns a `FetchedPage`: the *bytes*
+  of a page and the facts of the request, never their interpretation. That is
+  `PageView`, which does not know who produced the HTML, so the split is
+  `fetch` / `parse`. Targets are numbered from one, unique by canonical URL;
+  `kind` is a string, so a button is a new value.
 
-- **The numbered protocol is fixed before the page is shaped** — a page exposes
-  targets numbered from one, in document order, unique by canonical URL; an
-  action takes an id. Today `kind` is always `"link"`; it is a string and not a
-  link-only type, so a button or a field is a new *value* of the protocol and
-  not a new protocol. `follow(3)` means the same thing on the day it means
-  "click 3", and the difference lives below the protocol.
+- **The egress policy checks where the connection is made** — `http` and
+  `https` only; loopback, private and reserved addresses refused after
+  resolution. The connector connects to the validated address, and every
+  redirect hop is rechecked. A refusal is a typed failure that says what
+  was got, a suspicion is a warning, the budget is characters, not tokens.
 
-- **The egress policy is its own layer, and it checks where the connection is
-  made** — `http` and `https` only; loopback, private, link-local, unique-local,
-  multicast, unspecified, reserved and site-local refused after resolution,
-  IPv4 and IPv6, including an IPv4 address written the IPv6 way. Checking the
-  URL string catches neither of the two classic bypasses, so the policy hands
-  back the address it validated and the connector connects to **that address** —
-  the certificate is still checked against the name — and every redirect hop is
-  a new hop, resolved and checked again. The metadata endpoint of a cloud
-  machine and the loopback port the model server listens on are both refused,
-  and a redirect to either is refused too.
+- **Nothing the page declares is obeyed** — the XML declaration and the
+  document type declaration, internal subset included, are removed before
+  either reader sees the text. The floor is `lxml>=6.2.1`: CVE-2026-41066 is an
+  XXE in the default configuration.
 
-- **A refusal names the thing that is wrong** — `BadScheme`, `PrivateAddress`,
-  `NonHtmlContent`, `TooLarge`, `RedirectLoop`, `HttpError`, `NeedsJavaScript`,
-  `StaleTarget`, `BudgetExhausted`, `Timeout`, one base class, and a message
-  that says what was got instead of what was wanted. A model that reads *"the
-  answer is application/pdf, not HTML"* has learned in one line what a refusal
-  that says only "error" costs it a turn to discover.
-
-- **A suspicion is a warning; a fact is a refusal** — a page that looks like a
-  JavaScript shell but carried some text keeps the text and gains a warning,
-  because a wrong hard refusal hides what was there. A page with an empty body,
-  or an application shell with no text in it, is refused as
-  `NeedsJavaScript` — the model is told it could not read the page, rather than
-  shown an empty one. The text is Markdown with its headings, lists, tables and
-  links; the character budget is characters and not tokens, because the module
-  cannot know the tokenizer behind it and a module that guesses is wrong after
-  the next model swap.
-
-- **The dependency arrives on its own** — `trafilatura` and `lxml` +
-  `cssselect`, which is one native tree (libxml2) and not two, and the lock is
-  re-recorded with it. Declared, pinned and baselined separately from the
-  parser work, because a dependency-induced failure mixed into the parsing
-  change is indistinguishable from a parsing bug. The two parsers are imported
-  inside the call that reads a page: importing the package loads neither.
-
-- **Nothing the page declares is obeyed** — a page is untrusted input, and
-  the prolog is where an untrusted document asks a parser for something: an
-  XML declaration, and a document type declaration whose internal subset is
-  where an entity is defined. Both are removed before either reader sees the
-  text, so nothing a page declares can reach a file or a socket, and the
-  furniture of the subset cannot reach the model's context either. The
-  removal is the mitigation and not a setting of a parser, because the parser
-  behind the page is `lxml`'s HTML parser today and another one tomorrow; the
-  fixture is the payload of Snyk's lesson on XXE — an entity that names a
-  local file and is asked for in the text — and five tests hold that it is
-  never resolved and never carried into the text. The floor of the dependency
-  moves with it: `lxml>=6.2.1` and not `>=5.0`, because CVE-2026-41066
-  (GHSA-vfmq-68hx-4jfw) is an XXE in the default configuration of
-  `iterparse()` and `ETCompatXMLParser()`, fixed in 6.1.0, and `trafilatura`
-  2.4 already asks for 6.1.3. The oldest version that installs is not the
-  oldest version that is safe, and the floor now states the safe one.
-
-- **The tests** — 175 of them, in 0.5 s, and no test opens a socket or asks a
-  name server: the pages are saved HTML, the resolver is a table, the connector
-  answers from a dictionary. The suite is held to its own rules from outside the
-  package — a fresh interpreter imports it with `socket.create_connection`
-  replaced by a raiser and finds no parser loaded, and a fetched page is read
-  with the network blocked. The pinning of the socket is tested at the level
-  where it happens: a plain connection is asked for the validated address, and
-  an HTTPS one is asked for the address *and* the name. `core/web_browser/tests`
-  is in `testpaths`, and `tests/test_no_stray_test_files.py` names it too. The
-  gate stays green: 0 new failures, 4,932 passed.
+- **The dependency and the tests** — `trafilatura` and `lxml` + `cssselect`,
+  the parsers imported inside the read, silently. 176 tests in 0.6 s, no
+  socket, no name server; `core/web_browser/tests` is in `testpaths`; the gate
+  stays green, 0 new failures.
 
 #### The RAG of a project
 
