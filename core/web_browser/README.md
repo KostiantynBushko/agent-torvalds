@@ -11,7 +11,7 @@ without an agent framework can use it.
 ```python
 from core.web_browser import read_page, BrowserError
 
-view = read_page("https://example.com/article")
+view = read_page("https://example.com/")
 
 view.title        # the page's heading, as text
 view.text         # Markdown: headings, lists, tables, links
@@ -29,6 +29,70 @@ try:
 except BrowserError as refusal:
     print(refusal)   # "the answer is application/pdf, not HTML"
 ```
+
+## Running it in a Python shell
+
+The two examples above run as they stand — from a shell started in the
+**repository root**, the directory that holds `core/`, `requirements.txt`
+and `agent-torvalds.py`.  Nothing has to be installed into the
+interpreter: `python` puts its working directory on `sys.path`, and
+`core/` is in that directory.
+
+```bash
+# from the repository root
+source .venv/bin/activate      # Windows: .venv\Scripts\activate
+python
+```
+
+```
+>>> from core.web_browser import read_page, BrowserError
+>>> view = read_page("https://code.claude.com/docs/en/quickstart")
+>>> view.title
+'Quickstart'
+>>> len(view.targets)          # numbered from 1, per page
+69
+>>> view.truncated             # was the text cut by the character budget
+False
+>>> view.warnings              # what failed without being fatal
+()
+>>> exit()
+```
+
+Those numbers belong to the page, not to the module: another URL gives
+another set.  Without activating anything, the same run is one command
+with the interpreter spelled out:
+
+```bash
+.venv/bin/python -c "from core.web_browser import read_page; print(read_page('https://example.com/').title)"
+```
+
+### Three things that go wrong at the prompt
+
+**`SyntaxError: invalid syntax` on `view read_page(...)`.**  Python has no
+`view` statement, and `>>>` is the plain CPython shell.  `view` is the
+name the examples happen to give the result, so it needs the assignment:
+
+```python
+view = read_page("https://example.com/")   # correct
+```
+
+**`ModuleNotFoundError: No module named 'core'`.**  The interpreter was
+started outside the repository root, so the `core/` package is not on
+`sys.path`.  Either `cd` to the root first, or name the root explicitly:
+
+```bash
+PYTHONPATH=/path/to/agent-torvalds .venv/bin/python
+```
+
+**`DependencyWarning: SOCKS support in urllib3 requires ... PySocks`.**
+Harmless, and it does **not** mean a proxy is configured: this module
+fetches with the standard library (`http.client` and `socket`) and never
+imports `urllib3`.  The parser is imported on the *first* `read_page`
+call rather than at import — importing the package opens nothing — and
+`trafilatura` pulls in `urllib3.contrib.socks` on its way, where urllib3
+warns once that its optional SOCKS extra is absent.  The page is still
+returned, and the message is printed once per interpreter, before the
+first result.
 
 ## The shape
 

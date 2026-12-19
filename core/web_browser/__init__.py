@@ -16,7 +16,7 @@ The interface:
 
     from core.web_browser import read_page, BrowserError
 
-    view = read_page("https://example.com/article")
+    view = read_page("https://example.com/")
 
     print(view.title)
     print(view.text)                  # Markdown
