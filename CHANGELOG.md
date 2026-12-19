@@ -154,7 +154,24 @@ All notable changes to this project are documented in this file.
   change is indistinguishable from a parsing bug. The two parsers are imported
   inside the call that reads a page: importing the package loads neither.
 
-- **The tests** — 170 of them, in 0.5 s, and no test opens a socket or asks a
+- **Nothing the page declares is obeyed** — a page is untrusted input, and
+  the prolog is where an untrusted document asks a parser for something: an
+  XML declaration, and a document type declaration whose internal subset is
+  where an entity is defined. Both are removed before either reader sees the
+  text, so nothing a page declares can reach a file or a socket, and the
+  furniture of the subset cannot reach the model's context either. The
+  removal is the mitigation and not a setting of a parser, because the parser
+  behind the page is `lxml`'s HTML parser today and another one tomorrow; the
+  fixture is the payload of Snyk's lesson on XXE — an entity that names a
+  local file and is asked for in the text — and five tests hold that it is
+  never resolved and never carried into the text. The floor of the dependency
+  moves with it: `lxml>=6.2.1` and not `>=5.0`, because CVE-2026-41066
+  (GHSA-vfmq-68hx-4jfw) is an XXE in the default configuration of
+  `iterparse()` and `ETCompatXMLParser()`, fixed in 6.1.0, and `trafilatura`
+  2.4 already asks for 6.1.3. The oldest version that installs is not the
+  oldest version that is safe, and the floor now states the safe one.
+
+- **The tests** — 175 of them, in 0.5 s, and no test opens a socket or asks a
   name server: the pages are saved HTML, the resolver is a table, the connector
   answers from a dictionary. The suite is held to its own rules from outside the
   package — a fresh interpreter imports it with `socket.create_connection`

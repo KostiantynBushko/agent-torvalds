@@ -199,7 +199,7 @@ rendering backend is a separate PR, and it earns its own proposal:
 python -m pytest core/web_browser/tests -q
 ```
 
-170 tests, half a second, and no test opens a socket or asks a name
+175 tests, half a second, and no test opens a socket or asks a name
 server: the pages are saved HTML, the resolver is a table, and the
 connector answers from a dictionary.  Two rules are held from outside the
 package — a fresh interpreter imports it with `socket.create_connection`

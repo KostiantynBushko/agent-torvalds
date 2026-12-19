@@ -93,6 +93,22 @@ BROKEN_HTML = b"""<html><body><p>An unclosed paragraph and a div
 <div><a href="/somewhere">a link</a><p>and more text that was never closed
 """
 
+#: A page that declares an external entity pointing at a local file and asks
+#: for it in its text - the payload of the XXE lesson, and the reason the
+#: prolog is not read.  Nothing here may come back as anything but the text
+#: it is written in: the declaration is not interpreted, and an entity
+#: reference in HTML is text.
+XXE_HTML = b"""<?xml version="1.0" encoding="ISO-8859-1"?>
+<!DOCTYPE favourites [ <!ENTITY xxe SYSTEM "file:///etc/passwd" > ]>
+<html><head><title>Oliver's Oils</title></head><body>
+<h1>Favourites</h1>
+<p>Your favourites are listed below, and the shop remembers them for the
+next time you come back to it, which is the whole of the feature. The
+saved selection was &xxe; and it was written down the day you chose it.</p>
+<p><a href="/aroma/basil">Basil</a></p>
+</body></html>
+"""
+
 
 def page_of(
     body: bytes = ARTICLE_HTML,

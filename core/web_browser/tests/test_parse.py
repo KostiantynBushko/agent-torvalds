@@ -11,7 +11,7 @@ failure is a refusal rather than a warning.
 import pytest
 
 from ..model import KIND_LINK, NeedsJavaScript, PageTarget
-from ..parse import DEFAULT_MAX_CHARS, parse_page
+from ..parse import DEFAULT_MAX_CHARS, _without_prolog, parse_page
 from .fixtures import (
     ARTICLE_HTML,
     BROKEN_HTML,
@@ -21,6 +21,7 @@ from .fixtures import (
     SHELL_HTML,
     SHELL_WITH_TEXT_HTML,
     TITLED_HTML,
+    XXE_HTML,
     page_of,
 )
 
@@ -188,6 +189,45 @@ class TestTheCharset:
         view = parse_page(page_of(ARTICLE_HTML, charset="no-such-charset"))
         assert view.is_empty is False
         assert any("not one this machine knows" in warning for warning in view.warnings)
+
+
+class TestNothingThePageDeclares:
+    """A prolog is removed, not interpreted.
+
+    The page is the payload of Snyk's lesson on XXE: an XML declaration, a
+    document type declaration with an internal subset, and an entity that
+    names a local file and is asked for in the text.  A page is untrusted
+    input, so what it declares cannot be a way to read the disk - and the
+    reading of the page does not depend on a parser that happens to be
+    configured well today.
+    """
+
+    def test_the_entity_is_not_resolved(self):
+        text = parse_page(page_of(XXE_HTML)).text
+        assert "root:x:0:0" not in text
+        assert "/bin/bash" not in text
+
+    def test_the_reference_stays_the_text_it_was_written_as(self):
+        assert "&xxe;" in parse_page(page_of(XXE_HTML)).text
+
+    def test_the_declaration_is_not_carried_into_the_text(self):
+        text = parse_page(page_of(XXE_HTML)).text
+        assert "<!ENTITY" not in text
+        assert "]>" not in text
+
+    def test_the_page_is_still_read(self):
+        view = parse_page(page_of(XXE_HTML))
+        assert view.title == "Favourites"
+        assert [target.label for target in view.targets] == ["Basil"]
+
+    def test_the_prolog_is_what_was_removed(self):
+        # The rule is the removal and not the parser behind it: the text
+        # handed to the extractor and to the DOM builder carries neither a
+        # declaration nor a document type.
+        without = _without_prolog(XXE_HTML.decode("iso-8859-1"))
+        assert without.lstrip().startswith("<html>")
+        assert "<!DOCTYPE" not in without
+        assert "<?xml" not in without
 
 
 class TestWhatIsRefusedAndWhatIsOnlyAWarning:

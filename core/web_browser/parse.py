@@ -32,6 +32,12 @@ The rules:
   a warning.  A page with no body, or a shell with no text, is
   :class:`~core.web_browser.model.NeedsJavaScript` - the model is told
   it could not read the page, rather than shown an empty one.
+* **Nothing the page declares is obeyed.**  The prolog - an XML
+  declaration and a document type declaration with its internal subset -
+  is removed before a parser sees it.  A page is untrusted input: an
+  entity is how a declaration asks a parser to read a file or open a
+  socket, and in HTML an entity reference is text.  Nothing a page
+  declares is resolved, read from disk or fetched.
 
 **Importing this module imports no parser.**  ``trafilatura`` pulls in
 ``lxml`` and a native library, and the module that owns the tool must
@@ -88,6 +94,15 @@ _META_CHARSET = re.compile(
     rb"""charset\s*=\s*["']?\s*([a-zA-Z0-9_\-:.]+)""", re.IGNORECASE
 )
 _XML_DECLARATION = re.compile(r"^\s*<\?xml[^>]*\?>", re.IGNORECASE)
+
+#: The document type declaration, its internal subset included.  An
+#: internal subset is where an entity is declared, and an entity is how a
+#: declaration reaches a file or a socket.  Disallowing the declaration
+#: outright is the mitigation Snyk's lesson on XXE calls the safest, so it
+#: is taken here rather than left to the defaults of a parser.
+_DOCTYPE = re.compile(
+    r"<!DOCTYPE\b(?:[^>\[]|\[[^\]]*\])*>", re.IGNORECASE | re.DOTALL
+)
 
 
 @lru_cache(maxsize=1)
@@ -160,7 +175,7 @@ def parse_page(
             f"at all is what an application shell looks like before it "
             f"renders, and this implementation does not render"
         )
-    text = _decode(page, warnings)
+    text = _without_prolog(_decode(page, warnings))
     document = _document(text, warnings)
     markup = _extractor().extract(
         text,
@@ -286,6 +301,27 @@ def _declared_charset(body: bytes) -> Optional[str]:
     return match.group(1).decode("ascii", errors="ignore").lower() or None
 
 
+def _without_prolog(text: str) -> str:
+    """Remove the prolog: the XML declaration and the document type.
+
+    Two things may stand in front of the document, and neither is wanted
+    here.  A declaration names the encoding of the page, which is settled
+    by the time this runs - and which a Unicode string may not carry, so
+    leaving it in costs the page its links.  A document type declaration
+    is where an entity is defined: the declaration is how a page asks a
+    parser to read a file or open a socket, and this module is given pages
+    it did not write.  Removing it is the whole of the mitigation, and it
+    also keeps the furniture of the subset out of the text a model reads.
+
+    Args:
+        text: The decoded text of the page.
+
+    Returns:
+        The text without a prolog, when it had one.
+    """
+    return _DOCTYPE.sub("", _XML_DECLARATION.sub("", text, count=1), count=1)
+
+
 def _document(text: str, warnings: List[str]):
     """Build the DOM of a page, and never fail the read for it.
 
@@ -294,7 +330,8 @@ def _document(text: str, warnings: List[str]):
     content.
 
     Args:
-        text: The text of the page.
+        text: The text of the page, with its prolog already removed by
+            :func:`_without_prolog`.
         warnings: The list a failure is appended to.
 
     Returns:
@@ -302,11 +339,8 @@ def _document(text: str, warnings: List[str]):
     """
     if not text.strip():
         return None
-    # A Unicode string may not carry an encoding declaration - the parser
-    # raises on it, and the declaration has already done its work here.
-    cleaned = _XML_DECLARATION.sub("", text, count=1)
     try:
-        return _dom().fromstring(cleaned)
+        return _dom().fromstring(text)
     except Exception as error:  # noqa: BLE001 - the page is not this module's fault
         warnings.append(
             f"the document could not be parsed for its links "
