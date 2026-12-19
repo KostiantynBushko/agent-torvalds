@@ -11,7 +11,7 @@ without an agent framework can use it.
 ```python
 from core.web_browser import read_page, BrowserError
 
-view = read_page("https://example.com/")
+view = read_page("https://github.com/KostiantynBushko/agent-torvalds")
 
 view.title        # the page's heading, as text
 view.text         # Markdown: headings, lists, tables, links
@@ -32,7 +32,7 @@ except BrowserError as refusal:
 
 ## Running it in a Python shell
 
-The two examples above run as they stand — from a shell started in the
+The examples run as they stand — from a shell started in the
 **repository root**, the directory that holds `core/`, `requirements.txt`
 and `agent-torvalds.py`.  Nothing has to be installed into the
 interpreter: `python` puts its working directory on `sys.path`, and
@@ -46,24 +46,45 @@ python
 
 ```
 >>> from core.web_browser import read_page, BrowserError
->>> view = read_page("https://code.claude.com/docs/en/quickstart")
->>> view.title
-'Quickstart'
+>>> view = read_page("https://github.com/KostiantynBushko/agent-torvalds")
+.../.venv/.../urllib3/contrib/socks.py:50: DependencyWarning: SOCKS support in
+urllib3 requires the installation of optional dependencies: specifically, PySocks.
+  warnings.warn(
+>>> view.title[:40]            # the real title runs to 353 characters
+'GitHub - KostiantynBushko/agent-torvalds'
+>>> len(view.text)             # cut at the 40 000 character budget
+40000
+>>> view.truncated
+True
 >>> len(view.targets)          # numbered from 1, per page
-69
->>> view.truncated             # was the text cut by the character budget
-False
->>> view.warnings              # what failed without being fatal
-()
+156
+>>> view.targets[0].id, view.targets[0].label
+(1, 'Skip to content')
+>>> view.warnings
+('the text was cut at 40000 characters; this is an excerpt of the page, not the whole of it',)
 >>> exit()
 ```
 
-Those numbers belong to the page, not to the module: another URL gives
-another set.  Without activating anything, the same run is one command
-with the interpreter spelled out:
+The `DependencyWarning` arrives on **stderr**, once, before the first
+result, and the page is returned anyway: read the third item below, not
+the screen.  It is wrapped here.
+
+None of that is a coincidence of the module — the example is the
+project's own repository page, which is longer than the budget, so
+`truncated` is `True` and `warnings` names what was cut.  A short page
+answers `False` and `()`, and a smaller document gives smaller numbers.
+The values above are the page's, as of this writing: a live page drifts,
+and so will they.
+
+Without activating anything, the same run is one command with the
+interpreter spelled out:
 
 ```bash
-.venv/bin/python -c "from core.web_browser import read_page; print(read_page('https://example.com/').title)"
+.venv/bin/python -c "from core.web_browser import read_page; v = read_page('https://github.com/KostiantynBushko/agent-torvalds'); print(len(v.targets), 'targets,', len(v.text), 'characters')"
+```
+
+```
+156 targets, 40000 characters
 ```
 
 ### Three things that go wrong at the prompt
@@ -73,7 +94,7 @@ with the interpreter spelled out:
 name the examples happen to give the result, so it needs the assignment:
 
 ```python
-view = read_page("https://example.com/")   # correct
+view = read_page("https://github.com/KostiantynBushko/agent-torvalds")   # correct
 ```
 
 **`ModuleNotFoundError: No module named 'core'`.**  The interpreter was
