@@ -92,6 +92,20 @@ pandas>=2.0.0
 numpy>=2.5.3
 
 # ---------------------------------------------------------------------------
+# Web Browser Dependencies (core/web_browser/)
+# ---------------------------------------------------------------------------
+# The extraction of a page: title, metadata, Markdown, and the fallback
+# cascade behind it. trafilatura is built on lxml, so this is one native
+# dependency tree - libxml2 - and not two.
+trafilatura>=2.0
+
+# The DOM: the links of a page, in document order, and the selectors that
+# find them. Declared explicitly because trafilatura would install it
+# anyway and the module imports it directly.
+lxml>=5.0
+cssselect>=1.2
+
+# ---------------------------------------------------------------------------
 # Testing Dependencies
 # ---------------------------------------------------------------------------
 pytest>=8.4

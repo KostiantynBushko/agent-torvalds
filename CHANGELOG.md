@@ -90,6 +90,81 @@ All notable changes to this project are documented in this file.
   `tests/test_no_stray_test_files.py` names it too - a suite that pytest does not
   collect is a suite the gate cannot see.
 
+#### The web browser module — the package, dark
+
+- **The decision** — the page the search finds is read by a second module of
+  the core, `core/web_browser/`, and not by a function inside the search. The
+  search is URL-less by design: its result is a pointer, and it never fetches
+  the page. This is the module that begins at the pointer, and its contract is
+  *browsing* — a page in, a numbered set of things to act on out — even though
+  the only implementation today is a static read: one HTTP request, one parse,
+  no JavaScript. The module is named for the contract and not for the
+  mechanism, because the mechanism is the part that is expected to be replaced,
+  and a package renamed after its first implementation is a package every later
+  change has to chase. The design is `docs/proposals/web_browser_module.md`.
+
+- **The seam is the whole design** — `Fetcher` is one method: a URL in, a
+  `FetchedPage` out, and a `FetchedPage` is the *bytes* of a page and the facts
+  about the request that carried them, never the interpretation of them. The
+  interpretation is `PageView`, and it does not know who produced the HTML.
+  That is why the split is `fetch` / `parse` and not one `read_page()`
+  function: `trafilatura` and `lxml` do not care who produced the HTML, so the
+  parse layer, its fixtures and its tests are the asset both the scraper and
+  the browser inherit.
+
+- **The numbered protocol is fixed before the page is shaped** — a page exposes
+  targets numbered from one, in document order, unique by canonical URL; an
+  action takes an id. Today `kind` is always `"link"`; it is a string and not a
+  link-only type, so a button or a field is a new *value* of the protocol and
+  not a new protocol. `follow(3)` means the same thing on the day it means
+  "click 3", and the difference lives below the protocol.
+
+- **The egress policy is its own layer, and it checks where the connection is
+  made** — `http` and `https` only; loopback, private, link-local, unique-local,
+  multicast, unspecified, reserved and site-local refused after resolution,
+  IPv4 and IPv6, including an IPv4 address written the IPv6 way. Checking the
+  URL string catches neither of the two classic bypasses, so the policy hands
+  back the address it validated and the connector connects to **that address** —
+  the certificate is still checked against the name — and every redirect hop is
+  a new hop, resolved and checked again. The metadata endpoint of a cloud
+  machine and the loopback port the model server listens on are both refused,
+  and a redirect to either is refused too.
+
+- **A refusal names the thing that is wrong** — `BadScheme`, `PrivateAddress`,
+  `NonHtmlContent`, `TooLarge`, `RedirectLoop`, `HttpError`, `NeedsJavaScript`,
+  `StaleTarget`, `BudgetExhausted`, `Timeout`, one base class, and a message
+  that says what was got instead of what was wanted. A model that reads *"the
+  answer is application/pdf, not HTML"* has learned in one line what a refusal
+  that says only "error" costs it a turn to discover.
+
+- **A suspicion is a warning; a fact is a refusal** — a page that looks like a
+  JavaScript shell but carried some text keeps the text and gains a warning,
+  because a wrong hard refusal hides what was there. A page with an empty body,
+  or an application shell with no text in it, is refused as
+  `NeedsJavaScript` — the model is told it could not read the page, rather than
+  shown an empty one. The text is Markdown with its headings, lists, tables and
+  links; the character budget is characters and not tokens, because the module
+  cannot know the tokenizer behind it and a module that guesses is wrong after
+  the next model swap.
+
+- **The dependency arrives on its own** — `trafilatura` and `lxml` +
+  `cssselect`, which is one native tree (libxml2) and not two, and the lock is
+  re-recorded with it. Declared, pinned and baselined separately from the
+  parser work, because a dependency-induced failure mixed into the parsing
+  change is indistinguishable from a parsing bug. The two parsers are imported
+  inside the call that reads a page: importing the package loads neither.
+
+- **The tests** — 170 of them, in 0.5 s, and no test opens a socket or asks a
+  name server: the pages are saved HTML, the resolver is a table, the connector
+  answers from a dictionary. The suite is held to its own rules from outside the
+  package — a fresh interpreter imports it with `socket.create_connection`
+  replaced by a raiser and finds no parser loaded, and a fetched page is read
+  with the network blocked. The pinning of the socket is tested at the level
+  where it happens: a plain connection is asked for the validated address, and
+  an HTTPS one is asked for the address *and* the name. `core/web_browser/tests`
+  is in `testpaths`, and `tests/test_no_stray_test_files.py` names it too. The
+  gate stays green: 0 new failures, 4,932 passed.
+
 #### The RAG of a project
 
 - **The decision** — the retrieval of a project's code and documentation is a
