@@ -90,6 +90,35 @@ All notable changes to this project are documented in this file.
   `tests/test_no_stray_test_files.py` names it too - a suite that pytest does not
   collect is a suite the gate cannot see.
 
+#### The web browser module — the package, dark
+
+- **The decision** — the page the search finds is read by `core/web_browser/`,
+  a second module of the core, not by the search, which returns a pointer
+  and never fetches. The contract is *browsing*; today it is a static read.
+  The design is `docs/proposals/web_browser_module.md`.
+
+- **The seam** — `Fetcher` takes a URL and returns a `FetchedPage`: the *bytes*
+  of a page and the facts of the request, never their interpretation. That is
+  `PageView`, which does not know who produced the HTML, so the split is
+  `fetch` / `parse`. Targets are numbered from one, unique by canonical URL;
+  `kind` is a string, so a button is a new value.
+
+- **The egress policy checks where the connection is made** — `http` and
+  `https` only; loopback, private and reserved addresses refused after
+  resolution. The connector connects to the validated address, and every
+  redirect hop is rechecked. A refusal is a typed failure that says what
+  was got, a suspicion is a warning, the budget is characters, not tokens.
+
+- **Nothing the page declares is obeyed** — the XML declaration and the
+  document type declaration, internal subset included, are removed before
+  either reader sees the text. The floor is `lxml>=6.2.1`: CVE-2026-41066 is an
+  XXE in the default configuration.
+
+- **The dependency and the tests** — `trafilatura` and `lxml` + `cssselect`,
+  the parsers imported inside the read, silently. 176 tests in 0.6 s, no
+  socket, no name server; `core/web_browser/tests` is in `testpaths`; the gate
+  stays green, 0 new failures.
+
 #### The RAG of a project
 
 - **The decision** — the retrieval of a project's code and documentation is a
