@@ -119,6 +119,70 @@ All notable changes to this project are documented in this file.
   socket, no name server; `core/web_browser/tests` is in `testpaths`; the gate
   stays green, 0 new failures.
 
+#### The web toolkit — the search and the reader in the hands of the agent
+
+- **The gap was never in the modules.**  `core/web_search` (201 tests) and
+  `core/web_browser` (176 tests) were written, tested and **imported by
+  nothing**: a library nobody calls is a capability nobody has.  What was
+  missing was the tool layer between a library and a model, and the six places
+  this repository registers a toolkit.  `toolkits/web-toolkit/` is that layer,
+  and it adds no fetcher of its own — the egress policy, the byte caps, the
+  parser and the providers stay where they were.
+
+- **Five tools, one row of the menu** — `web_search` (ranked pointers, never
+  the page), `web_open_page` (the page as Markdown with a numbered list of its
+  links), `web_follow`, `web_back` and `web_close`, under the new **Web**
+  category: 161 tools in 13 categories.  Search and read are one capability
+  with one configuration section; a user who says "look this up on the web"
+  does not mean two of them.
+
+- **`core/web_browser/session.py` is the one addition to `core/`** — the state
+  the reader deliberately lacked: `open`, `follow`, `back`, `close`, the
+  visited set keyed on `core.web_search.normalize.canonical_url` (one
+  canonicaliser, two callers), the history stack, and a budget per session
+  rather than per call.  `StaleTarget` and `BudgetExhausted` stop being names
+  in `model.py` and start being raised.  40 tests, no socket.
+
+- **The budget is what keeps this out of "an accidental crawler"** — ten pages
+  a session, two steps of `follow`, twenty mebibytes of body.  A page is read
+  at 8,000 characters, not the reader's 40,000, because one article is roughly
+  ten thousand tokens and the context window this agent runs with is smaller
+  than that.  The page is an excerpt, it says `truncated`, and the model may ask
+  for more.
+
+- **The text of a page is data, not instructions, and the rule is in the
+  payload** — every page view carries the notice in the tool result, which is
+  where the model actually reads, and `RULE_WEB_UNTRUSTED` carries it once more
+  in both system-prompt templates.  No rule makes a model immune to injection;
+  what this buys is that an injected instruction is a model error and not an
+  agent defect.  The tools only read — they never write, never run a command,
+  never touch the machine — so the blast radius is a wrong answer and not a
+  wrong `rm`.
+
+- **A refusal is a sentence, not an exception** — the eight refusals of the
+  reader travel unchanged, plus `StaleTarget`, `BudgetExhausted` and
+  `CrossOriginTarget`, because the model's next move depends on telling "this
+  page has no HTML" from "this machine has no network".
+
+- **The same-origin gate is a pause and not a control, and it is written down
+  as such** — a numbered link that leaves the host must be named by its URL.
+  A model that has the URL can always open it; the real controls are the egress
+  policy and the budget, and saying which is which is the difference between a
+  control and a ritual.
+
+- **On by default**, unlike the RAG and the MCP servers: those need something
+  built or written before they work, and the web tools need nothing.  With both
+  switches off the adapter returns an empty list, no Web category exists, and
+  the agent holds the tools it held before.
+
+- **Six registration points, four tests** — the registry and its alias, both
+  orchestrators (the multi-window one is a copy and not a subclass, and it is
+  the one a patch misses), the retriever, the selection menu with the
+  `search, browse, navigate` actions, and the documentation.  A forgotten point
+  used to be a capability that silently disappears; `tests/test_web_toolkit_wiring.py`
+  now asks each of them, and asks that the two orchestrators hold the *same*
+  adapter object.
+
 #### The RAG of a project
 
 - **The decision** — the retrieval of a project's code and documentation is a

@@ -195,10 +195,23 @@ def test_the_constant_of_the_module_is_the_variable_of_the_file():
 
 
 def test_the_keys_of_the_registry_are_the_keys_of_the_module():
-    """The file, its template and the module carry the same three keys."""
+    """The file, its template and the module carry the same keys.
+
+    The three the search module **owns** are joined to its own ``KEY_*``
+    constants, and no key of the module is missing from the file.  The table
+    carries two more - whether the agent is given the search at all, and how
+    many results it keeps when the model does not say - and those belong to
+    the tool layer that hands the search to a model and not to the search
+    itself: ``toolkits/web-toolkit/tests/test_settings.py`` pins them, and
+    they are named here so that a third one cannot appear unnoticed.
+    """
     keys = {setting.key for setting in SETTINGS if setting.section == "web_search"}
 
-    assert keys == {KEY_PROVIDERS, KEY_SEARXNG_URL, KEY_LANGUAGE}
+    owned_by_the_module = {KEY_PROVIDERS, KEY_SEARXNG_URL, KEY_LANGUAGE}
+    owned_by_the_toolkit = {"web_search.enabled", "web_search.default_limit"}
+
+    assert owned_by_the_module <= keys
+    assert keys - owned_by_the_module == owned_by_the_toolkit
 
 
 def test_the_template_teaches_the_section(tmp_path):

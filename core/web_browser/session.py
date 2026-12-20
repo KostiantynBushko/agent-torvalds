@@ -220,15 +220,23 @@ class BrowserSession:
     # The four verbs
     # ------------------------------------------------------------------
 
-    def open(self, url: str) -> PageView:
+    def open(self, url: str, max_chars: Optional[int] = None) -> PageView:
         """Read a page, as the first step of a chain.
 
         The page starts at depth 0, whatever the history holds, and it spends
         the page budget only when it is a page the session has not read
         already - a page still in the cache costs nothing.
 
+        **A second budget is a second reading.**  A caller that asks for more
+        characters than the session was built with is asking for a different
+        page than the one the cache holds, so it is fetched and read again,
+        and it spends the page budget.  The cache keeps one view per address,
+        at the session's own budget, and never a view of another size.
+
         Args:
             url: The absolute URL of the page.
+            max_chars: The most characters of Markdown to keep.  The budget
+                the session was built with when it is ``None``.
 
         Returns:
             The page.
@@ -239,7 +247,7 @@ class BrowserSession:
                 why - the refusals of the fetch and parse layers travel
                 through unchanged.
         """
-        return self._read(url, depth=0)
+        return self._read(url, depth=0, max_chars=max_chars)
 
     def follow(self, target_id: int) -> PageView:
         """Read the page a numbered target of the open page points at.
@@ -403,12 +411,16 @@ class BrowserSession:
     # The reading of one page
     # ------------------------------------------------------------------
 
-    def _read(self, url: str, depth: int) -> PageView:
+    def _read(
+        self, url: str, depth: int, max_chars: Optional[int] = None
+    ) -> PageView:
         """Read a page at a depth, from the cache when it is still there.
 
         Args:
             url: The absolute URL of the page.
             depth: How many ``follow`` steps from an opened page led here.
+            max_chars: The most characters to keep, or ``None`` for the
+                budget of the session.
 
         Returns:
             The page.
@@ -418,13 +430,16 @@ class BrowserSession:
             BrowserError: The page could not be read.
         """
         key = canonical_url(url) or url
-        view = self._from_cache(key)
+        budget = self.max_chars if max_chars is None else max(1, int(max_chars))
+        # The cache holds the view of one budget; another budget is another
+        # reading, and it is fetched rather than mis-served.
+        view = self._from_cache(key) if budget == self.max_chars else None
         if view is None:
-            view = self._fetch(url, key)
+            view = self._fetch(url, key, budget)
         self._history.append(PageVisit(view=view, depth=depth, canonical=key))
         return view
 
-    def _fetch(self, url: str, key: str) -> PageView:
+    def _fetch(self, url: str, key: str, max_chars: Optional[int] = None) -> PageView:
         """Fetch and read one page, spending the budgets it spends.
 
         The page budget is checked **before** the request and spent after it,
@@ -435,6 +450,8 @@ class BrowserSession:
         Args:
             url: The absolute URL of the page.
             key: The canonical form, which is the key of the cache.
+            max_chars: The most characters to keep, or ``None`` for the
+                budget of the session.
 
         Returns:
             The page.
@@ -443,6 +460,7 @@ class BrowserSession:
             BudgetExhausted: The page or byte budget is spent.
             BrowserError: The page could not be read.
         """
+        budget = self.max_chars if max_chars is None else max(1, int(max_chars))
         if self.pages_left <= 0:
             raise BudgetExhausted(
                 f"the page budget of this session is spent: {self.max_pages} "
@@ -461,12 +479,11 @@ class BrowserSession:
                 f"with a fresh budget"
             )
 
-        view = parse_page(
-            fetched, max_chars=self.max_chars, max_targets=self.max_targets
-        )
+        view = parse_page(fetched, max_chars=budget, max_targets=self.max_targets)
         self._pages_read += 1
         self._bytes_read = spent
-        self._remember(key, view)
+        if budget == self.max_chars:
+            self._remember(key, view)
         return view
 
     def _from_cache(self, key: str) -> Optional[PageView]:

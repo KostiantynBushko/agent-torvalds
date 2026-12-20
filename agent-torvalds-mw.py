@@ -201,6 +201,22 @@ except ImportError:  # pragma: no cover - the toolkit is optional
         return []
 
 
+# The web toolkit hands the agent the search of the web and the reader of a
+# page - the two core modules that were written, tested and imported by
+# nothing.  It is optional, and it answers an empty list of its own when both
+# of its switches are off, so an operator who set them sees the agent it was
+# before this toolkit existed.
+try:
+    from toolkits.web_toolkit.agent_web_toolkit import (
+        get_all_tools as get_web_tools,
+    )
+except ImportError:  # pragma: no cover - the toolkit is optional
+
+    def get_web_tools() -> list:
+        """The web toolkit is unavailable - expose no tools."""
+        return []
+
+
 # The MCP toolkit talks to the Model Context Protocol servers of the
 # operator.  It is optional, and a server that is not running is a
 # warning and not a failed boot - the adapter handles that itself.
@@ -705,6 +721,7 @@ def _collect_all_tools() -> List[FunctionTool]:
         + get_project_manager_tools()
         + get_mikrotik_tools()
         + get_shodan_tools()
+        + get_web_tools()
         + get_mcp_tools()
     )
 

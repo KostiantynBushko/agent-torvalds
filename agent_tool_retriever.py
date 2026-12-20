@@ -123,6 +123,7 @@ def collect_tools(
     include_mikrotik_tools: bool = True,  # NEW: MikroTik RouterOS toolkit
     include_shodan_tools: bool = True,  # NEW: Shodan internet-exposure toolkit
     include_mcp_tools: bool = True,  # NEW: Model Context Protocol toolkit
+    include_web_tools: bool = True,  # NEW: the web search and the page reader
 ) -> list:
     """
     Collect the tools of every toolkit, without indexing them.
@@ -339,6 +340,20 @@ def collect_tools(
             # The MCP toolkit is optional - skip gracefully
             pass
 
+    # The web toolkit hands the model the search of the web and the reader of
+    # a page.  It answers an empty list of its own when both of its switches
+    # are off, so this guard is about a missing installation and not about the
+    # configuration.
+    if include_web_tools:
+        try:
+            from toolkits.web_toolkit.agent_web_toolkit import (
+                get_all_tools as _get_web,
+            )
+            all_tools.extend(_get_web())
+        except ImportError:
+            # The web toolkit is optional - skip gracefully
+            pass
+
     return all_tools
 
 
@@ -360,6 +375,7 @@ def build_tool_retriever(
     include_mikrotik_tools: bool = True,  # NEW: MikroTik RouterOS toolkit
     include_shodan_tools: bool = True,  # NEW: Shodan internet-exposure toolkit
     include_mcp_tools: bool = True,  # NEW: Model Context Protocol toolkit
+    include_web_tools: bool = True,  # NEW: the web search and the page reader
     tools: Optional[List[FunctionTool]] = None,
     on_retrieve: Optional[Callable[[List[FunctionTool]], None]] = None,
 ) -> tuple:
@@ -401,6 +417,7 @@ def build_tool_retriever(
             include_mikrotik_tools=include_mikrotik_tools,
             include_shodan_tools=include_shodan_tools,
             include_mcp_tools=include_mcp_tools,
+            include_web_tools=include_web_tools,
         )
     )
 

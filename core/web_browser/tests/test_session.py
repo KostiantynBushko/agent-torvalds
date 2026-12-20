@@ -202,6 +202,26 @@ class TestTheReading:
         assert view.truncated is True
         assert session.max_chars == 120
 
+    def test_a_second_budget_for_the_same_page_is_a_second_reading(self):
+        """The cache holds one budget per address, and never mis-serves it."""
+        fetcher = FakeFetcher({"https://example.com/notes": ARTICLE_HTML})
+        session = BrowserSession(fetcher, max_chars=120)
+        small = session.open("https://example.com/notes")
+        wide = session.open("https://example.com/notes", max_chars=20_000)
+        assert small is not wide
+        assert len(wide.text) > len(small.text)
+        assert session.pages_read == 2
+        assert len(fetcher.asked) == 2
+
+    def test_the_budget_of_the_session_is_the_one_the_cache_serves(self):
+        fetcher = FakeFetcher({"https://example.com/notes": ARTICLE_HTML})
+        session = BrowserSession(fetcher, max_chars=120)
+        session.open("https://example.com/notes", max_chars=20_000)
+        narrow = session.open("https://example.com/notes")
+        assert len(narrow.text) <= 120
+        assert narrow.truncated is True
+        assert session.pages_read == 2
+
 
 class TestThePageBudget:
     """The budget is a session budget: it counts pages, not calls."""
