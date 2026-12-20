@@ -94,6 +94,77 @@ DUCKDUCKGO_WALL = """<!DOCTYPE html>
 </body></html>
 """
 
+#: A result page of Bing, cut down to what the parser reads: the list of
+#: results, four blocks in it, and the anchor of the favicon the engine
+#: puts above the title of every result.  The links carry the wrapper the
+#: engine builds - ``ck/a`` with the target base64url-encoded behind its
+#: ``a1`` prefix - and the first block also carries the highlight of the
+#: match inside its title.  The third block has no paragraph at all, and
+#: the fourth nests a list of links in itself, which is what the parser
+#: counts the depth of a block for.
+BING_PAGE = """<!DOCTYPE html>
+<html lang="en">
+<head><title>python asyncio - Search</title></head>
+<body>
+<main id="b_content">
+<ol id="b_results" class="">
+<li class="b_algo" data-id iid=SERP.5324>
+  <div class="b_tpcn"><a class="tilk" aria-label="python.org" href="https://www.bing.com/ck/a?!&amp;&amp;p=1f2e&amp;ptn=3&amp;u=a1aHR0cHM6Ly93d3cucHl0aG9uLm9yZy8&amp;ntb=1" h="ID=SERP,5124.1"><div class="tptxt"><div class="tptt">python.org</div></div></a></div>
+  <h2><a target="_blank" href="https://www.bing.com/ck/a?!&amp;&amp;p=1f2e&amp;ptn=3&amp;u=a1aHR0cHM6Ly93d3cucHl0aG9uLm9yZy8&amp;ntb=1" h="ID=SERP,5124.2">Welcome to <strong>Python.org</strong></a></h2>
+  <div class="b_caption"><p class="b_lineclamp2">The mission of the <strong>Python</strong> Software Foundation &amp; its work.</p></div>
+</li>
+<li class="b_algo" data-id iid=SERP.5325>
+  <h2><a target="_blank" href="https://example.org/plain.html">A plain result</a></h2>
+  <div class="b_caption"><p class="b_lineclamp3">Second snippet.</p></div>
+</li>
+<li class="b_algo" data-id iid=SERP.5326>
+  <h2><a target="_blank" href="https://www.bing.com/ck/a?!&amp;&amp;p=3a4b&amp;ptn=3&amp;u=a1aHR0cHM6Ly9leGFtcGxlLm9yZy9mb3VydGguaHRtbA&amp;ntb=1">No snippet here</a></h2>
+  <div class="b_attribution"><cite>example.org</cite></div>
+</li>
+<li class="b_algo" data-id iid=SERP.5327>
+  <h2><a target="_blank" href="https://www.bing.com/ck/a?!&amp;&amp;p=9c8d&amp;ptn=3&amp;u=a1aHR0cHM6Ly9leGFtcGxlLm9yZy9mb3VydGguaHRtbA&amp;ntb=1">The fourth</a></h2>
+  <div class="b_caption"><p class="b_lineclamp2">Fourth snippet.</p></div>
+  <ul><li><a href="https://example.org/deep.html">A link inside the result</a></li></ul>
+</li>
+</ol>
+</main>
+</body>
+</html>
+"""
+
+#: The page the engine answers with when it matched nothing - cut down
+#: from a live answer: the list of results, and the block that stands in
+#: it instead of a result.
+BING_NO_RESULTS = """<!DOCTYPE html>
+<html lang="de">
+<head><title>python asyncio - Suchen</title></head>
+<body>
+<main id="b_content">
+<ol id="b_results" class=""><li class="b_no"><h1>Es gibt keine Ergebnisse f&#252;r <strong>python asyncio</strong></h1><ul><li><span id="NRPRefSpan">&#220;berpr&#252;fen Sie die Rechtschreibung.</span></li></ul><li id="xMonMSANWrapper" data-priority="2"></li></li></ol>
+</main>
+</body>
+</html>
+"""
+
+#: A page that carries neither results nor the block of an empty answer,
+#: and that mentions the letters of that block in its script - which is
+#: what every result page of the engine does.  It is a refusal page, a
+#: consent wall or an error dressed as an answer, and it is not a search
+#: that found nothing.
+BING_UNREADABLE = """<!DOCTYPE html>
+<html lang="en">
+<head><title>Bing</title>
+<script>var BM={rules:{"#b_results":[100,-1,1],"#b_notificationContainer":[-1,-1,0]}};</script>
+</head>
+<body>
+<main id="b_content">
+<div id="b_notificationContainer"></div>
+<p>Something we do not understand</p>
+</main>
+</body>
+</html>
+"""
+
 #: An answer of the MediaWiki API, cut down to the fields the provider
 #: reads - with a nameless entry the provider has to leave out.
 WIKIPEDIA_PAYLOAD = {

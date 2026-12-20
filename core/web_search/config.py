@@ -43,7 +43,7 @@ one, a language that is not a code: each is a
 value that has to change.  A typo in a setting of the search must not
 turn into a silent search of a different engine.
 
-**An engine the caller brings is built by the caller.**  The three engines
+**An engine the caller brings is built by the caller.**  The four engines
 of this module need no account and no key, and they are the ones it can
 build: a keyed engine belongs where its key is, not here.  A caller that
 carries one - the settings of the toolkit, which already owns the file
@@ -66,6 +66,7 @@ from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Tuple, Unio
 from .cache import ResultCache
 from .engine import WebSearchEngine
 from .provider import SearchProvider
+from .providers.bing import BingProvider
 from .providers.duckduckgo import DuckDuckGoProvider
 from .providers.searxng import SearXNGProvider
 from .providers.wikipedia import WikipediaProvider
@@ -90,7 +91,7 @@ DEFAULT_PROVIDERS: Tuple[str, ...] = ("duckduckgo", "wikipedia")
 
 #: Every engine this module can build.  The order is the order of the
 #: message an unknown name receives.
-KNOWN_PROVIDERS: Tuple[str, ...] = ("duckduckgo", "searxng", "wikipedia")
+KNOWN_PROVIDERS: Tuple[str, ...] = ("bing", "duckduckgo", "searxng", "wikipedia")
 
 #: The language of Wikipedia when nothing is configured.
 DEFAULT_LANGUAGE = "en"
@@ -361,6 +362,9 @@ def engine_from_config(
     """
     shared = transport if transport is not None else UrllibTransport()
     engine_builders: Dict[str, Callable[[HttpTransport], SearchProvider]] = {
+        "bing": lambda shared_transport: BingProvider(
+            transport=shared_transport, timeout=timeout
+        ),
         "duckduckgo": lambda shared_transport: DuckDuckGoProvider(
             transport=shared_transport, timeout=timeout
         ),

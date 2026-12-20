@@ -130,13 +130,13 @@ def test_a_value_that_is_neither_a_string_nor_a_list_is_refused():
 def test_every_known_engine_can_be_built():
     """The list of names and the builders agree, name for name."""
     config = WebSearchConfig.from_values(
-        providers="duckduckgo,wikipedia,searxng",
+        providers="bing,duckduckgo,wikipedia,searxng",
         searxng_url="http://127.0.0.1:8888",
     )
 
     engine = engine_from_config(config, transport=StubTransport())
 
-    assert engine.providers == ("duckduckgo", "wikipedia", "searxng")
+    assert engine.providers == ("bing", "duckduckgo", "wikipedia", "searxng")
     assert set(engine.providers) == set(KNOWN_PROVIDERS)
 
 

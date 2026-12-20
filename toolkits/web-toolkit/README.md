@@ -32,15 +32,25 @@ because the model's next move depends on telling *"this page has no HTML"* from
 
 ## What it needs
 
-Nothing to install: DuckDuckGo and Wikipedia answer with no account and no key.
+Nothing to install: DuckDuckGo, Bing and Wikipedia answer with no account and
+no key.
 The reader needs the dependencies the repository already declares for it
 (`trafilatura`, `lxml`, `cssselect` — see `requirements.txt`).
 
 The one exception, stated plainly: **from a datacenter address** DuckDuckGo
 answers `HTTP 202` with a bot puzzle. The provider reports that as a **refusal**,
-not as a search that found nothing, and Wikipedia still answers. An operator
-behind a hosting provider's IP range should point `web_search.searxng_url` at an
-instance of their own.
+not as a search that found nothing, and the other engines still answer.
+
+`bing` is the engine to name behind such an address: measured from one, it
+answered ten results with `HTTP 200`. It is not in the default list, because a
+second general-web request on every search is a cost the operator chooses:
+
+```bash
+export TORVALDS_WEB_SEARCH_PROVIDERS="bing,duckduckgo,wikipedia"
+```
+
+An operator who wants a general web of their own points
+`web_search.searxng_url` at an instance of it instead.
 
 ### Brave, when the operator brings a key
 

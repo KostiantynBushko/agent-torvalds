@@ -27,7 +27,7 @@ same-origin pause on ``follow``.
 **Why the web is on by default when the RAG and the MCP servers are off.**
 Those two need something built or written before they work - an index of
 thousands of embeddings, a file of servers.  The web tools need nothing:
-DuckDuckGo and Wikipedia answer with no account and no key.  A capability
+DuckDuckGo, Bing and Wikipedia answer with no account and no key.  A capability
 that works out of the box and is off by default is a capability the operator
 never discovers.
 
@@ -151,7 +151,7 @@ DEFAULT_SEARCH_LIMIT = 10
 #: by the command that shows a setting.
 BRAVE_KEY_ENVIRONMENT_VARIABLE = KEY_ENVIRONMENT_VARIABLE
 
-#: The engines the search may name: the three of the core, which need no
+#: The engines the search may name: the four of the core, which need no
 #: key, and Brave, whose key is the environment's.
 KNOWN_SEARCH_ENGINES = KNOWN_PROVIDERS + (PROVIDER_NAME,)
 

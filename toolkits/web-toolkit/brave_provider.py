@@ -4,7 +4,7 @@ Brave Search - the one engine of this toolkit that needs a key.
 Brave is an index of its own, searched over an HTTP API, and it is the
 engine this project asks when an operator brings a key.  It is **not** in
 :mod:`core.web_search.providers`, and the reason is the rule that module
-states: its three engines need no account and no key, and a keyed engine
+states: its four engines need no account and no key, and a keyed engine
 belongs where its key is.  The key of this project is the environment
 variable ``TORVALDS_BRAVE_API_KEY``, and never a row of ``config.toml``:
 the file is written by the template and printed by the command that

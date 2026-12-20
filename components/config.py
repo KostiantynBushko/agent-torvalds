@@ -439,8 +439,10 @@ SETTINGS: tuple[Setting, ...] = (
             "The engines the search asks, in the order their results are "
             "ranked, separated by a comma.  Left empty it asks duckduckgo "
             "and wikipedia, and adds searxng when its address is given.  "
-            "The known ones are duckduckgo, searxng, wikipedia and brave - "
-            "and brave answers only while TORVALDS_BRAVE_API_KEY is in the "
+            "The known ones are bing, duckduckgo, searxng, wikipedia and "
+            "brave - bing is the other engine of the general web, and the "
+            "one that answers where duckduckgo refuses - and "
+            "brave answers only while TORVALDS_BRAVE_API_KEY is in the "
             "environment, because a key is not a row of this file.",
             example="duckduckgo,wikipedia"),
     Setting("web_search.searxng_url", "TORVALDS_SEARXNG_URL",

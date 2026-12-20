@@ -27,7 +27,8 @@ The rules:
   drops the result rather than reporting it.
 * **A redirect wrapper is unwrapped, and only a known one.**
   DuckDuckGo, Google and the Facebook shim put the target in a
-  parameter of their own; a URL of any other host is left as it is,
+  parameter of their own, and Bing puts it in a parameter of its own
+  encoded in base64url; a URL of any other host is left as it is,
   because a wrapper this module does not know is a page it must not
   guess about.
 
@@ -35,6 +36,7 @@ Category: Core
 Retriever Keywords: search, url, canonical, html, cleaning, deduplication
 """
 
+import base64
 import html
 import re
 import urllib.parse
@@ -70,6 +72,22 @@ REDIRECT_PARAMETERS = {
     "www.google.com": "q",
     "l.facebook.com": "u",
 }
+
+#: The hosts of the wrapper Bing puts around a result link.
+BING_WRAPPER_HOSTS = frozenset({"bing.com", "www.bing.com"})
+
+#: The parameter of that wrapper which carries the target.  Its value is
+#: **not** a URL and not URL-encoded: it is base64url behind a prefix of
+#: the engine's own, which is why the wrapper is decoded and not listed
+#: in :data:`REDIRECT_PARAMETERS`.
+BING_WRAPPER_PARAMETER = "u"
+
+#: The path the wrapper lives under.  A page of Bing that is not the
+#: wrapper is a page, and its ``u`` is its own.
+BING_WRAPPER_PATH = "/ck/"
+
+#: The prefix the engine puts in front of the encoded target.
+_BING_WRAPPER_PREFIX = "a1"
 
 _SCRIPT = re.compile(r"<(script|style)\b[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)
 _TAG = re.compile(r"<[^>]+>")
@@ -191,8 +209,49 @@ def canonical_url(url: str) -> str:
     )
 
 
+def bing_target(query: str) -> str:
+    """Read the target out of the query of the wrapper of Bing.
+
+    The wrapper carries it base64url-encoded behind a prefix of the
+    engine's own, so the decoding is a guess that is checked: what comes
+    out has to be a URL of the web, and a value that does not decode
+    into one is a wrapper this module does not read.
+
+    Args:
+        query: The query string of the wrapper, without the ``?``.
+
+    Returns:
+        The URL of the page, or the empty string when the wrapper does
+        not carry one.
+    """
+    values = urllib.parse.parse_qs(query).get(BING_WRAPPER_PARAMETER)
+    if not values:
+        return ""
+    value = values[0].strip()
+    candidates = []
+    if value.startswith(_BING_WRAPPER_PREFIX):
+        candidates.append(value[len(_BING_WRAPPER_PREFIX):])
+    candidates.append(value)
+    for candidate in candidates:
+        if not candidate:
+            continue
+        padding = "=" * (-len(candidate) % 4)
+        try:
+            decoded = base64.urlsafe_b64decode(candidate + padding)
+        except ValueError:
+            continue
+        target = decoded.decode("utf-8", "replace").strip()
+        if is_web_url(target):
+            return target
+    return ""
+
+
 def unwrap_redirect(url: str) -> str:
     """Take a URL out of the redirect wrapper of a known engine.
+
+    The wrappers of :data:`REDIRECT_PARAMETERS` carry their target
+    URL-encoded in a parameter; the wrapper of Bing carries it in
+    base64url, and :func:`bing_target` is what reads it.
 
     Args:
         url: The URL the engine gave.
@@ -204,7 +263,12 @@ def unwrap_redirect(url: str) -> str:
     if not url:
         return url
     parts = urllib.parse.urlsplit(url.strip())
-    parameter = REDIRECT_PARAMETERS.get(parts.netloc.lower())
+    host = parts.netloc.lower()
+    if host in BING_WRAPPER_HOSTS and parts.path.startswith(BING_WRAPPER_PATH):
+        target = bing_target(parts.query)
+        if target:
+            return target
+    parameter = REDIRECT_PARAMETERS.get(host)
     if parameter is None:
         return url
     values = urllib.parse.parse_qs(parts.query).get(parameter)

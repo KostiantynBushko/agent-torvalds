@@ -1,9 +1,9 @@
 """
 The seam of the module - what a backend has to answer.
 
-A **provider** is one engine the module can ask: DuckDuckGo, Wikipedia,
-a SearXNG instance of the operator's own, or a backend that is not
-written yet.  The engine above it is written against
+A **provider** is one engine the module can ask: Bing, DuckDuckGo,
+Wikipedia, a SearXNG instance of the operator's own, or a backend that
+is not written yet.  The engine above it is written against
 :class:`SearchProvider`, not against any of them, so a new engine is a
 class of its own and nothing else changes.
 

@@ -181,6 +181,42 @@ All notable changes to this project are documented in this file.
   is a pointer, and the reader is what pays for the page — so that is a decision
   of its own, not a provider file.
 
+#### The second general-web engine — Bing
+
+- **The address DuckDuckGo refuses is the address a server has** — measured on
+  2026-12-18 from the machine whose `202` is recorded above: the HTML endpoint of
+  Bing answered the same question with ten results and `HTTP 200`, under the user
+  agent of the transport and with no cookie of any kind.
+  `core/web_search/providers/bing.py` reads that page the way the DuckDuckGo
+  provider reads its own — no key, no contract, a parser and a recorded fixture —
+  and it is the general-web engine that works out of the box on a machine that is
+  not somebody's laptop.
+
+- **What the provider does not send, and why** — no limit, because the engine
+  ignores one (measured: `count=5` was answered with ten blocks) and the engine of
+  the module cuts the list; no region, because a market the caller only half
+  states is a search that silently stops finding things (measured: `mkt=de-DE`
+  was answered *no results*, in German, for a question that has ten results
+  without it). What it does send is `setlang` for the language and `adlt` for the
+  filter, both measured to reach the engine.
+
+- **The wrapper of the engine is unwrapped where every wrapper is** — a result
+  link arrives as `bing.com/ck/a?...&u=a1<base64>`, which is not a URL-encoded
+  parameter and therefore not a row of `REDIRECT_PARAMETERS`;
+  `normalize.bing_target` decodes it and checks what came out, and a wrapper that
+  does not decode into a page of the web is still left alone.
+
+- **An empty answer is still told apart from a refusal** — the block of an empty
+  answer is `<li class="b_no">`, and it is asked for as a **class**, because every
+  result page of the engine carries the letters `b_no` in its script. A page that
+  carries neither results nor that block is a failure, reported as a page the
+  provider cannot read.
+
+- **The default list did not move** — `bing` is known, buildable, documented and
+  tested, and `DEFAULT_PROVIDERS` is still DuckDuckGo then Wikipedia: a second
+  request on every search is a cost the operator should choose, and the choice is
+  one variable, `TORVALDS_WEB_SEARCH_PROVIDERS="bing,wikipedia"`.
+
 #### The RAG of a project
 
 - **The decision** — the retrieval of a project's code and documentation is a

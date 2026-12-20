@@ -239,7 +239,7 @@ def test_an_engine_that_does_not_exist_is_refused_by_name(tmp_path):
 # ---------------------------------------------------------------------------
 # An engine the caller brings
 #
-# The three engines of the module need no key, and a keyed one belongs where
+# The four engines of the module need no key, and a keyed one belongs where
 # its key is - so the settings are told which names to accept, and the engine
 # is told how to build them.  The two are one decision, and these tests pin
 # that they cannot drift apart.
