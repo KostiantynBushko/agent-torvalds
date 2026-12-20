@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 
 from ..settings import (
+    BRAVE_KEY_ENVIRONMENT_VARIABLE,
     DEFAULT_CACHE_ENTRIES,
     DEFAULT_CACHE_TTL,
     DEFAULT_FOLLOW_SAME_ORIGIN,
@@ -180,3 +181,43 @@ class TestTheReading:
         changed = original.at(max_pages=2)
         assert changed.max_pages == 2
         assert original.max_pages == DEFAULT_MAX_PAGES
+
+
+class TestTheKeyOfBrave:
+    """The one engine of the web that is paid for - and where its key lives."""
+
+    def test_the_key_is_read_from_the_environment(self, monkeypatch):
+        """A key is a secret, and this project keeps its secrets there."""
+        monkeypatch.setenv(BRAVE_KEY_ENVIRONMENT_VARIABLE, "a-key-of-a-plan")
+
+        assert WebToolkitSettings.from_config(_loader()).brave_api_key == "a-key-of-a-plan"
+
+    def test_a_key_of_spaces_is_no_key(self, monkeypatch):
+        """A line that carries whitespace carries nothing."""
+        monkeypatch.setenv(BRAVE_KEY_ENVIRONMENT_VARIABLE, "   ")
+
+        assert WebToolkitSettings.from_config(_loader()).brave_api_key == ""
+
+    def test_no_key_in_the_environment_is_the_empty_string(self, monkeypatch):
+        """The default is off: nobody spends the quota of a plan by accident."""
+        monkeypatch.delenv(BRAVE_KEY_ENVIRONMENT_VARIABLE, raising=False)
+
+        assert WebToolkitSettings.from_config(_loader()).brave_api_key == ""
+
+    def test_the_key_is_not_a_row_of_the_file(self, monkeypatch):
+        """The file is printed by the template: a secret is never in it."""
+        monkeypatch.delenv(BRAVE_KEY_ENVIRONMENT_VARIABLE, raising=False)
+
+        settings = WebToolkitSettings.from_config(
+            _loader(web_search={"brave_api_key": "a-key-of-a-file"})
+        )
+
+        assert settings.brave_api_key == ""
+
+    def test_the_providers_of_the_file_may_name_brave(self):
+        """The engine of the toolkit is a name the search accepts."""
+        settings = WebToolkitSettings.from_config(
+            _loader(web_search__providers="brave,wikipedia")
+        )
+
+        assert settings.search.providers == ("brave", "wikipedia")

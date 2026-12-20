@@ -31,11 +31,13 @@ from core.web_search import (
     KEY_LANGUAGE,
     KEY_PROVIDERS,
     KEY_SEARXNG_URL,
+    KNOWN_PROVIDERS,
     WebSearchConfig,
     WebSearchConfigError,
     engine_from_config,
 )
 from core.web_search.model import SearchQuery
+from core.web_search.provider import RawResult
 from core.web_search.tests.fixtures import (
     SEARXNG_PAYLOAD,
     StubTransport,
@@ -232,3 +234,118 @@ def test_an_engine_that_does_not_exist_is_refused_by_name(tmp_path):
 
     assert "google" in str(raised.value)
     assert KEY_PROVIDERS in str(raised.value)
+
+
+# ---------------------------------------------------------------------------
+# An engine the caller brings
+#
+# The three engines of the module need no key, and a keyed one belongs where
+# its key is - so the settings are told which names to accept, and the engine
+# is told how to build them.  The two are one decision, and these tests pin
+# that they cannot drift apart.
+# ---------------------------------------------------------------------------
+
+
+class AProviderOfTheCaller:
+    """A provider of a caller: a name, and answers that cost nothing."""
+
+    def __init__(self, name: str = "brave") -> None:
+        """Build the provider.
+
+        Args:
+            name: The name the provider reports itself under.
+        """
+        self.name = name
+
+    def search(self, query: SearchQuery):
+        """Answer with the one result of this provider.
+
+        Args:
+            query: The question, which this provider ignores.
+
+        Returns:
+            One result.
+        """
+        return [RawResult(title="A result", url="https://example.org/one")]
+
+
+def a_caller_builds(transport):
+    """A builder in the shape the engine takes, which records the transport.
+
+    Args:
+        transport: The transport the engine shares.
+
+    Returns:
+        The provider - and the transport it was handed is in ``built``.
+    """
+    built.append(transport)
+    return AProviderOfTheCaller()
+
+
+#: The transports the builders of these tests were handed.
+built = []
+
+
+def test_an_engine_of_the_caller_is_a_name_the_settings_accept(tmp_path):
+    """The list of the file may name an engine the caller declared."""
+    config = a_config(tmp_path, '[web_search]\nproviders = "brave,duckduckgo"\n')
+
+    settings = WebSearchConfig.from_config(
+        config, known=KNOWN_PROVIDERS + ("brave",)
+    )
+
+    assert settings.providers == ("brave", "duckduckgo")
+
+
+def test_an_engine_nobody_declared_is_refused_by_name(tmp_path):
+    """The default list is still the three of the module, and nothing else."""
+    config = a_config(tmp_path, '[web_search]\nproviders = "brave,duckduckgo"\n')
+
+    with pytest.raises(WebSearchConfigError) as raised:
+        WebSearchConfig.from_config(config)
+
+    assert "brave" in str(raised.value)
+
+
+def test_the_builder_of_the_caller_builds_the_engine(tmp_path):
+    """The engine the settings describe is the one the builder makes."""
+    config = a_config(tmp_path, '[web_search]\nproviders = "brave"\n')
+    settings = WebSearchConfig.from_config(
+        config, known=KNOWN_PROVIDERS + ("brave",)
+    )
+    transport = StubTransport()
+
+    engine = engine_from_config(
+        settings, transport=transport, builders={"brave": a_caller_builds}
+    )
+
+    assert engine.providers == ("brave",)
+
+
+def test_the_builder_is_handed_the_transport_of_the_engine(tmp_path):
+    """One search is one client: the caller's engine shares the transport."""
+    built.clear()
+    config = a_config(tmp_path, '[web_search]\nproviders = "brave,wikipedia"\n')
+    settings = WebSearchConfig.from_config(
+        config, known=KNOWN_PROVIDERS + ("brave",)
+    )
+    transport = StubTransport()
+
+    engine_from_config(
+        settings, transport=transport, builders={"brave": a_caller_builds}
+    )
+
+    assert built == [transport]
+
+
+def test_a_name_that_no_builder_can_build_is_refused_before_the_search(tmp_path):
+    """The settings and the builders are checked against each other."""
+    config = a_config(tmp_path, '[web_search]\nproviders = "brave"\n')
+    settings = WebSearchConfig.from_config(
+        config, known=KNOWN_PROVIDERS + ("brave",)
+    )
+
+    with pytest.raises(WebSearchConfigError) as raised:
+        engine_from_config(settings, transport=StubTransport())
+
+    assert "brave" in str(raised.value)

@@ -30,6 +30,7 @@ EXPECTED_FILES = (
     "__init__.py",
     "settings.py",
     "tools.py",
+    "brave_provider.py",
     "agent_web_toolkit.py",
     "README.md",
     "py.typed",
@@ -37,7 +38,12 @@ EXPECTED_FILES = (
 )
 
 #: The modules of the library half, which may not import the framework.
-LIBRARY_HALF = ("__init__.py", "settings.py", "tools.py")
+LIBRARY_HALF = (
+    "__init__.py",
+    "settings.py",
+    "tools.py",
+    "brave_provider.py",
+)
 
 
 class TestTheLayout:

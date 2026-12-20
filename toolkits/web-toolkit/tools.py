@@ -74,6 +74,7 @@ from core.web_browser.model import BrowserError, PageView
 from core.web_browser.session import BrowserSession
 from core.web_search import SearchError, SearchQuery, engine_from_config
 
+from .brave_provider import engine_builders as brave_engine_builders
 from .settings import WebToolkitSettings
 
 logger = logging.getLogger(__name__)
@@ -206,7 +207,11 @@ class WebTools:
         """The search engine, built on the first search."""
         if self._engine is None:
             self._engine = engine_from_config(
-                self.settings.search, timeout=self.settings.timeout
+                self.settings.search,
+                timeout=self.settings.timeout,
+                builders=brave_engine_builders(
+                    self.settings.brave_api_key, timeout=self.settings.timeout
+                ),
             )
         return self._engine
 

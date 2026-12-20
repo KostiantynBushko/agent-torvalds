@@ -13,6 +13,7 @@ same-origin pause on ``follow``.
 |---|---|---|---|
 | ``search_enabled`` | ``web_search.enabled`` | ``TORVALDS_WEB_SEARCH_ENABLED`` | ``true`` |
 | ``search_default_limit`` | ``web_search.default_limit`` | ``TORVALDS_WEB_SEARCH_DEFAULT_LIMIT`` | ``10`` |
+| ``brave_api_key`` | — | ``TORVALDS_BRAVE_API_KEY`` | ``""`` |
 | ``browse_enabled`` | ``web_browser.enabled`` | ``TORVALDS_WEB_BROWSER_ENABLED`` | ``true`` |
 | ``max_chars`` | ``web_browser.max_chars`` | ``TORVALDS_WEB_BROWSER_MAX_CHARS`` | ``8000`` |
 | ``max_targets`` | ``web_browser.max_targets`` | ``TORVALDS_WEB_BROWSER_MAX_TARGETS`` | ``60`` |
@@ -42,10 +43,14 @@ object a caller can change halfway is a behaviour that cannot be reproduced.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field, replace
 from typing import Any, Optional
 
-from core.web_search import WebSearchConfig
+from core.web_search import KNOWN_PROVIDERS, WebSearchConfig
+
+from .brave_provider import KEY_ENVIRONMENT_VARIABLE
+from .brave_provider import PROVIDER_NAME
 
 __all__ = [
     "DEFAULT_CACHE_ENTRIES",
@@ -57,6 +62,7 @@ __all__ = [
     "DEFAULT_MAX_TARGETS",
     "DEFAULT_SEARCH_LIMIT",
     "DEFAULT_TIMEOUT",
+    "BRAVE_KEY_ENVIRONMENT_VARIABLE",
     "KEY_BROWSE_ENABLED",
     "KEY_CACHE_ENTRIES",
     "KEY_CACHE_TTL",
@@ -138,6 +144,17 @@ DEFAULT_TIMEOUT = 10.0
 #: How many results a search keeps when the model does not say.
 DEFAULT_SEARCH_LIMIT = 10
 
+#: The environment variable that carries the key of Brave Search.
+#:
+#: It is not a row of ``config.toml``: every key of this project is read
+#: from the environment, and the file is written by the template and printed
+#: by the command that shows a setting.
+BRAVE_KEY_ENVIRONMENT_VARIABLE = KEY_ENVIRONMENT_VARIABLE
+
+#: The engines the search may name: the three of the core, which need no
+#: key, and Brave, whose key is the environment's.
+KNOWN_SEARCH_ENGINES = KNOWN_PROVIDERS + (PROVIDER_NAME,)
+
 
 def _flag(value: Any, default: bool) -> bool:
     """Read a flag from a loader that may answer a flag, a number or a word.
@@ -211,6 +228,10 @@ class WebToolkitSettings:
         timeout: The time one request may take, in seconds.
         search: The settings of :mod:`core.web_search` - the providers, the
             language and the address of the operator's SearXNG instance.
+        brave_api_key: The key of the Brave Search plan, or the empty
+            string.  Empty, Brave is not asked even when the providers
+            name it: the search reports the missing key as the failure of
+            that one engine, and the others still answer.
     """
 
     search_enabled: bool = True
@@ -225,6 +246,7 @@ class WebToolkitSettings:
     follow_same_origin: bool = DEFAULT_FOLLOW_SAME_ORIGIN
     timeout: float = DEFAULT_TIMEOUT
     search: WebSearchConfig = field(default_factory=WebSearchConfig)
+    brave_api_key: str = ""
 
     def __post_init__(self) -> None:
         """Clamp the numbers into the range the reader and the session accept.
@@ -247,6 +269,9 @@ class WebToolkitSettings:
         object.__setattr__(self, "cache_entries", max(1, int(self.cache_entries)))
         object.__setattr__(self, "cache_ttl", max(0.0, float(self.cache_ttl)))
         object.__setattr__(self, "timeout", max(0.1, float(self.timeout)))
+        object.__setattr__(
+            self, "brave_api_key", str(self.brave_api_key or "").strip()
+        )
 
     @property
     def enabled(self) -> bool:
@@ -290,7 +315,10 @@ class WebToolkitSettings:
                 loader.get(KEY_FOLLOW_SAME_ORIGIN), DEFAULT_FOLLOW_SAME_ORIGIN
             ),
             timeout=_number(loader.get(KEY_TIMEOUT), DEFAULT_TIMEOUT),
-            search=WebSearchConfig.from_config(loader),
+            search=WebSearchConfig.from_config(
+                loader, known=KNOWN_SEARCH_ENGINES
+            ),
+            brave_api_key=_brave_key(),
         )
 
     def at(self, **changes: Any) -> "WebToolkitSettings":
@@ -303,6 +331,20 @@ class WebToolkitSettings:
             The new settings.
         """
         return replace(self, **changes)
+
+
+def _brave_key() -> str:
+    """Read the key of Brave Search from the environment.
+
+    The key is not read through the loader, because it is not a setting of
+    the file: it is a secret, and this project keeps its keys in the
+    environment - so that the template of the file and the command that
+    shows a setting cannot print it.
+
+    Returns:
+        The key, or the empty string when the environment carries none.
+    """
+    return os.environ.get(BRAVE_KEY_ENVIRONMENT_VARIABLE, "").strip()
 
 
 def _application_config():

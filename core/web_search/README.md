@@ -245,6 +245,26 @@ An engine that needs a key is a class of its own, and the key belongs
 where the key belongs — the environment of the application, or the
 configuration of the toolkit that wraps this module, never this file.
 
+The settings check the names of the engines against `KNOWN_PROVIDERS`, and
+`engine_from_config` builds them from a table of its own, so an engine that
+lives elsewhere is named in **both** places — and the two are checked
+against each other:
+
+```python
+settings = WebSearchConfig.from_config(
+    config, known=KNOWN_PROVIDERS + ("brave",)
+)
+engine = engine_from_config(
+    settings, builders={"brave": build_brave}
+)
+```
+
+A builder is a function of the shared transport: the engine hands every
+builder the same `HttpTransport` and the same `ResultCache`, so a search of
+four engines is one client. A name the settings accept and no builder can
+build is a `WebSearchConfigError` before the search runs, and not a
+`KeyError` in the middle of one.
+
 ## The tests
 
 ```bash

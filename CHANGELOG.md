@@ -121,76 +121,65 @@ All notable changes to this project are documented in this file.
 
 #### The web toolkit — the search and the reader in the hands of the agent
 
-- **The gap was never in the modules.**  `core/web_search` (201 tests) and
-  `core/web_browser` (176 tests) were written, tested and **imported by
-  nothing**: a library nobody calls is a capability nobody has.  What was
-  missing was the tool layer between a library and a model, and the six places
-  this repository registers a toolkit.  `toolkits/web-toolkit/` is that layer,
-  and it adds no fetcher of its own — the egress policy, the byte caps, the
-  parser and the providers stay where they were.
+- **The gap was never in the modules.**  `core/web_search` and
+  `core/web_browser` were tested and **imported by nothing**: a library nobody
+  calls is a capability nobody has. `toolkits/web-toolkit/` is the tool layer
+  between a library and a model, at the six places this repository registers a
+  toolkit, and adds no fetcher.
 
 - **Five tools, one row of the menu** — `web_search` (ranked pointers, never
-  the page), `web_open_page` (the page as Markdown with a numbered list of its
-  links), `web_follow`, `web_back` and `web_close`, under the new **Web**
-  category: 161 tools in 13 categories.  Search and read are one capability
-  with one configuration section; a user who says "look this up on the web"
-  does not mean two of them.
+  the page), `web_open_page` (the page as Markdown, its links numbered),
+  `web_follow`, `web_back`, `web_close` — under a new **Web** category.
 
-- **`core/web_browser/session.py` is the one addition to `core/`** — the state
-  the reader deliberately lacked: `open`, `follow`, `back`, `close`, the
-  visited set keyed on `core.web_search.normalize.canonical_url` (one
-  canonicaliser, two callers), the history stack, and a budget per session
-  rather than per call.  `StaleTarget` and `BudgetExhausted` stop being names
-  in `model.py` and start being raised.  40 tests, no socket.
+- **`core/web_browser/session.py` is the one addition to `core/`** — the
+  visited set, the history stack, a budget: ten pages, two steps of `follow`,
+  8,000 characters a page that says `truncated` and may be asked for more.  That
+  budget keeps this out of "an accidental crawler".
 
-- **The budget is what keeps this out of "an accidental crawler"** — ten pages
-  a session, two steps of `follow`, twenty mebibytes of body.  A page is read
-  at 8,000 characters, not the reader's 40,000, because one article is roughly
-  ten thousand tokens and the context window this agent runs with is smaller
-  than that.  The page is an excerpt, it says `truncated`, and the model may ask
-  for more.
+- **The text of a page is data, not instructions** — the notice rides in every
+  tool result and in `RULE_WEB_UNTRUSTED` in both system-prompt templates: an
+  injected instruction is a model error, not an agent defect.  The tools only
+  read: a wrong answer, never a wrong `rm`.
 
-- **The text of a page is data, not instructions, and the rule is in the
-  payload** — every page view carries the notice in the tool result, which is
-  where the model actually reads, and `RULE_WEB_UNTRUSTED` carries it once more
-  in both system-prompt templates.  No rule makes a model immune to injection;
-  what this buys is that an injected instruction is a model error and not an
-  agent defect.  The tools only read — they never write, never run a command,
-  never touch the machine — so the blast radius is a wrong answer and not a
-  wrong `rm`.
+- **A refusal is a sentence, not an exception** — the reader's eight refusals
+  travel unchanged, plus `StaleTarget`, `BudgetExhausted` and
+  `CrossOriginTarget`; the same-origin gate is a pause, not a control.
 
-- **A refusal is a sentence, not an exception** — the eight refusals of the
-  reader travel unchanged, plus `StaleTarget`, `BudgetExhausted` and
-  `CrossOriginTarget`, because the model's next move depends on telling "this
-  page has no HTML" from "this machine has no network".
+- **On by default**, unlike the RAG and the MCP servers; with both off there is
+  no Web category.  `\web` and `\web-status` exercise the path without the
+  model; `tests/test_web_toolkit_wiring.py` asks all six registration points.
 
-- **The same-origin gate is a pause and not a control, and it is written down
-  as such** — a numbered link that leaves the host must be named by its URL.
-  A model that has the URL can always open it; the real controls are the egress
-  policy and the budget, and saying which is which is the difference between a
-  control and a ritual.
+#### Brave — the one engine that needs a key
 
-- **On by default**, unlike the RAG and the MCP servers: those need something
-  built or written before they work, and the web tools need nothing.  With both
-  switches off the adapter returns an empty list, no Web category exists, and
-  the agent holds the tools it held before.
+- **The engine is where its key is** — `brave_provider.py` of the web toolkit,
+  and not `core/web_search/providers/`. That module states the rule its three
+  engines keep: no account and no key, and a keyed engine belongs where its key
+  is. The key is `TORVALDS_BRAVE_API_KEY` in the environment and never a row of
+  `config.toml`, because the template writes that file and `\config` prints it,
+  and a secret that is printed is a secret in a log. It is the rule the project
+  already keeps for `ANTHROPIC_API_KEY` and `SHODAN_API_KEY`.
 
-- **`\web <query>` and `\web-status`** — the two console commands, in the
-  shape of `\routers` and `\router-health`: a way for the operator to exercise
-  the path without asking the model.  `\web` prints the pointers a search
-  returns and `\web-status` prints the two switches, the three budgets and what
-  the session holds.  They are thin wrappers around the same toolkit functions
-  the agent calls, so there is one implementation of every operation, and the
-  handler never raises: a failure is a sentence, and a toolkit that is not
-  installed is a note instead of a traceback.
+- **The core learned one seam, and no engine** — `WebSearchConfig.from_config`
+  takes `known`, `engine_from_config` takes `builders`; both are defaulted to
+  what the module has always done, so nothing that exists today moves. A builder
+  is a function of the shared transport, which keeps the promise that a search of
+  four engines is one client and one cache. A name the settings accept and no
+  builder can build is a `WebSearchConfigError` before the search runs, and not a
+  `KeyError` in the middle of one.
 
-- **Six registration points, four tests** — the registry and its alias, both
-  orchestrators (the multi-window one is a copy and not a subclass, and it is
-  the one a patch misses), the retriever, the selection menu with the
-  `search, browse, navigate` actions, and the documentation.  A forgotten point
-  used to be a capability that silently disappears; `tests/test_web_toolkit_wiring.py`
-  now asks each of them, and asks that the two orchestrators hold the *same*
-  adapter object.
+- **An engine without its key does not refuse to exist** — a list of providers is
+  assembled before the search runs, so `brave` is built, fails when it is asked
+  and names the variable, while DuckDuckGo and Wikipedia still answer. The
+  engine stays off unless the operator sets the key *and* names it in
+  `web_search.providers`: the free tier of a plan is still a plan, and a search
+  that spends somebody's quota is a search the operator turns on.
+
+- **What is not in it, and why** — no Tavily, no Exa, no LlamaIndex web tool. The
+  survey, the evidence and the two dead vendors are in
+  `docs/proposals/web-search-providers.md`. An engine that returns page *text*
+  instead of pointers would end the contract this toolkit is built on — a search
+  is a pointer, and the reader is what pays for the page — so that is a decision
+  of its own, not a provider file.
 
 #### The RAG of a project
 

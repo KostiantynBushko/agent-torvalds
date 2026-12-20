@@ -43,6 +43,15 @@ one, a language that is not a code: each is a
 value that has to change.  A typo in a setting of the search must not
 turn into a silent search of a different engine.
 
+**An engine the caller brings is built by the caller.**  The three engines
+of this module need no account and no key, and they are the ones it can
+build: a keyed engine belongs where its key is, not here.  A caller that
+carries one - the settings of the toolkit, which already owns the file
+that holds the key - names it in ``known`` and hands its builder to
+:func:`engine_from_config`.  The two are checked against each other, so a
+name of an engine that would be asked and could not be built is refused
+before a search runs, and not as a ``KeyError`` in the middle of one.
+
 Category: Core / Web Search
 Retriever Keywords: search settings, configuration, providers, searxng,
                     wikipedia, config.toml, web search
@@ -52,10 +61,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Tuple, Union
 
 from .cache import ResultCache
 from .engine import WebSearchEngine
+from .provider import SearchProvider
 from .providers.duckduckgo import DuckDuckGoProvider
 from .providers.searxng import SearXNGProvider
 from .providers.wikipedia import WikipediaProvider
@@ -127,7 +137,9 @@ class WebSearchConfig:
     wikipedia_language: str = DEFAULT_LANGUAGE
 
     @classmethod
-    def from_config(cls, config) -> "WebSearchConfig":
+    def from_config(
+        cls, config, known: Optional[Sequence[str]] = None
+    ) -> "WebSearchConfig":
         """Read the three settings from a loader that answers ``get(key)``.
 
         The object is not imported: anything that answers ``get`` with the
@@ -137,6 +149,10 @@ class WebSearchConfig:
 
         Args:
             config: The loader.
+            known: The engines that may be named.  ``None`` is
+                :data:`KNOWN_PROVIDERS`; a caller that brings an engine of
+                its own - a keyed one, which belongs where its key is and
+                not in this module - passes its names here.
 
         Returns:
             The checked settings.
@@ -148,6 +164,7 @@ class WebSearchConfig:
             providers=config.get(KEY_PROVIDERS),
             searxng_url=config.get(KEY_SEARXNG_URL),
             wikipedia_language=config.get(KEY_LANGUAGE),
+            known=known,
         )
 
     @classmethod
@@ -156,6 +173,7 @@ class WebSearchConfig:
         providers: Union[str, Sequence[str], None] = None,
         searxng_url: Optional[str] = None,
         wikipedia_language: Optional[str] = None,
+        known: Optional[Sequence[str]] = None,
     ) -> "WebSearchConfig":
         """Check what the file, the environment or a caller carries.
 
@@ -168,6 +186,8 @@ class WebSearchConfig:
                 empty string when there is none.
             wikipedia_language: The language of Wikipedia.  ``None`` is
                 the default.
+            known: The engines that may be named, :data:`KNOWN_PROVIDERS`
+                when it is ``None``.
 
         Returns:
             The configuration, in the order the engines are asked.
@@ -177,7 +197,7 @@ class WebSearchConfig:
                 names the key of the file and what it may hold.
         """
         address = _address(searxng_url)
-        resolved = _names(providers)
+        resolved = _names(providers, known)
         if providers is None and address:
             resolved = resolved + ("searxng",)
         if "searxng" in resolved and not address:
@@ -193,11 +213,16 @@ class WebSearchConfig:
         )
 
 
-def _names(value: Union[str, Sequence[str], None]) -> Tuple[str, ...]:
+def _names(
+    value: Union[str, Sequence[str], None],
+    known: Optional[Sequence[str]] = None,
+) -> Tuple[str, ...]:
     """The names of the engines, lowercased and checked.
 
     Args:
         value: The string of the file, a sequence, or ``None``.
+        known: The engines that may be named.  ``None`` is
+            :data:`KNOWN_PROVIDERS`.
 
     Returns:
         The names, in the order they were given.
@@ -206,6 +231,7 @@ def _names(value: Union[str, Sequence[str], None]) -> Tuple[str, ...]:
         WebSearchConfigError: The list is empty, names an engine that
             does not exist, or names one of them twice.
     """
+    allowed = KNOWN_PROVIDERS if known is None else tuple(known)
     if value is None:
         return DEFAULT_PROVIDERS
     if isinstance(value, str) and not value.strip():
@@ -225,13 +251,13 @@ def _names(value: Union[str, Sequence[str], None]) -> Tuple[str, ...]:
     if not names:
         raise WebSearchConfigError(
             "web_search.providers is empty: a search asks at least one "
-            f"engine, and this module has {', '.join(KNOWN_PROVIDERS)}"
+            f"engine, and there are {', '.join(allowed)}"
         )
-    unknown = [name for name in names if name not in KNOWN_PROVIDERS]
+    unknown = [name for name in names if name not in allowed]
     if unknown:
         raise WebSearchConfigError(
-            f"web_search.providers names {', '.join(unknown)}, which this "
-            f"module does not have; it has {', '.join(KNOWN_PROVIDERS)}"
+            f"web_search.providers names {', '.join(unknown)}, which no "
+            f"engine of this application has; it has {', '.join(allowed)}"
         )
     repeated = sorted({name for name in names if names.count(name) > 1})
     if repeated:
@@ -296,6 +322,9 @@ def engine_from_config(
     timeout: Optional[float] = None,
     clock=None,
     sleep=None,
+    builders: Optional[
+        Mapping[str, Callable[[HttpTransport], SearchProvider]]
+    ] = None,
 ) -> WebSearchEngine:
     """Build the engine the settings describe.
 
@@ -315,24 +344,51 @@ def engine_from_config(
             of the transport when it is ``None``.
         clock: The function that reads the time.
         sleep: The function that waits.
+        builders: The engines of the caller, by the name the settings
+            call them, each one a function of the transport the engine
+            shares.  They are added to the three of this module, so that
+            an engine which cannot live here - a keyed one, which belongs
+            where its key is - is still built by the same call and shares
+            the same transport and the same cache.
 
     Returns:
         The engine, with the providers in the order the settings give.
+
+    Raises:
+        WebSearchConfigError: The settings name an engine that no builder
+            of this call can build - ``known`` of the settings and
+            *builders* have to name the same engines.
     """
     shared = transport if transport is not None else UrllibTransport()
-    builders = {
-        "duckduckgo": lambda: DuckDuckGoProvider(
-            transport=shared, timeout=timeout
+    engine_builders: Dict[str, Callable[[HttpTransport], SearchProvider]] = {
+        "duckduckgo": lambda shared_transport: DuckDuckGoProvider(
+            transport=shared_transport, timeout=timeout
         ),
-        "wikipedia": lambda: WikipediaProvider(
-            language=config.wikipedia_language, transport=shared, timeout=timeout
+        "wikipedia": lambda shared_transport: WikipediaProvider(
+            language=config.wikipedia_language,
+            transport=shared_transport,
+            timeout=timeout,
         ),
-        "searxng": lambda: SearXNGProvider(
-            endpoint=config.searxng_url, transport=shared, timeout=timeout
+        "searxng": lambda shared_transport: SearXNGProvider(
+            endpoint=config.searxng_url,
+            transport=shared_transport,
+            timeout=timeout,
         ),
     }
+    if builders:
+        engine_builders.update(builders)
+    unbuildable = [
+        name for name in config.providers if name not in engine_builders
+    ]
+    if unbuildable:
+        raise WebSearchConfigError(
+            f"web_search.providers names {', '.join(unbuildable)}, which "
+            "no builder of this call can build - the names the settings "
+            "were checked against and the builders given to "
+            "engine_from_config are the same list"
+        )
     return WebSearchEngine(
-        [builders[name]() for name in config.providers],
+        [engine_builders[name](shared) for name in config.providers],
         cache=cache if cache is not None else ResultCache(),
         clock=clock,
         sleep=sleep,

@@ -42,6 +42,33 @@ not as a search that found nothing, and Wikipedia still answers. An operator
 behind a hosting provider's IP range should point `web_search.searxng_url` at an
 instance of their own.
 
+### Brave, when the operator brings a key
+
+`brave` is an engine of an index of its own, searched over an HTTP API, and it
+is the one engine here that **costs money**: a query spends the quota of a
+plan. It is therefore off unless the operator sets `TORVALDS_BRAVE_API_KEY` in
+the environment and names the engine:
+
+```bash
+export TORVALDS_BRAVE_API_KEY="..."
+# and in the configuration file
+[web_search]
+providers = "brave,duckduckgo,wikipedia"
+```
+
+The key is **not** a row of `config.toml`. Every key of this project is read
+from the environment, and the file is written by `--write-default-config` and
+printed by `\config`: a secret that is printed is a secret in a log. The engine
+lives in `brave_provider.py` of this toolkit and not in
+`core/web_search/providers/`, for the reason that module states — its three
+engines need no account and no key, and a keyed engine belongs where its key
+is.
+
+Without a key the engine is still built, because a list of providers is
+assembled before the search runs: it **fails when it is asked**, names
+`TORVALDS_BRAVE_API_KEY`, and the other engines still answer. A search with no
+answer at all is a refusal that names the variable too.
+
 ## Configuration
 
 Two switches and nine numbers, in the `[web_search]` and `[web_browser]` tables
@@ -55,6 +82,7 @@ descriptions, and `\config` reports which layer won.
 | `web_search.providers` | `TORVALDS_WEB_SEARCH_PROVIDERS` | *the module's list* | the engines, in ranking order |
 | `web_search.searxng_url` | `TORVALDS_SEARXNG_URL` | `""` | the operator's instance; none is guessed |
 | `web_search.wikipedia_language` | — | `en` | the language of the encyclopedia |
+| — | `TORVALDS_BRAVE_API_KEY` | `""` | the key of a Brave plan; not a row of the file |
 | `web_browser.enabled` | `TORVALDS_WEB_BROWSER_ENABLED` | `true` | give the agent the reader at all |
 | `web_browser.max_chars` | `TORVALDS_WEB_BROWSER_MAX_CHARS` | `8000` | the Markdown kept per page |
 | `web_browser.max_targets` | `TORVALDS_WEB_BROWSER_MAX_TARGETS` | `60` | the numbered targets kept per page |
@@ -64,6 +92,9 @@ descriptions, and `\config` reports which layer won.
 | `web_browser.cache_entries` | `TORVALDS_WEB_BROWSER_CACHE_ENTRIES` | `16` | how many pages are held |
 | `web_browser.follow_same_origin` | `TORVALDS_WEB_BROWSER_FOLLOW_SAME_ORIGIN` | `true` | a link that leaves the host must be named by its URL |
 | `web_browser.timeout` | `TORVALDS_WEB_BROWSER_TIMEOUT` | `10` | seconds one request may take |
+
+`brave` is a name `web_search.providers` accepts, and its key is the one
+setting of the web that is not in the file, for the reason above.
 
 **Off means off.** `web_search.enabled = false` removes the search; with both
 switches false the adapter returns an empty list, the **Web** category does not

@@ -26,7 +26,7 @@ from core.web_search import (
     SearchResult,
 )
 
-from ..settings import WebToolkitSettings
+from ..settings import BRAVE_KEY_ENVIRONMENT_VARIABLE, WebToolkitSettings
 from ..tools import NOTICE_CLOSED, NOTICE_POINTERS, NOTICE_UNTRUSTED, WebTools
 
 NOTES = "https://example.com/notes"
@@ -237,6 +237,29 @@ class TestTheSearch:
         assert result["ok"] is False
         assert result["error"] == "Disabled"
         assert "web_search.enabled" in result["message"]
+
+    def test_an_engine_without_its_key_is_a_refusal_naming_the_variable(
+        self, monkeypatch
+    ):
+        """The engine of a list is built before the search: the search says so.
+
+        The settings accept the name of Brave because the toolkit builds it;
+        without a key that one engine refuses, and the refusal names the
+        variable of the environment that carries the key.  No socket is opened:
+        the provider gives up before it asks anybody.
+        """
+        monkeypatch.delenv(BRAVE_KEY_ENVIRONMENT_VARIABLE, raising=False)
+        settings = WebToolkitSettings.from_config(
+            {"web_search.providers": "brave"}
+        )
+
+        # The engine is built from the settings and not handed over: this is
+        # the wiring of the toolkit, and not the engine of the test.
+        result = envelope(WebTools(settings).search("python"))
+
+        assert result["ok"] is False
+        assert result["error"] == "SearchFailed"
+        assert BRAVE_KEY_ENVIRONMENT_VARIABLE in result["message"]
 
     def test_the_limit_the_model_asks_for_reaches_the_engine(self):
         engine = FakeEngine()
