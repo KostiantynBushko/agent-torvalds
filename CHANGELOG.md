@@ -397,6 +397,34 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+#### The parser was loaded with a warning that belonged to nobody
+
+**The message.**  The first `read_page` of an interpreter printed two lines of
+a `DependencyWarning` before the page it was asked for: *SOCKS support in
+urllib3 requires the installation of optional dependencies*.
+
+**Where it comes from.**  `trafilatura.downloads` imports
+`urllib3.contrib.socks` while it is itself being imported.  urllib3 warns from
+there when PySocks - its optional SOCKS extra - is absent, and the import then
+fails with `No module named 'socks'`, which trafilatura catches: it runs
+without proxy support.
+
+**Why it is not this module's warning.**  The transport of `core/web_browser`
+is `http.client`, and trafilatura's own downloads are never called - a page
+arrives at the parser already fetched.  The message is about a transport
+nothing here uses, and the README had grown a paragraph explaining it away.
+
+**The fix.**  The parser is imported under a filter that ignores that one
+message, at the single site that imports it.  It is the message that is
+silenced, and not the warnings of the module: every other one still reaches
+the caller.  The load is quiet, and the page is unchanged.
+
+**The evidence.**  A raw `import trafilatura` writes the warning to `stderr`
+on a machine without PySocks, and the guarded import writes nothing.
+`core/web_browser/tests/test_seam.py::TestLoadingTheParserIsSilent` holds it
+in a fresh interpreter - the parser is loaded once per process, so an
+in-process test would observe nothing either way.
+
 #### The report of a request stood under the answer as its last paragraph
 
 The report of the request follows the answer in the document pane, and a blank

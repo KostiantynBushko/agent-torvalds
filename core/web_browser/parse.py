@@ -52,6 +52,7 @@ import importlib
 import logging
 import re
 import urllib.parse
+import warnings
 from functools import lru_cache
 from typing import List, Optional, Set, Tuple
 
@@ -116,8 +117,21 @@ def _extractor():
         ImportError: The dependency is not installed, with the line that
             installs it.
     """
+    # ``trafilatura.downloads`` imports ``urllib3.contrib.socks`` while it is
+    # itself being imported.  urllib3 warns from there when PySocks - its
+    # optional SOCKS extra - is absent, and the import then fails with
+    # ``No module named 'socks'``, which trafilatura catches: it runs without
+    # proxy support.  The message is about a transport this module never uses,
+    # because the fetch is ``http.client`` and trafilatura's own downloads are
+    # never called - a page arrives here already fetched.  It is silenced at
+    # this one site, and for this one message, so that every other warning
+    # still reaches the caller.
     try:
-        return importlib.import_module("trafilatura")
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore", message=r"SOCKS support in urllib3 requires"
+            )
+            return importlib.import_module("trafilatura")
     except ImportError as error:  # pragma: no cover - a deployment fault
         raise ImportError(
             "reading a page needs 'trafilatura', which is declared in "

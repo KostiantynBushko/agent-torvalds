@@ -47,9 +47,6 @@ python
 ```
 >>> from core.web_browser import read_page, BrowserError
 >>> view = read_page("https://github.com/KostiantynBushko/agent-torvalds")
-.../.venv/.../urllib3/contrib/socks.py:50: DependencyWarning: SOCKS support in
-urllib3 requires the installation of optional dependencies: specifically, PySocks.
-  warnings.warn(
 >>> view.title[:40]            # the real title runs to 353 characters
 'GitHub - KostiantynBushko/agent-torvalds'
 >>> len(view.text)             # cut at the 40 000 character budget
@@ -64,10 +61,6 @@ True
 ('the text was cut at 40000 characters; this is an excerpt of the page, not the whole of it',)
 >>> exit()
 ```
-
-The `DependencyWarning` arrives on **stderr**, once, before the first
-result, and the page is returned anyway: read the third item below, not
-the screen.  It is wrapped here.
 
 None of that is a coincidence of the module — the example is the
 project's own repository page, which is longer than the budget, so
@@ -87,7 +80,7 @@ interpreter spelled out:
 156 targets, 40000 characters
 ```
 
-### Three things that go wrong at the prompt
+### Two things that go wrong at the prompt
 
 **`SyntaxError: invalid syntax` on `view read_page(...)`.**  Python has no
 `view` statement, and `>>>` is the plain CPython shell.  `view` is the
@@ -105,16 +98,6 @@ started outside the repository root, so the `core/` package is not on
 PYTHONPATH=/path/to/agent-torvalds .venv/bin/python
 ```
 
-**`DependencyWarning: SOCKS support in urllib3 requires ... PySocks`.**
-Harmless, and it does **not** mean a proxy is configured: this module
-fetches with the standard library (`http.client` and `socket`) and never
-imports `urllib3`.  The parser is imported on the *first* `read_page`
-call rather than at import — importing the package opens nothing — and
-`trafilatura` pulls in `urllib3.contrib.socks` on its way, where urllib3
-warns once that its optional SOCKS extra is absent.  The page is still
-returned, and the message is printed once per interpreter, before the
-first result.
-
 ## The shape
 
 ```
@@ -124,12 +107,16 @@ core/web_browser/
     policy.py     the egress policy: what may be fetched at all
     fetch.py      Fetcher + HttpFetcher, and the Connector behind them
     parse.py      HTML -> PageView: text, metadata, targets
+    session.py    navigation: the visited set, the history, the budget
     tests/        saved pages; no socket is ever opened
 ```
 
-`session.py` — navigation, the visited set and the budget — is the next
-step and is not here: nothing imports this package yet, and the agent's
-behaviour is unchanged by it.
+`session.py` — navigation, the visited set and the budget — is here.  It
+is the state a reader needs in order to follow a link, which `read_page`
+deliberately lacks, and it is entered through `BrowserSession` rather
+than through the package's surface.  Its caller is `toolkits/web-toolkit/`,
+the layer that puts the search and the reader in front of the model;
+nothing in this package names the agent.
 
 ## The three rules that matter
 
@@ -183,7 +170,7 @@ interception and would otherwise grow a second copy.
 | `Timeout` | the clock, not the network's opinion |
 
 `StaleTarget` and `BudgetExhausted` are named in `model.py` and raised by
-the session that does not exist yet.
+`session.py`.
 
 ## What it does not do
 
@@ -199,9 +186,10 @@ rendering backend is a separate PR, and it earns its own proposal:
 python -m pytest core/web_browser/tests -q
 ```
 
-175 tests, half a second, and no test opens a socket or asks a name
+218 tests, under a second, and no test opens a socket or asks a name
 server: the pages are saved HTML, the resolver is a table, and the
-connector answers from a dictionary.  Two rules are held from outside the
-package — a fresh interpreter imports it with `socket.create_connection`
-replaced by a raiser and finds no parser loaded, and a page that was
+connector answers from a dictionary.  Three rules are held from outside
+the package — a fresh interpreter imports it with
+`socket.create_connection` replaced by a raiser and finds no parser
+loaded; loading the parser writes nothing to stderr; and a page that was
 already fetched is read with the network blocked.
