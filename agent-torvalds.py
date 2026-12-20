@@ -261,6 +261,10 @@ from components.mikrotik_commands import (
     handle_mikrotik_command,
     is_mikrotik_command,
 )
+from components.web_commands import (
+    handle_web_command,
+    is_web_command,
+)
 from components.hitl_question_command import (
     is_question_command,
     run_question_command,
@@ -1736,6 +1740,16 @@ async def main():
                 mikrotik_response = f"**Error:** {e}"
             if mikrotik_response:
                 console.print(Markdown(mikrotik_response))
+            continue
+
+        # Check for the web commands - the search and the session, without the model
+        if is_web_command(cmd):
+            try:
+                web_response = await handle_web_command(cmd)
+            except Exception as e:
+                web_response = f"**Error:** {e}"
+            if web_response:
+                console.print(Markdown(web_response))
             continue
 
         # Check for chat session commands (Step 10)

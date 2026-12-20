@@ -175,6 +175,15 @@ All notable changes to this project are documented in this file.
   switches off the adapter returns an empty list, no Web category exists, and
   the agent holds the tools it held before.
 
+- **`\web <query>` and `\web-status`** — the two console commands, in the
+  shape of `\routers` and `\router-health`: a way for the operator to exercise
+  the path without asking the model.  `\web` prints the pointers a search
+  returns and `\web-status` prints the two switches, the three budgets and what
+  the session holds.  They are thin wrappers around the same toolkit functions
+  the agent calls, so there is one implementation of every operation, and the
+  handler never raises: a failure is a sentence, and a toolkit that is not
+  installed is a note instead of a traceback.
+
 - **Six registration points, four tests** — the registry and its alias, both
   orchestrators (the multi-window one is a copy and not a subclass, and it is
   the one a patch misses), the retriever, the selection menu with the

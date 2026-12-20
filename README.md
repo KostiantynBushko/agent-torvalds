@@ -603,6 +603,9 @@ describe.  A plain `git clone` leaves the directory empty;
 - **On by default**, unlike the RAG and the MCP servers, because it needs
   nothing built and no key: `web_search.enabled` and `web_browser.enabled`
   remove it, and with both off no Web category exists
+- `\web <query>` and `\web-status` exercise the path **without the model**:
+  the pointers a search returns, and what the toolkit is configured to do and
+  what the session holds
 - See the [Web Toolkit README](toolkits/web-toolkit/README.md) for the fourteen
   settings and the five tools
 

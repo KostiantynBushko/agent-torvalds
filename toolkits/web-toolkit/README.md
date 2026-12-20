@@ -129,6 +129,13 @@ Through the agent — the tools are in the **Web** category of the startup menu,
      Actions: search, browse, navigate
 ```
 
+From the console, without asking the model:
+
+```
+\web python 3.13 free-threading      # the pointers a search returns
+\web-status                          # the switches, the budgets, the session
+```
+
 From Python, without the agent:
 
 ```python

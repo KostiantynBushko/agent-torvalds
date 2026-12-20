@@ -83,6 +83,7 @@ __all__ = [
     "NOTICE_POINTERS",
     "NOTICE_UNTRUSTED",
     "WebTools",
+    "current_web_tools",
     "get_web_tools_settings",
     "reset_settings",
     "web_back",
@@ -513,6 +514,20 @@ def _tools() -> WebTools:
     if _TOOLS is None:
         _TOOLS = WebTools(get_web_tools_settings())
     return _TOOLS
+
+
+def current_web_tools() -> WebTools:
+    """Return the tools of this process, building them on the first call.
+
+    The console asks it for the state of the browsing session - how many pages
+    are left, and which page is open - without reading a page itself.  It is
+    the same object the tools spend their budget on, because there is one
+    session per process and not one per caller.
+
+    Returns:
+        The tools.
+    """
+    return _tools()
 
 
 def web_search(query: str, limit: int = 0, language: str = "") -> str:
