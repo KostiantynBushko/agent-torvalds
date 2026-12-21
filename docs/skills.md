@@ -311,7 +311,7 @@ The feature is steered by **four options**.  They live in the
 enabled = true
 dirs = "~/.config/torvalds/skills:/opt/shared/skills"
 catalog_in_prompt = false
-body_token_limit = 2000
+body_token_limit = 2400
 ```
 
 **They are options in a file, not commands.**  There is no `skills`
@@ -338,7 +338,7 @@ reads.
 | `skills.enabled` | `true` | the feature as a whole |
 | `skills.dirs` | *(the defaults)* | where the skills are looked for |
 | `skills.catalog_in_prompt` | `false` | put the catalog in the prompt after all |
-| `skills.body_token_limit` | `2000` | how many tokens the body of a skill may take |
+| `skills.body_token_limit` | `2400` | how many tokens the body of a skill may take |
 
 ### How to change them
 
@@ -361,7 +361,7 @@ Every option has its environment variable:
 export TORVALDS_SKILLS_ENABLED=true
 export TORVALDS_SKILLS_DIRS="$HOME/.config/torvalds/skills:/opt/shared/skills"
 export TORVALDS_SKILLS_CATALOG_IN_PROMPT=false
-export TORVALDS_SKILLS_BODY_TOKEN_LIMIT=2000
+export TORVALDS_SKILLS_BODY_TOKEN_LIMIT=2400
 ```
 
 And there is **one command of the agent** that writes the file, from
@@ -430,7 +430,7 @@ An option of the `[skills]` section — a line in the configuration file:
 
 ```toml
 [skills]
-body_token_limit = 2000
+body_token_limit = 2400
 ```
 
 The body of a skill is loaded into the conversation, so it has to have a

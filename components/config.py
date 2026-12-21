@@ -422,7 +422,7 @@ SETTINGS: tuple[Setting, ...] = (
             False, KIND_BOOLEAN,
             "List the skills in the system prompt instead of on demand."),
     Setting("skills.body_token_limit", "TORVALDS_SKILLS_BODY_TOKEN_LIMIT",
-            2000, KIND_INTEGER,
+            2400, KIND_INTEGER,
             "How many tokens the body of a skill may take when it is loaded."),
 
     # -- the web search ---------------------------------------------------

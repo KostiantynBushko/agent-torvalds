@@ -179,7 +179,7 @@ third_party_level = "WARNING"
 enabled = true
 dirs = "~/.config/torvalds/skills:./skills"
 catalog_in_prompt = false
-body_token_limit = 2000
+body_token_limit = 2400
 
 [processes_monitoring]
 pull_interval_ms = 1000
