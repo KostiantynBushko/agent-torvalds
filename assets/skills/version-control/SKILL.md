@@ -133,7 +133,8 @@ untracked is read before it is added: the default answer is no.
    criteria of the feature and for compliance with them.
 4. Check it by hand: the feature does what the request says, and nothing
    else in the project changed.
-5. Pull request against `develop`.  Merged after the approval.
+5. Pull request against `develop`.  Merged after the approval, and the
+   branch deleted with it.
 
 **A defect.**
 
@@ -145,13 +146,18 @@ untracked is read before it is added: the default answer is no.
    project needs.
 4. Verify that the defect is gone **and** that nothing else broke — the
    regression suite is what answers the second half.
-5. Pull request against the branch it departed.  Merged after the approval.
+5. Pull request against the branch it departed.  Merged after the approval,
+   and the branch deleted with it.
 
 ## 7. The branch that is finished
 
-**A branch merged into `develop` — or into the branch it departed — is
-finished, and it is deleted locally and on `origin`.**  The deletion costs a
-ref; the commits are in the branch it merged into.  It needs no approval
+**A branch whose pull request was merged into `develop` — or into the branch
+it departed — is finished, and it is deleted after the merge, on `origin` and
+locally.**  The merge is the pull request's act, and the deletion belongs to
+it: *Delete branch* on the merged pull request removes the remote ref (a
+repository setting can do it unpressed); from a terminal, the merge is
+`gh pr merge <number> --delete-branch`.  The deletion costs a ref; the
+commits are in the branch the pull request merged into.  It needs no approval
 beyond the merge, and a branch that stays is a history read as if the work
 were still open.
 
@@ -168,19 +174,22 @@ git diff --name-status develop <branch>   # empty: all of it is in develop
 
 An empty diff is the proof, and `-D` then forces nothing the diff has not
 established.  Record `git rev-parse <branch>` before the deletion — it is
-the only handle a recovery needs — and delete the remote ref too:
-`git push origin --delete <branch>`.
+the only handle a recovery needs — then delete both refs:
+`git branch -d <branch>`, and `git push origin --delete <branch>` for the
+remote one.
 
-**Asked about first:** a branch whose diff is not empty, a `backup/` branch,
-and the permanent branches, which are never deleted.
+**Asked about first:** a branch whose diff is not empty — including one whose
+pull request was closed without a merge, which finishes nothing — a `backup/`
+branch, and the permanent branches, which are never deleted.
 
 ## The rules that hold at every change
 
 * **No commit goes directly onto `main`, `master` or `develop`.**  The
   permanent branches are reached by a reviewed merge.
-* **A merge into the permanent branch is tagged, and the branch of finished
-  work is deleted** — a merged branch that stays is a history read as if the
-  work were still open.  Section 7 says how the merge is verified first.
+* **A merge into the permanent branch is tagged, and the branch of a merged
+  pull request is deleted with that merge** — a merged branch that stays is a
+  history read as if the work were still open.  Section 7 says how the merge
+  is verified first.
 * **The merge is the operator's**, at every level.
 * **A destructive operation is confirmed first** — a force-push, a rebase, a
   reset, and a deletion that section 7 does not cover.
