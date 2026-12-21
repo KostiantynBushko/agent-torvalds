@@ -9,7 +9,7 @@ This file is the human-readable map of that menu.  It is regenerated from
 the live menu, not written by hand — a category that does not exist, or a
 count that is wrong, is worse than no file at all.
 
-**155 tools in 12 categories.**
+**161 tools in 13 categories.**
 
 | # | Category | Tools | What the category does |
 |---:|---|---:|---|
@@ -24,7 +24,8 @@ count that is wrong, is worse than no file at all.
 | 9 | **Data / Analysis** | 13 | load, compute, filter, group, aggregate, inspect, export, transform |
 | 10 | **Network** | 8 | discover, diagnose, execute, inspect, backup |
 | 11 | **Security** | 12 | discover, inspect, diagnose, execute |
-| 12 | **System** | 6 | execute, parse, inspect |
+| 12 | **System** | 7 | execute, parse, inspect |
+| 13 | **Web** | 5 | search, browse, navigate |
 
 ## Regenerating it
 
@@ -59,7 +60,13 @@ None of that matched the agent: there is no *Development* category and no
 and nothing noticed, because a hand-written menu table is not checked
 against anything.
 
-The table above was generated from the live menu on 2026-10-28, with
-**155 tools**.  The per-toolkit counts are pinned by each toolkit's own
-layout contract (`toolkits/*/tests/test_package_layout.py`); the
-categories are pinned by `tests/test_tool_selection_menu.py`.
+The table above was generated from the live menu, with **161 tools**.  It
+counts the toolkits of this repository and not the MCP servers of the
+operator: a server is not a choice the menu offers, because the operator has
+already made that choice by writing the file of the servers, so those tools
+are always with the agent and the menu does not show them - and their number
+belongs to one machine and not to this file.
+
+The per-toolkit counts are pinned by each toolkit's own layout contract
+(`toolkits/*/tests/test_package_layout.py`); the categories are pinned by
+`tests/test_tool_selection_menu.py`.

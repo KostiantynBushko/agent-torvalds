@@ -80,6 +80,31 @@ class TestImportOpensNothing:
         assert result.stdout.strip() == "loaded:", result.stdout
 
 
+class TestLoadingTheParserIsSilent:
+    """Loading the parser prints nothing - in the tests and at the prompt.
+
+    ``trafilatura.downloads`` imports ``urllib3.contrib.socks`` at import
+    time; urllib3 warns from there when its optional SOCKS extra is
+    missing, and the import then fails, which trafilatura catches.  The
+    message belongs to a transport this package never uses, so the load is
+    silenced at the single site that imports the parser.  A fresh
+    interpreter is required to see it: the parser is loaded once per
+    process, so an in-process test would find it already imported and
+    observe nothing either way.
+    """
+
+    def test_loading_the_parser_writes_nothing_to_stderr(self):
+        result = run_in_a_fresh_interpreter(
+            "from core.web_browser.parse import _extractor\n"
+            "print('loaded', _extractor().__name__)\n"
+        )
+        assert result.returncode == 0, result.stderr
+        # The loader really ran: the test is not vacuous.
+        assert result.stdout.strip() == "loaded trafilatura", result.stdout
+        # And it said nothing at all on the way.
+        assert result.stderr == "", result.stderr
+
+
 class TestReadingOpensNothing:
     """T2 - a page that was fetched is read with no network at all."""
 

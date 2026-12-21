@@ -114,6 +114,7 @@ way it does.
 
 | Provider | Engine | Key | What it answers |
 |---|---|---|---|
+| `bing` | Bing, HTML endpoint | none | the general web, from an address DuckDuckGo refuses |
 | `duckduckgo` | DuckDuckGo, HTML endpoint | none | the general web |
 | `wikipedia` | MediaWiki API | none | one language of the encyclopedia |
 | `searxng` | a SearXNG instance | none | the engines that instance aggregates |
@@ -132,6 +133,24 @@ never as a search that found nothing: the engine did not say the web has
 no answer, it said it does not know whether the caller is a person.
 From a residential address the endpoint answers results, which is where
 an agent usually runs.
+
+**The second general-web engine answers there.** Measured on 2026-12-18
+from the same address: the HTML endpoint of Bing answered the same
+question with ten results and **HTTP 200**, under the user agent of the
+transport and with no cookie of any kind. The `bing` provider reads that
+page the way the DuckDuckGo provider reads its own - no key, no contract,
+one parser, one recorded fixture - and it differs from it in three
+places, each one measured rather than assumed: it does not ask for a
+limit (the engine ignores one: `count=5` was answered with ten blocks),
+it does not state a region (`mkt=de-DE` was answered *no results* for a
+question that has ten of them without it), and it needs no unwrapping of
+its own markup, because the wrapper of its links is decoded by
+`normalize.unwrap_redirect` like every other known wrapper.
+
+It is **not in the default list**, and that is deliberate: a second
+general-web request on every search is a cost the operator should
+choose, and the choice is one variable -
+`TORVALDS_WEB_SEARCH_PROVIDERS="bing,wikipedia"`.
 
 The Wikipedia provider is the counterweight — a documented API that
 answers JSON — and it is narrow on purpose: one language, one site.
@@ -244,6 +263,26 @@ the new engine wherever its position in the answer belongs.
 An engine that needs a key is a class of its own, and the key belongs
 where the key belongs — the environment of the application, or the
 configuration of the toolkit that wraps this module, never this file.
+
+The settings check the names of the engines against `KNOWN_PROVIDERS`, and
+`engine_from_config` builds them from a table of its own, so an engine that
+lives elsewhere is named in **both** places — and the two are checked
+against each other:
+
+```python
+settings = WebSearchConfig.from_config(
+    config, known=KNOWN_PROVIDERS + ("brave",)
+)
+engine = engine_from_config(
+    settings, builders={"brave": build_brave}
+)
+```
+
+A builder is a function of the shared transport: the engine hands every
+builder the same `HttpTransport` and the same `ResultCache`, so a search of
+four engines is one client. A name the settings accept and no builder can
+build is a `WebSearchConfigError` before the search runs, and not a
+`KeyError` in the middle of one.
 
 ## The tests
 

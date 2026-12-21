@@ -119,6 +119,104 @@ All notable changes to this project are documented in this file.
   socket, no name server; `core/web_browser/tests` is in `testpaths`; the gate
   stays green, 0 new failures.
 
+#### The web toolkit — the search and the reader in the hands of the agent
+
+- **The gap was never in the modules.**  `core/web_search` and
+  `core/web_browser` were tested and **imported by nothing**: a library nobody
+  calls is a capability nobody has. `toolkits/web-toolkit/` is the tool layer
+  between a library and a model, at the six places this repository registers a
+  toolkit, and adds no fetcher.
+
+- **Five tools, one row of the menu** — `web_search` (ranked pointers, never
+  the page), `web_open_page` (the page as Markdown, its links numbered),
+  `web_follow`, `web_back`, `web_close` — under a new **Web** category.
+
+- **`core/web_browser/session.py` is the one addition to `core/`** — the
+  visited set, the history stack, a budget: ten pages, two steps of `follow`,
+  8,000 characters a page that says `truncated` and may be asked for more.  That
+  budget keeps this out of "an accidental crawler".
+
+- **The text of a page is data, not instructions** — the notice rides in every
+  tool result and in `RULE_WEB_UNTRUSTED` in both system-prompt templates: an
+  injected instruction is a model error, not an agent defect.  The tools only
+  read: a wrong answer, never a wrong `rm`.
+
+- **A refusal is a sentence, not an exception** — the reader's eight refusals
+  travel unchanged, plus `StaleTarget`, `BudgetExhausted` and
+  `CrossOriginTarget`; the same-origin gate is a pause, not a control.
+
+- **On by default**, unlike the RAG and the MCP servers; with both off there is
+  no Web category.  `\web` and `\web-status` exercise the path without the
+  model; `tests/test_web_toolkit_wiring.py` asks all six registration points.
+
+#### Brave — the one engine that needs a key
+
+- **The engine is where its key is** — `brave_provider.py` of the web toolkit,
+  and not `core/web_search/providers/`. That module states the rule its three
+  engines keep: no account and no key, and a keyed engine belongs where its key
+  is. The key is `TORVALDS_BRAVE_API_KEY` in the environment and never a row of
+  `config.toml`, because the template writes that file and `\config` prints it,
+  and a secret that is printed is a secret in a log. It is the rule the project
+  already keeps for `ANTHROPIC_API_KEY` and `SHODAN_API_KEY`.
+
+- **The core learned one seam, and no engine** — `WebSearchConfig.from_config`
+  takes `known`, `engine_from_config` takes `builders`; both are defaulted to
+  what the module has always done, so nothing that exists today moves. A builder
+  is a function of the shared transport, which keeps the promise that a search of
+  four engines is one client and one cache. A name the settings accept and no
+  builder can build is a `WebSearchConfigError` before the search runs, and not a
+  `KeyError` in the middle of one.
+
+- **An engine without its key does not refuse to exist** — a list of providers is
+  assembled before the search runs, so `brave` is built, fails when it is asked
+  and names the variable, while DuckDuckGo and Wikipedia still answer. The
+  engine stays off unless the operator sets the key *and* names it in
+  `web_search.providers`: the free tier of a plan is still a plan, and a search
+  that spends somebody's quota is a search the operator turns on.
+
+- **What is not in it, and why** — no Tavily, no Exa, no LlamaIndex web tool. The
+  survey, the evidence and the two dead vendors are in
+  `docs/proposals/web-search-providers.md`. An engine that returns page *text*
+  instead of pointers would end the contract this toolkit is built on — a search
+  is a pointer, and the reader is what pays for the page — so that is a decision
+  of its own, not a provider file.
+
+#### The second general-web engine — Bing
+
+- **The address DuckDuckGo refuses is the address a server has** — measured on
+  2026-12-18 from the machine whose `202` is recorded above: the HTML endpoint of
+  Bing answered the same question with ten results and `HTTP 200`, under the user
+  agent of the transport and with no cookie of any kind.
+  `core/web_search/providers/bing.py` reads that page the way the DuckDuckGo
+  provider reads its own — no key, no contract, a parser and a recorded fixture —
+  and it is the general-web engine that works out of the box on a machine that is
+  not somebody's laptop.
+
+- **What the provider does not send, and why** — no limit, because the engine
+  ignores one (measured: `count=5` was answered with ten blocks) and the engine of
+  the module cuts the list; no region, because a market the caller only half
+  states is a search that silently stops finding things (measured: `mkt=de-DE`
+  was answered *no results*, in German, for a question that has ten results
+  without it). What it does send is `setlang` for the language and `adlt` for the
+  filter, both measured to reach the engine.
+
+- **The wrapper of the engine is unwrapped where every wrapper is** — a result
+  link arrives as `bing.com/ck/a?...&u=a1<base64>`, which is not a URL-encoded
+  parameter and therefore not a row of `REDIRECT_PARAMETERS`;
+  `normalize.bing_target` decodes it and checks what came out, and a wrapper that
+  does not decode into a page of the web is still left alone.
+
+- **An empty answer is still told apart from a refusal** — the block of an empty
+  answer is `<li class="b_no">`, and it is asked for as a **class**, because every
+  result page of the engine carries the letters `b_no` in its script. A page that
+  carries neither results nor that block is a failure, reported as a page the
+  provider cannot read.
+
+- **The default list did not move** — `bing` is known, buildable, documented and
+  tested, and `DEFAULT_PROVIDERS` is still DuckDuckGo then Wikipedia: a second
+  request on every search is a cost the operator should choose, and the choice is
+  one variable, `TORVALDS_WEB_SEARCH_PROVIDERS="bing,wikipedia"`.
+
 #### The RAG of a project
 
 - **The decision** — the retrieval of a project's code and documentation is a
@@ -323,6 +421,34 @@ All notable changes to this project are documented in this file.
   not any more.
 
 ### Fixed
+
+#### The parser was loaded with a warning that belonged to nobody
+
+**The message.**  The first `read_page` of an interpreter printed two lines of
+a `DependencyWarning` before the page it was asked for: *SOCKS support in
+urllib3 requires the installation of optional dependencies*.
+
+**Where it comes from.**  `trafilatura.downloads` imports
+`urllib3.contrib.socks` while it is itself being imported.  urllib3 warns from
+there when PySocks - its optional SOCKS extra - is absent, and the import then
+fails with `No module named 'socks'`, which trafilatura catches: it runs
+without proxy support.
+
+**Why it is not this module's warning.**  The transport of `core/web_browser`
+is `http.client`, and trafilatura's own downloads are never called - a page
+arrives at the parser already fetched.  The message is about a transport
+nothing here uses, and the README had grown a paragraph explaining it away.
+
+**The fix.**  The parser is imported under a filter that ignores that one
+message, at the single site that imports it.  It is the message that is
+silenced, and not the warnings of the module: every other one still reaches
+the caller.  The load is quiet, and the page is unchanged.
+
+**The evidence.**  A raw `import trafilatura` writes the warning to `stderr`
+on a machine without PySocks, and the guarded import writes nothing.
+`core/web_browser/tests/test_seam.py::TestLoadingTheParserIsSilent` holds it
+in a fresh interpreter - the parser is loaded once per process, so an
+in-process test would observe nothing either way.
 
 #### The report of a request stood under the answer as its last paragraph
 

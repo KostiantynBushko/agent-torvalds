@@ -426,12 +426,24 @@ SETTINGS: tuple[Setting, ...] = (
             "How many tokens the body of a skill may take when it is loaded."),
 
     # -- the web search ---------------------------------------------------
+    Setting("web_search.enabled", "TORVALDS_WEB_SEARCH_ENABLED",
+            True, KIND_BOOLEAN,
+            "Give the agent the web search at all.  Turned off, the "
+            "web_search tool does not exist, the Web category of the menu "
+            "keeps only the reader, and the retriever indexes nothing of it."),
+    Setting("web_search.default_limit", "TORVALDS_WEB_SEARCH_DEFAULT_LIMIT",
+            10, KIND_INTEGER,
+            "How many results the search keeps when the model does not say."),
     Setting("web_search.providers", "TORVALDS_WEB_SEARCH_PROVIDERS",
             None, KIND_STRING,
             "The engines the search asks, in the order their results are "
             "ranked, separated by a comma.  Left empty it asks duckduckgo "
             "and wikipedia, and adds searxng when its address is given.  "
-            "The known ones are duckduckgo, searxng and wikipedia.",
+            "The known ones are bing, duckduckgo, searxng, wikipedia and "
+            "brave - bing is the other engine of the general web, and the "
+            "one that answers where duckduckgo refuses - and "
+            "brave answers only while TORVALDS_BRAVE_API_KEY is in the "
+            "environment, because a key is not a row of this file.",
             example="duckduckgo,wikipedia"),
     Setting("web_search.searxng_url", "TORVALDS_SEARXNG_URL",
             "", KIND_STRING,
@@ -440,6 +452,50 @@ SETTINGS: tuple[Setting, ...] = (
             example="http://127.0.0.1:8888"),
     Setting("web_search.wikipedia_language", None, "en", KIND_STRING,
             "The language of Wikipedia, as a code such as \"de\"."),
+
+    # -- the web browser ---------------------------------------------------
+    Setting("web_browser.enabled", "TORVALDS_WEB_BROWSER_ENABLED",
+            True, KIND_BOOLEAN,
+            "Give the agent the page reader at all: web_open_page, "
+            "web_follow, web_back and web_close.  With both this and "
+            "web_search.enabled off, the Web category of the menu does not "
+            "exist and the agent holds the tools it held before."),
+    Setting("web_browser.max_chars", "TORVALDS_WEB_BROWSER_MAX_CHARS",
+            8000, KIND_INTEGER,
+            "The most characters of Markdown kept from one page.  Eight "
+            "thousand and not the reader's forty thousand: one article is "
+            "roughly ten thousand tokens, which is more than the context "
+            "window this agent runs with.  The page is an excerpt, it says "
+            "so, and the model may ask for more."),
+    Setting("web_browser.max_targets", "TORVALDS_WEB_BROWSER_MAX_TARGETS",
+            60, KIND_INTEGER,
+            "The most numbered links kept from one page."),
+    Setting("web_browser.max_pages", "TORVALDS_WEB_BROWSER_MAX_PAGES",
+            10, KIND_INTEGER,
+            "How many pages one browsing session may read.  This is what "
+            "keeps a session from becoming a crawler; web_close starts a "
+            "fresh one."),
+    Setting("web_browser.max_depth", "TORVALDS_WEB_BROWSER_MAX_DEPTH",
+            2, KIND_INTEGER,
+            "How far web_follow may chain from the page that was opened.  "
+            "Deeper pages are read with web_open_page, by their URL."),
+    Setting("web_browser.cache_ttl", "TORVALDS_WEB_BROWSER_CACHE_TTL",
+            300, KIND_INTEGER,
+            "How long a page that was read is served from memory instead of "
+            "being fetched again, in seconds."),
+    Setting("web_browser.cache_entries", "TORVALDS_WEB_BROWSER_CACHE_ENTRIES",
+            16, KIND_INTEGER,
+            "How many pages one session keeps in memory."),
+    Setting("web_browser.follow_same_origin", "TORVALDS_WEB_BROWSER_FOLLOW_SAME_ORIGIN",
+            True, KIND_BOOLEAN,
+            "When true, a numbered link that leaves the host of the open "
+            "page must be opened by its URL instead of followed by its "
+            "number.  This is a deliberate pause and not a security "
+            "boundary: a model that has the URL can always open it.  The "
+            "controls are the egress policy and the page budget."),
+    Setting("web_browser.timeout", "TORVALDS_WEB_BROWSER_TIMEOUT",
+            10, KIND_INTEGER,
+            "The time one request may take, in seconds."),
 
     # -- the human in the loop -------------------------------------------
     Setting("hitl.enabled", "TORVALDS_HITL_ENABLED",

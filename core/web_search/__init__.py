@@ -58,8 +58,8 @@ The module is built on **two seams**:
   needs of the wire, so that the parsers are tested without a socket.
 
 Category: Core
-Retriever Keywords: search, web, internet, duckduckgo, wikipedia, searxng,
-    query, result, provider
+Retriever Keywords: search, web, internet, bing, duckduckgo, wikipedia,
+    searxng, query, result, provider
 """
 
 import logging
@@ -71,6 +71,7 @@ from .engine import DEFAULT_CONCURRENCY, SearchError, WebSearchEngine
 from .model import DEFAULT_LIMIT, MAX_LIMIT, SearchQuery, SearchResponse, SearchResult
 from .normalize import canonical_url, clean_text, strip_tags, unwrap_redirect
 from .provider import ProviderError, RawResult, SearchProvider
+from .providers.bing import BingProvider
 from .providers.duckduckgo import DuckDuckGoProvider
 from .config import (
     DEFAULT_LANGUAGE,
@@ -103,6 +104,7 @@ __all__ = [
     "DEFAULT_TTL",
     "DEFAULT_LANGUAGE",
     "DEFAULT_PROVIDERS",
+    "BingProvider",
     "DuckDuckGoProvider",
     "ENDPOINT_ENVIRONMENT_VARIABLE",
     "HttpResponse",

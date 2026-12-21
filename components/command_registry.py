@@ -35,6 +35,7 @@ FEATURE_HITL = "hitl"
 FEATURE_CHAT_HISTORY = "chat_history"
 FEATURE_PROJECT_MANAGER = "project_manager"
 FEATURE_MIKROTIK = "mikrotik"
+FEATURE_WEB = "web"
 FEATURE_TUI = "tui"
 
 
@@ -81,6 +82,7 @@ class HelpOptions:
         chat_history: Show the Chat History Manager commands.
         project_manager: Show the Project / workspace commands.
         mikrotik: Show the MikroTik RouterOS commands.
+        web: Show the web commands.
         tui: Show commands that only exist inside the multi-window TUI.
     """
 
@@ -88,6 +90,7 @@ class HelpOptions:
     chat_history: bool = True
     project_manager: bool = True
     mikrotik: bool = True
+    web: bool = True
     tui: bool = False
 
     def allows(self, feature: str) -> bool:
@@ -317,6 +320,22 @@ COMMAND_SPECS: Tuple[CommandSpec, ...] = (
         feature=FEATURE_MIKROTIK,
     ),
 
+    # ---- Web -------------------------------------------------------------
+    CommandSpec(
+        name="\\web",
+        description="Search the web, without asking the model.",
+        usage="\\web <query>",
+        category="Web",
+        feature=FEATURE_WEB,
+    ),
+    CommandSpec(
+        name="\\web-status",
+        description="Show what the web toolkit is configured to do, and what the session holds.",
+        usage="\\web-status",
+        category="Web",
+        feature=FEATURE_WEB,
+    ),
+
     # ---- Chat history ----------------------------------------------------
     CommandSpec(
         name="\\chat-sessions",
@@ -411,6 +430,7 @@ CATEGORY_ORDER: Tuple[str, ...] = (
     "Tools",
     "Projects",
     "Network",
+    "Web",
     "Chat",
 )
 
@@ -421,6 +441,7 @@ CATEGORY_TITLES = {
     "Tools": "Tool Selection",
     "Projects": "Project Management",
     "Network": "Network Devices (MikroTik RouterOS)",
+    "Web": "Web",
     "Chat": "Chat History",
 }
 
@@ -618,6 +639,7 @@ __all__ = [
     "FEATURE_CHAT_HISTORY",
     "FEATURE_PROJECT_MANAGER",
     "FEATURE_MIKROTIK",
+    "FEATURE_WEB",
     "FEATURE_TUI",
     "COMMAND_SPECS",
     "CATEGORY_ORDER",

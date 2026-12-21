@@ -174,6 +174,46 @@ def test_the_redirect_wrapper_of_google_is_unwrapped():
     ) == "https://example.org/page"
 
 
+def test_the_redirect_wrapper_of_bing_is_unwrapped():
+    """The third known wrapper encodes its target in base64url, not a URL."""
+    wrapped = (
+        "https://www.bing.com/ck/a?!&&p=1f2e&ptn=3&ver=2&hsh=4"
+        "&u=a1aHR0cHM6Ly93d3cucHl0aG9uLm9yZy8&ntb=1"
+    )
+
+    assert unwrap_redirect(wrapped) == "https://www.python.org/"
+
+
+def test_the_wrapper_of_bing_without_its_prefix_is_unwrapped_too():
+    """The prefix of the engine is a prefix, and the target is behind it."""
+    wrapped = (
+        "https://bing.com/ck/a?u=aHR0cHM6Ly9leGFtcGxlLm9yZy9wbGFpbi5odG1s"
+    )
+
+    assert unwrap_redirect(wrapped) == "https://example.org/plain.html"
+
+
+def test_a_wrapper_of_bing_whose_target_is_not_the_web_is_left_alone():
+    """A wrapper around a javascript: is not a page, whoever wrapped it."""
+    url = "https://www.bing.com/ck/a?u=aWphdmFzY3JpcHQ6dm9pZCgwKQ"
+
+    assert unwrap_redirect(url) == url
+
+
+def test_a_page_of_bing_that_is_not_the_wrapper_is_left_alone():
+    """The host is not the wrapper: a page of Bing has a query of its own."""
+    url = "https://www.bing.com/search?u=a1aHR0cHM6Ly93d3cucHl0aG9uLm9yZy8"
+
+    assert unwrap_redirect(url) == url
+
+
+def test_a_wrapper_of_bing_that_does_not_decode_is_left_alone():
+    """A value that is not base64url is a wrapper this module does not read."""
+    url = "https://www.bing.com/ck/a?u=not-base64-at-all!!"
+
+    assert unwrap_redirect(url) == url
+
+
 def test_an_unknown_wrapper_is_left_alone():
     """A wrapper the module does not know is a page it must not guess about."""
     url = "https://example.org/redirect?to=https://other.example.org/"
