@@ -147,15 +147,42 @@ untracked is read before it is added: the default answer is no.
    regression suite is what answers the second half.
 5. Pull request against the branch it departed.  Merged after the approval.
 
+## 7. The branch that is finished
+
+**A branch merged into `develop` — or into the branch it departed — is
+finished, and it is deleted locally and on `origin`.**  The deletion costs a
+ref; the commits are in the branch it merged into.  It needs no approval
+beyond the merge, and a branch that stays is a history read as if the work
+were still open.
+
+**Verify the merge first — how it was made decides how.**  A true merge or a
+fast-forward leaves the commits as ancestors, so `git branch --merged
+develop` lists the branch and `git branch -d` accepts it.  A **squash or a
+rebase merge, the default of a pull request, does not**, and both then call
+the branch unmerged: that is not evidence of unfinished work.  The evidence
+is the content:
+
+```sh
+git diff --name-status develop <branch>   # empty: all of it is in develop
+```
+
+An empty diff is the proof, and `-D` then forces nothing the diff has not
+established.  Record `git rev-parse <branch>` before the deletion — it is
+the only handle a recovery needs — and delete the remote ref too:
+`git push origin --delete <branch>`.
+
+**Asked about first:** a branch whose diff is not empty, a `backup/` branch,
+and the permanent branches, which are never deleted.
+
 ## The rules that hold at every change
 
 * **No commit goes directly onto `main`, `master` or `develop`.**  The
   permanent branches are reached by a reviewed merge.
 * **A merge into the permanent branch is tagged, and the branch of finished
   work is deleted** — a merged branch that stays is a history read as if the
-  work were still open.
+  work were still open.  Section 7 says how the merge is verified first.
 * **The merge is the operator's**, at every level.
-* **A destructive operation is confirmed first** — a deleted branch, a
-  force-push, a rebase, a reset.
+* **A destructive operation is confirmed first** — a force-push, a rebase, a
+  reset, and a deletion that section 7 does not cover.
 * **Nothing from the list of section 5 is committed**, and the check is made
   on the staged content before the commit, not after the push.
