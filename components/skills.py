@@ -174,7 +174,7 @@ ASSETS_DIRNAME = "assets"
 AGENT_SKILLS_DIRNAME = "skills"
 
 #: How many tokens the body of a skill may take when it is loaded.
-DEFAULT_BODY_TOKEN_LIMIT = 2000
+DEFAULT_BODY_TOKEN_LIMIT = 2400
 
 #: How many skills the catalog may name at once.
 DEFAULT_CATALOG_LIMIT = 50
