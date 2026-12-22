@@ -199,6 +199,10 @@ does not want the agent stack.
 
 ## Available tools
 
+The tools carry the **Security** category of the startup tool selection menu
+(`--select`, and `\tools` / `\tool-select` in the TUI), so the whole category
+can be loaded on its own.
+
 ### Read-only (default — 12 tools)
 
 | Tool | Purpose |
@@ -385,25 +389,6 @@ network or an installed CLI.
 ---
 
 ## Project layout
-
-```
-shodan-toolkit/             the package - the directory itself
-├── pyproject.toml
-├── README.md
-├── LICENSE
-├── __init__.py            public API
-├── __main__.py            `python -m shodan_toolkit` entry point
-├── agent.py               FunctionAgent factory
-├── agent_shodan_toolkit.py  LlamaIndex adapter - the agent tools
-├── cli.py                 command-line interface
-├── client.py              typed Python API
-├── config.py              configuration resolution
-├── parsers.py             text → structured records
-├── runner.py              subprocess execution
-├── tools.py               LlamaIndex FunctionTool wrappers
-├── tests/                164 tests
-└── examples/             verification and demo scripts
-```
 
 There is no `src/` level and no nested package directory: the directory
 *is* the package, and the tests sit next to the code they test.  The

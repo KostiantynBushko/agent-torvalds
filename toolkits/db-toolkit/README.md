@@ -3,17 +3,6 @@
 SQL query execution for PostgreSQL and MySQL, exposed as tools for a
 LlamaIndex `FunctionAgent`.
 
-The toolkit is a **module** — a folder, not a loose file:
-
-```
-toolkits/db-toolkit/
-├── __init__.py           # the public API surface
-├── operations.py         # the SQL operations — the library half
-├── agent_db_toolkit.py   # the LlamaIndex adapter
-├── py.typed              # PEP 561 marker
-└── tests/                # the module-local tests
-```
-
 ## The two halves
 
 | Module | Role | LlamaIndex | Third party |
@@ -90,6 +79,10 @@ mysql:
 Because the file is read at import time, the toolkit is **optional** for
 the agent: a missing configuration file, a missing driver or a broken
 toolkit degrades to "no database tools" rather than to a failed boot.
+
+The 2 tools carry the **Database** category, so the startup tool
+selection menu (`--select`, and `\tools` / `\tool-select` in the TUI) can
+load the whole category on its own.
 
 ## The operations
 

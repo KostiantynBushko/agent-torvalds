@@ -122,15 +122,6 @@ At INFO nothing is written: the pane reads the tree every second.
 The module is built on a **seam**, so that the backend can be replaced
 without touching the semantics.
 
-```
-core/proc/
-├── model.py      the data — the contract, backend-independent
-├── reader.py     the seam: the ProcessReader protocol, and the
-│                 ProcfsReader — the reference backend
-├── monitor.py    the tree, the two samples, the differences
-└── system.py     the machine
-```
-
 `ProcessReader` is the protocol every backend implements:
 
 | Member | What it does |

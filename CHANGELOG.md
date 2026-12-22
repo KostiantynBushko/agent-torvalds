@@ -4,6 +4,67 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+#### The front page is thin, and the README of the module is the reference
+
+- **The front page had become a second copy of the module READMEs.**
+  Sections 1 to 22 of `README.md` described every toolkit and every module -
+  the operations, the error contract, the safety rules, the tests - and every
+  one of those sentences was already in the README of the module itself.  A
+  description written twice is a description that drifts, and the drift was
+  already there: section 7 said *"see section 15"* for the chat memory,
+  section 15 counted 198 tests while the module's own tree said 224, and the
+  section on the statistics handler still named a file that had moved in
+  PR #5.
+
+- **Measured** - `README.md` was 1,883 lines; it is 1,135 (‑748, +49).  The
+  twenty-two numbered sections are two tables: the toolkits and the modules,
+  one line each, with the link to the README that carries the rest.
+
+- **The facts that had one home only were moved, not dropped** - the menu
+  category and the number of tools of every toolkit were in the front page
+  and nowhere else.  They are in the README of the toolkit now, next to its
+  tool table, where four toolkits already kept them.  The categories were
+  read back from `agent_tool_selection.py` and the counts from the adapters
+  rather than copied from the prose: `os 11, linux 7, windows 6, apt 10,
+  database 2, excel 9, data analysis 13, math 14, git 27, github 13,
+  mikrotik 8, shodan 12 + 4, web 5`.
+
+- **The file structures are gone from eighteen READMEs** - the block that
+  began `├── __init__.py # the public API surface` and named every file of
+  the folder.  It said nothing the README did not say better: the table under
+  it gives each module a role, and a tree of a folder is not a fact a reader
+  comes for.  The prose, the tables and the warnings that stood beside a tree
+  stayed where they were - the module-responsibility table of the MikroTik
+  toolkit, the errors of the Shodan toolkit, the caution of the `tests/`
+  folder of MikroTik - and the two sections whose only body was a tree were
+  renamed for what they became: `Layout` is `The modules` in the MikroTik
+  README, `Importing` in the maths and the project-RAG ones, and gone from
+  the `RAG` one.
+
+- **The four files of the index came back as a table** - the layout tree of
+  `RAG/.torvalds` carried the only description of what an index holds
+  (`manifest.json`, `meta.json`, `chunks.jsonl`, `vectors.npy`), so the tree
+  went and the four names stayed, in a table, with the sentence that follows
+  them.
+
+- **`Project Structure` and `Recent Updates` are gone** - the first was a
+  tree of the whole repository that duplicated the map the two new tables
+  carry, and it had drifted; the second was a third copy of this file, headed
+  *October 2026* a month after v1.1.0 shipped.  What they said that is worth
+  saying is one sentence and a link: the layout is
+  `wiki/Architecture.md`, the changes are this file.
+
+- **What deliberately stayed** - the diagrams that are not folder layouts:
+  the mockup of the TUI, the rotation of the log directory, the flow of the
+  project manager, the boxes of the Shodan architecture, the tree of the
+  error codes of MikroTik.  The `Key Features` table stayed too: it says what
+  the agent can do in the words of the operator, and not which folder does it.
+  The READMEs under `investigate/` were left alone - they are the evidence of
+  what the code looked like when the work was done, and a report that is
+  rewritten is not evidence.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added

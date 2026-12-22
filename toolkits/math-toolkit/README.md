@@ -36,6 +36,10 @@ from toolkits.math_toolkit.agent_math_toolkit import get_all_tools
 tools = get_all_tools()    # 14 FunctionTool objects
 ```
 
+The 14 tools carry the **Mathematics** category, so the startup tool
+selection menu (`--select`, and `\tools` / `\tool-select` in the TUI) can
+load the whole category on its own.
+
 ## The operations
 
 | Operation | Signature | Purpose |
@@ -84,18 +88,7 @@ evaluate_rpn("3 4")  # "Error: Invalid RPN expression (leftover operands on stac
 The agent can hand that message straight back to the model, instead of the
 tool call dying with a traceback.
 
-## Layout
-
-```
-toolkits/
-|-- __init__.py                 # package root + import alias shim
-`-- math-toolkit/               # <-- this directory
-    |-- __init__.py             # public API surface
-    |-- operations.py           # the mathematics - the library half
-    |-- agent_math_toolkit.py   # the LlamaIndex adapter
-    |-- py.typed                # PEP 561 marker
-    `-- tests/                  # module-local tests (no __init__.py!)
-```
+## Importing
 
 The directory name contains a hyphen, which is not a valid Python
 identifier, so the package is reached through the alias that

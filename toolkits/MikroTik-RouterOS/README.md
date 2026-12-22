@@ -15,16 +15,6 @@ library. The LlamaIndex adapter — the part that exposes the tools to the agent
 one module of the feature that knows about LlamaIndex, and it is imported on
 demand, so importing the library never pulls LlamaIndex in.
 
-```
-toolkits/MikroTik-RouterOS/               the toolkit folder
-├── config.py, models.py, exceptions.py   the reusable library — no LlamaIndex imports
-├── parser.py, session.py, safety.py
-└── agent_mikrotik_toolkit.py             the LlamaIndex adapter — the eight tools
-        │
-        ▼
-agent-torvalds.py / -mw.py               the orchestrators
-```
-
 The adapter is reached through the alias registered by `toolkits/__init__.py`,
 because the package directory name contains a hyphen:
 
@@ -37,7 +27,7 @@ from toolkits.mikrotik_routeros.agent_mikrotik_toolkit import get_all_tools
 ## Table of Contents
 
 - [Overview](#overview)
-- [Layout](#layout)
+- [The modules](#the-modules)
 - [Importing the package](#importing-the-package)
 - [Public API](#public-api)
 - [The risk classifier](#the-risk-classifier)
@@ -88,22 +78,7 @@ Two protocol facts, both established empirically during the investigation
 
 ---
 
-## Layout
-
-```
-toolkits/MikroTik-RouterOS/
-├── __init__.py          # public API surface + the alias fallback loader
-├── config.py            # MikroTikTarget, TargetRegistry, load_targets
-├── models.py            # CommandResult, RouterIdentity, CommandCategory
-├── exceptions.py        # typed error hierarchy
-├── parser.py            # print / detail / identity parsing
-├── session.py           # RouterOSSession (exec + session transports)
-├── safety.py            # risk classifier + confirmation policy
-├── _compat.py           # optional-dependency compatibility layer
-├── py.typed             # PEP 561 marker
-├── README.md            # this file
-└── tests/               # module-local tests (NO __init__.py — see below)
-```
+## The modules
 
 | Module | Responsibility |
 |---|---|
@@ -547,6 +522,10 @@ detects and awaits it in `acall()`.
 | `get_routeros_identity(target, timeout)` | Model, serial number, RouterOS version, uptime, CPU, memory, disk |
 | `get_routeros_interfaces(target, timeout)` | The network interfaces with their state, running and disabled |
 | `get_routeros_health(target, timeout)` | CPU load, memory, disk usage and the recent error log entries |
+
+The eight tools carry the **Network** category of the startup tool selection
+menu (`--select`, and `\tools` / `\tool-select` in the TUI), so the whole
+category can be loaded on its own.
 
 ### Integration points
 

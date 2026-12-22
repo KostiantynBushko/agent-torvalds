@@ -3,17 +3,6 @@
 Pandas-powered analysis of tabular data — reading, summarising, filtering,
 aggregating and pivoting — exposed as tools for a LlamaIndex `FunctionAgent`.
 
-The toolkit is a **module** — a folder, not a loose file:
-
-```
-toolkits/data-analysis-toolkit/
-├── __init__.py                    # the public API surface
-├── operations.py                   # the analysis operations — the library half
-├── agent_data_analysis_toolkit.py  # the LlamaIndex adapter
-├── py.typed                        # PEP 561 marker
-└── tests/                          # the module-local tests
-```
-
 ## The two halves
 
 | Module | Role | LlamaIndex | Third party |

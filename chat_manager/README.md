@@ -116,45 +116,6 @@ the `users` table. See [User settings](#user-settings) below.
 
 ## Architecture
 
-```
-chat_manager/
-├── __init__.py                    # Public API exports
-├── manager.py                     # ChatHistoryManager — core orchestrator
-├── user.py                        # User dataclass (domain model)
-├── session.py                     # Session dataclass + SessionType enum (domain model)
-├── settings.py                    # User settings — the user's own configuration
-├── stats.py                       # The measurement of the chat history (size, tokens)
-├── startup.py                     # Global singleton lifecycle + startup hooks
-├── session_selector.py            # Interactive startup session picker
-├── backend/                       # Message storage (LlamaIndex chat store)
-│   ├── __init__.py
-│   ├── base.py                    # ChatStoreBackend ABC (extends BaseChatStore)
-│   ├── postgres.py                # PostgresChatStoreBackend
-│   └── simple.py                  # SimpleChatStoreBackend (in-memory fallback)
-├── storage/                       # User & session metadata (SQLAlchemy)
-│   ├── __init__.py
-│   ├── models.py                  # ORM models: User, Session
-│   └── connector.py               # CustomDBConnector — CRUD + schema DDL
-├── commands/                      # Interactive command layer
-│   ├── __init__.py
-│   ├── handler.py                 # Dispatch: is_chat_command() / handle_chat_command()
-│   └── cli.py                     # Per-command implementations
-└── tests/                         # 224 unit tests
-    ├── conftest.py
-    ├── test_backend.py
-    ├── test_commands.py
-    ├── test_fallback.py
-    ├── test_manager.py
-    ├── test_migration.py
-    ├── test_models.py
-    ├── test_session_selector.py
-    ├── test_settings.py
-    ├── test_stats.py
-    ├── test_startup.py
-    ├── test_storage.py
-    └── test_user_settings.py
-```
-
 ### Dual-Connector Architecture
 
 The module deliberately uses **two independent connectors** so that LlamaIndex owns its own

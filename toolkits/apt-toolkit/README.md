@@ -3,19 +3,6 @@
 Package resolution and installation on Debian-family systems, exposed as
 tools for a LlamaIndex `FunctionAgent`.
 
-The toolkit is a **module** — a folder, not a loose file:
-
-```
-toolkits/apt-toolkit/
-├── __init__.py              # the public API surface
-├── operations.py            # the operations — the library half
-├── agent_apt_toolkit.py     # the LlamaIndex adapter
-├── cli.py                   # the command-line interface
-├── __main__.py              # `python -m toolkits.apt_toolkit`
-├── py.typed                 # PEP 561 marker
-└── tests/                   # the module-local tests
-```
-
 ## The two halves
 
 | Module | Role | LlamaIndex | Third party |
@@ -64,6 +51,10 @@ way it did when the toolkit was a single module:
 ```python
 from toolkits.apt_toolkit.agent_apt_toolkit import *
 ```
+
+The 10 tools carry the **System / Package Management** category, so the startup tool
+selection menu (`--select`, and `\tools` / `\tool-select` in the TUI) can
+load the whole category on its own.
 
 ## The operations
 

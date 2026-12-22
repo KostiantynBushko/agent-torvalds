@@ -31,6 +31,10 @@ exactly as it did before this toolkit existed.
 | `search_project` | `query`, `k=3` | the chunks, each headed by `path:first-last`, with its text | ~750 tokens at k=3 |
 | `project_index_status` | — | whether there is an index, what it holds, when it was built, which files moved | ≤ 150 tokens |
 
+The two tools carry the **Project Knowledge** category of the startup tool
+selection menu (`--select`, and `\tools` / `\tool-select` in the TUI).  They are
+not in that menu yet, because the toolkit is not collected — see the note above.
+
 `search_project` returns **locations and text**, never a synthesized answer: the
 model reads the chunk, and reads the file when the chunk is not enough.  A
 retriever that writes prose is a retriever whose mistakes cannot be checked
@@ -98,18 +102,7 @@ what happened and one of what to do about it:
 An **untyped** failure is a defect and is not swallowed: this boundary is for
 the failures the engine named, not for bugs.
 
-## Layout
-
-```
-toolkits/project-rag-toolkit/
-├── __init__.py                    # the public API of the library half
-├── settings.py                    # the two switches, and the engine's settings
-├── tools.py                       # the two tools, as text — no framework
-├── agent_project_rag_toolkit.py   # the LlamaIndex adapter — the only module
-│                                  # of the toolkit that imports the framework
-├── py.typed
-└── tests/
-```
+## Importing
 
 Import it through the alias, the way every hyphenated toolkit of this project is
 reached:

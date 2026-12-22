@@ -3,17 +3,6 @@
 File-system operations and system information, exposed as tools for a
 LlamaIndex `FunctionAgent`.
 
-The toolkit is a **module** — a folder, not a loose file:
-
-```
-toolkits/os-toolkit/
-├── __init__.py              # the public API surface
-├── operations.py            # the file-system operations — the library half
-├── agent_os_toolkit.py      # the LlamaIndex adapter
-├── py.typed                 # PEP 561 marker
-└── tests/                   # the module-local tests
-```
-
 ## The two halves
 
 | Module | Role | LlamaIndex | Third party |
@@ -65,6 +54,10 @@ way it did when the toolkit was a single module:
 ```python
 from toolkits.os_toolkit.agent_os_toolkit import *
 ```
+
+The 11 tools carry the **Operating System** category, so the startup tool
+selection menu (`--select`, and `\tools` / `\tool-select` in the TUI) can
+load the whole category on its own.
 
 ## The operations
 
