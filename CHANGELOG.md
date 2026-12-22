@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-22
+
 ### Added
 
 #### The web search engine
@@ -7087,5 +7089,6 @@ address is repeated as a warning when it does.
 - Initial commit: Torvalds Functional Agent
 - Initial commit
 
-[Unreleased]: https://github.com/KostiantynBushko/agent-torvalds/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/KostiantynBushko/agent-torvalds/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/KostiantynBushko/agent-torvalds/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/KostiantynBushko/agent-torvalds/releases/tag/v1.0.0
