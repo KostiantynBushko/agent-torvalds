@@ -65,6 +65,46 @@ All notable changes to this project are documented in this file.
   what the code looked like when the work was done, and a report that is
   rewritten is not evidence.
 
+#### The front page says how to start the agent, the examples live with the modules
+
+- **`## Usage Examples` is gone from `README.md`** - three hundred lines: a
+  snippet of the Python API of the maths, the OS, the Linux and the Windows
+  toolkits, of Git, GitHub, APT, the database, Excel, the cache, the
+  statistics and the chat history manager, and a `bash` block of the HITL
+  flags.  Every toolkit snippet is in the README of its toolkit, and the
+  chat snippets and the nine `\chat-*` commands are in
+  `chat_manager/README.md`.  Measured: 1,135 lines to 945.
+
+- **The three parts that had one home only were moved, not dropped** - the
+  `\question` command, the manual test (`scripts/manual_hitl_privilege_test.py`)
+  and the semantics of the timeout were written nowhere else.  They are in
+  `docs/hitl.md` now, beside the four `\hitl-*` commands and the table of the
+  settings, and the page is in the Documentation table and under
+  `Human-in-the-Loop Configuration`.
+
+- **In their place, `## Running the agent`** - the two entry points and the
+  flags of `agent-torvalds-mw.py`, grouped: how the tools reach the model
+  (`--full`, `--select`, the retrieval), the console (`--no-tui`,
+  `--tui-fps`, `--no-stats`, `--no-events`, `--log-level`), the questions of
+  the agent, the context window, the project, the chat history, the log file
+  and `--write-default-config`.  Every flag, choice and default was read
+  from `--help`, not from the prose the front page carried, and seven
+  commands stand under it as the examples.
+
+- **A defect the move exposed** - the removed example started the agent with
+  `--hitl-enabled` and `--hitl-disabled`, and neither flag exists in either
+  entry point: the parser holds `--no-hitl`, `--hitl-method`,
+  `--hitl-timeout`, `--hitl-default-answer` and `--hitl-no-runtime-toggle`.
+  An operator who copied the line got an error, and the page had said it for
+  months.  The same three lines are in `wiki/Configuration.md`, which is
+  another repository: reported, not touched here.
+
+- **One list for the flags** - the two-row table of the chat flags under
+  `Chat History Manager Configuration` became a sentence, because the flags
+  are in `Running the agent` now.  The logging flags stayed where they were:
+  the table under `Logging to a File` carries the rotation and the
+  environment variables with them, and the new section links to it.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added

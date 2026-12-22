@@ -85,6 +85,7 @@ The project documentation:
 | Local LLM setup — install Ollama, pull the models, run the agent | [docs/ollama-setup.md](docs/ollama-setup.md) |
 | Agent Skills — the procedures the agent loads on demand, and how to write one | [docs/skills.md](docs/skills.md) |
 | The state file — what the agent remembers between the runs | [docs/state.md](docs/state.md) |
+| Human-in-the-Loop — the questions, the `\question` test, the timeout | [docs/hitl.md](docs/hitl.md) |
 | MikroTik RouterOS Toolkit — the end-user reference | [docs/mikrotik-toolkit.md](docs/mikrotik-toolkit.md) |
 | Shodan Toolkit — the end-user reference | [docs/shodan-toolkit.md](docs/shodan-toolkit.md) |
 | Gmail MCP — wiring Google's remote Gmail server into the agent | [docs/gmail-mcp.md](docs/gmail-mcp.md) |
@@ -309,18 +310,15 @@ both are set.
 
 ```bash
 source .venv/bin/activate
-python agent-torvalds.py
-```
-
-The multi-window TUI variant:
-
-```bash
-python agent-torvalds-mw.py
+python agent-torvalds-mw.py      # the multi-window console
 ```
 
 The **first** request is slow: Ollama loads the model into RAM/VRAM on the
 first call. Watch the loaded models with `ollama ps` and free the memory
 again with `ollama stop <model>`.
+
+The flags — the startup mode, the console, the questions, the project, the
+log — are in [Running the agent](#running-the-agent).
 
 ### Verify the whole chain without starting the agent
 
@@ -363,6 +361,118 @@ Both endpoints must answer before the agent is started.
 | The process is killed / out of memory | the model does not fit | use a smaller model, or `ollama stop <model>` to unload |
 | Answers are slow | running on CPU only | smaller model, or give Ollama GPU acceleration |
 | The agent starts but every request fails | wrong endpoint | check `TORVALDS_OLLAMA_HOST` and `curl http://localhost:11434/api/version` |
+
+---
+
+## Running the agent
+
+Two programs, one agent:
+
+```bash
+python agent-torvalds.py       # the console
+python agent-torvalds-mw.py    # the multi-window console — the TUI
+```
+
+They take the same flags, and the multi-window console adds three of its
+own (`--tui`, `--no-tui`, `--tui-fps`).  `--help` on either program prints
+the list of that program.  The panes, the keys and the commands of the
+workspace are in [`docs/tui/`](docs/tui/).
+
+### How the tools reach the model
+
+One of these decides it — they are mutually exclusive:
+
+| Flag | What it does |
+|---|---|
+| *(none)* | the tools are retrieved for each question: it is matched against the catalog and `--top-k N` tools (8 by default) are loaded.  The embedding model is needed |
+| `--full` | every tool is loaded before the first question.  No vector index, and `nomic-embed-text` is not needed |
+| `--select` | the toolkits are chosen in a menu at startup; a whole menu category can be taken on its own (`\tools`, `\tool-select` in the TUI) |
+
+### The console
+
+| Flag | What it does |
+|---|---|
+| `--tui` | the multi-window workspace — **on** by default in `agent-torvalds-mw.py` |
+| `--no-tui` | the classic linear loop, in the same program |
+| `--tui-fps N` | the refresh rate of the workspace, 15 frames per second by default |
+| `--no-stats` | no statistics after a request |
+| `--no-events` | no event stream.  `--verbose-events` logs every event |
+| `--log-level LEVEL` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` — `INFO` by default |
+
+### The questions of the agent
+
+| Flag | What it does |
+|---|---|
+| `--no-hitl` | nothing is asked: the agent behaves like a plain `FunctionAgent` |
+| `--hitl-method M` | `console` (the default) or `whiptail` |
+| `--hitl-timeout S` | seconds to wait for an answer; `-1` is **no limit**, and it is the default |
+| `--hitl-default-answer A` | the answer that stands when the wait times out; empty by default |
+| `--hitl-no-runtime-toggle` | takes the `\hitl-*` commands away |
+
+The command, the `\question` test and the timeout itself are in
+[`docs/hitl.md`](docs/hitl.md).
+
+### The context window
+
+| Flag | What it does |
+|---|---|
+| `--context-guard-on` | trims the prompt to the window of the model, keeping the user request.  **Off** by default — see [The Context Window](#the-context-window) |
+| `--no-context-log` | stops the size of the prompt being logged with every request |
+
+### The project
+
+| Flag | What it does |
+|---|---|
+| `--project-path DIR` | `cd` into the directory, scan it, register it, and build the prompt for it |
+| `--auto-scan` | scan and configure the projects at startup.  `--project-type TYPE` overrides the detected type |
+| `--force-project NAME` | the project the prompt is built for, by name |
+| `--no-prompt-injection` | the static system prompt instead of the dynamic one |
+| `--prompt-template FILE` | a prompt template of your own |
+| `--no-tool-recommendations` | no tool recommendations in the prompt |
+
+### The chat history
+
+| Flag | What it does |
+|---|---|
+| `--no-session-select` | skip the startup session menu |
+| `--no-chat-history` | an in-memory store only — deprecated |
+
+### The log file and the configuration
+
+| Flag | What it does |
+|---|---|
+| `--log-file PATH` | also write the log into a file, rotated at a size.  `--log-dir`, `--log-max-size`, `--log-max-files`, `--log-symlink`, `--log-timestamp` — [Logging to a File](#logging-to-a-file) and [`docs/logging.md`](docs/logging.md) |
+| `--write-default-config` | write the commented configuration template and exit |
+
+### Examples
+
+```bash
+# The workspace as it starts: the tools retrieved, the questions asked,
+# the wait without a limit.
+python agent-torvalds-mw.py
+
+# Everything loaded, no retrieval, no embedding model.
+python agent-torvalds-mw.py --full
+
+# The toolkits chosen at startup, and a project to work on.
+python agent-torvalds-mw.py --select --project-path ~/work/api
+
+# The classic linear loop, in front of the same agent.
+python agent-torvalds-mw.py --no-tui
+
+# A scripted run: nothing is asked, and no menu waits at startup.
+python agent-torvalds-mw.py --no-hitl --no-session-select
+
+# The prompt trimmed, and a log to read afterwards.
+python agent-torvalds-mw.py --context-guard-on --log-file torvalds.log --log-level DEBUG
+
+# The template of every setting, and exit.
+python agent-torvalds-mw.py --write-default-config
+```
+
+A flag wins over the environment variable, and both win over the
+configuration file — see [Configuration](#configuration) and
+[`docs/configuration.md`](docs/configuration.md).
 
 ---
 
@@ -666,6 +776,9 @@ comes from the server.
 | `TORVALDS_HITL_DEFAULT_ANSWER` | `""` | Default fallback answer on timeout |
 | `TORVALDS_HITL_RUNTIME_TOGGLE` | `true` | Enable/disable runtime toggle commands |
 
+The commands, the `\question` test and the timeout itself are in
+[`docs/hitl.md`](docs/hitl.md).
+
 ### Chat History Manager Configuration
 
 | Variable | Default | Description |
@@ -681,12 +794,9 @@ comes from the server.
 | `TORVALDS_PG_DATABASE` | `llama_index_db` | PostgreSQL database name |
 | `TORVALDS_CHAT_KEY` | - | Legacy single chat key. If set, it is reused as the General session's `chat_key` to keep pre-existing history reachable |
 
-CLI flags:
-
-| Flag | Description |
-|---|---|
-| `--no-chat-history` | Disable the ChatHistoryManager and fall back to the legacy single-session chat memory |
-| `--no-session-select` | Skip the interactive startup session selection menu |
+The two flags of the module are in
+[Running the agent](#running-the-agent): `--no-session-select` skips the
+startup session menu, and `--no-chat-history` runs on an in-memory store.
 
 ### MikroTik RouterOS Configuration
 
@@ -794,306 +904,6 @@ of the other toolkits only.
 
 See the [MCP Toolkit README](toolkits/mcp-toolkit/README.md) for the
 module reference.
-
----
-
-## Usage Examples
-
-### Math Operations
-```python
-from toolkits.math_toolkit import add, multiply, divide
-
-result = add(10, 20)        # 30
-result = multiply(5, 6)     # 30
-result = divide(100, 4)     # 25.0
-```
-
-### System Operations
-```python
-from toolkits.os_toolkit import ls, pwd, mkdir, read_file
-
-current_dir = pwd()
-files = ls('.')
-mkdir('/path/to/new/dir')
-content = read_file('/path/to/file.txt')
-```
-
-### Linux Shell Commands
-```python
-from toolkits.linux_toolkit import execute_shell_command, get_system_info
-
-result = execute_shell_command('ls -la')
-sys_info = get_system_info()
-```
-
-### Windows PowerShell Commands
-```python
-from toolkits.windows_toolkit import execute_shell_command, get_system_info
-
-result = execute_shell_command('Get-Process | Select-Object -First 5')
-sys_info = get_system_info()
-```
-
-### Git Operations
-```python
-from toolkits.git_toolkit import git_init_repo, git_commit, git_get_status
-
-git_init_repo('/path/to/repo')
-git_commit('/path/to/repo', 'Initial commit')
-status = git_get_status('/path/to/repo')
-```
-
-### GitHub PR Operations
-```python
-from toolkits.github_toolkit import github_create_pull_request, github_list_pull_requests
-
-# Create a PR
-result = github_create_pull_request(
-    owner="username",
-    repo="repo-name",
-    title="Add new feature",
-    body="Description...",
-    head="feature-branch",
-    base="main"
-)
-
-# List open PRs
-prs = github_list_pull_requests("username", "repo-name", state="open")
-```
-
-### APT Package Management
-```python
-from toolkits.apt_toolkit import install_package, interactive_install_missing_command
-
-# Install a package
-result = install_package("ffmpeg", update_first=True)
-
-# Auto-resolve and install missing command
-result = interactive_install_missing_command("ffmpeg")
-```
-
-### Database Queries
-```python
-from toolkits.db_toolkit import run_postgres_query, run_mysql_query
-
-# PostgreSQL
-results = run_postgres_query("SELECT * FROM users LIMIT 10")
-
-# MySQL
-results = run_mysql_query("SELECT COUNT(*) as total FROM orders")
-```
-
-### Excel Files
-```python
-from toolkits.xlsx_toolkit import read_xlsx_file, write_xlsx_file, get_cell_value
-
-# Read a sheet as a list of dicts, keyed by the header row
-rows = read_xlsx_file("report.xlsx", sheet_name="Summary")
-
-# Write a list of dicts to a new workbook
-write_xlsx_file("output.xlsx", [{"Name": "Alice", "Age": 30}])
-
-# Read a single cell
-value = get_cell_value("report.xlsx", "Summary", "A1")
-```
-
-### Cache System
-```python
-from agent_cache_system import save_to_cache, load_from_cache, get_cache_status
-
-# Save operational context
-save_to_cache("context.current_directory", "/home/user/project")
-
-# Retrieve cached value
-cached_dir = load_from_cache("context.current_directory")
-
-# View cache status
-status = get_cache_status()
-```
-
-### Statistics
-```python
-from components.stats_handler import RequestStatsHandler, StatsRenderer
-
-# Stats are automatically collected and rendered after each request
-# Use --no-stats CLI flag to disable
-# Use \stats command to view historical statistics summary
-```
-
-### Human-in-the-Loop
-```bash
-# Start agent with HITL enabled (default).
-# The default timeout is -1: no timeout — the agent waits for the user.
-python agent-torvalds.py --hitl-enabled --hitl-method console
-
-# Give the user 60 seconds to answer instead
-python agent-torvalds.py --hitl-enabled --hitl-method console --hitl-timeout 60
-
-# Start agent with HITL disabled
-python agent-torvalds.py --hitl-disabled
-
-# Runtime commands during execution:
-# \hitl-status   - Show current HITL status
-# \toggle-hitl   - Toggle HITL on/off
-# \hitl-on       - Enable HITL
-# \hitl-off      - Disable HITL
-```
-
-#### The `\question` command — a predefined HITL test
-
-The `\question` command asks a **predefined** question through the
-Human-in-the-Loop.  It is a test of the HITL path itself: **no tool is
-run** and the model is never called, so a failure of the command says
-something about the HITL machinery and nothing about the model or the
-tools.
-
-| Command | What it does |
-|---|---|
-| `\question` | Ask the next predefined question — the bank is walked in turn. |
-| `\question <id>` | Ask that exact question: `text-01`, `yesno-01`, `menu-01`, `password-01`. |
-| `\question list` | List the predefined questions. |
-
-The bank holds one question per input type — `text`, `yesno`, `menu` and
-`password` — so a run of the command covers every kind of prompt the
-HITL path can produce.  The question travels the **real** path: it is
-rendered by the event consumer and the answer is collected by the input
-module, exactly as the answer of an agent question is.
-
-The answer is **processed** against what the question asked for — a
-yes/no is normalised to `yes` or `no`, the answer of a menu is checked
-against the choices — and the outcome is reported:
-
-```
-# HITL question — `yesno-01`
-
-Shall I continue with the deployment?
-
-| | |
-|---|---|
-| Input type | `yesno` |
-| Answer | yes |
-| Timed out | no |
-| Tools run | none |
-```
-
-Two rules the command holds to:
-
-* **a timeout is never reported as an answer** — the report says
-  "nobody answered" when the wait ended without one;
-* **a secret is never echoed** — the passphrase of a `password` question
-  does not appear in the report.
-
-The answer is *not* written into the conversation memory: the command is
-a test of the machinery, and a test answer must not become the context
-of the next turn of the agent.
-
-When the Human-in-the-Loop is off (`\hitl-off`), the command asks
-nothing and says so.
-
-#### The manual test — the question of the agent and the password of root
-
-The probes under `investigate/` measure the hidden typing **for** the
-operator: they render the TUI into a buffer of their own and measure it
-there.  The script below puts the operator in front of the thing and
-asks *do you see it?*:
-
-```bash
-# The whole test: the question of the agent, then the password of root
-python scripts/manual_hitl_privilege_test.py
-
-# One part at a time
-python scripts/manual_hitl_privilege_test.py hitl
-python scripts/manual_hitl_privilege_test.py privilege
-
-# The password asked on the terminal instead of in the window
-python scripts/manual_hitl_privilege_test.py --privilege-mode sudo
-
-# The questions of the bank
-python scripts/manual_hitl_privilege_test.py --list
-```
-
-It drives the **real** components — the layout, the panels, the reader
-and the input module of the TUI, and the `execute_shell_command` of the
-Linux toolkit behind its privilege gate:
-
-| Part | What the operator does | What is measured |
-|---|---|---|
-| the question of the agent | the real TUI is drawn, and the answer is typed into its footer | the answer arrives; the typed text is on the screen; the answer line is not cropped away; the terminal echoes again afterwards |
-| the password of root | a `sudo` command is run, and polkit asks for the password **in a window** of the desktop | the window opened; the terminal echoed again afterwards |
-
-The two questions are not the same thing: the question of the agent is
-asked *in the terminal* — the TUI draws what the operator types, so the
-text has to be on the screen — while the password of root is asked *in a
-window*, and the terminal is not involved in it.  What they share is the
-state of the terminal: an application that owns the screen switches the
-echo off, and that state belongs to the **terminal**, not to the
-process.
-
-The exit code is 0 when every check holds.
-
-#### Timeout semantics
-
-The default timeout is **`-1`**, which means **no timeout**: the agent waits
-for the answer for as long as the human needs, and never falls back to the
-default answer on a timer.
-
-| Value | Meaning |
-|---|---|
-| `-1` (default) | **No timeout** — wait for the user indefinitely. |
-| `0` | Expire immediately (useful for scripted runs). |
-| `n > 0` | Wait at most *n* seconds, then use the default answer. |
-
-The value is configured with `--hitl-timeout` or the `TORVALDS_HITL_TIMEOUT`
-environment variable, and it applies uniformly to the agent question, the
-console/whiptail prompt and the multi-window TUI.
-
-### Chat History Manager
-```python
-from chat_manager import ChatHistoryManager, SessionType
-
-manager = ChatHistoryManager()
-manager.initialize()
-
-# Inspect the current user and sessions
-print(manager.current_user.username)
-for session in manager.list_sessions():
-    print(session.session_name, session.is_active)
-
-# Create and switch to a dedicated session
-session = manager.create_session(
-    name="Postgres migration",
-    session_type=SessionType.CUSTOM,
-    metadata={"tag": "important"},
-)
-manager.switch_session(session.session_id)
-
-# Messages stay isolated per session
-manager.add_message("How do I set up PostgreSQL?", role="user")
-print([m.content for m in manager.get_messages()])
-
-manager.shutdown()
-```
-
-```bash
-# Runtime commands inside the agent:
-# \chat-sessions              - List all sessions
-# \chat-select <session_id>   - Switch the active session
-# \chat-create <name> [type]  - Create a session (single-word name)
-# \chat-delete <session_id>   - Delete a session
-# \chat-rename <id> <name>    - Rename a session
-# \chat-info                  - Show the active session
-# \chat-clear                 - Clear the active session's message history
-# \chat-export [path]         - Print the content of the active session, or write it to a file
-#                              (--buffer for the tail of it that reaches the model,
-#                              --json for the machine-readable form)
-# \chat-user                  - Show your own settings
-# \chat-user get <key>        - Show one setting
-# \chat-user set <key> <val>  - Change one setting
-# \chat-user help             - List the settings and their ranges
-#
-# Note: \chat-create / \chat-rename split on whitespace, so use a single-word
-# name there. The startup menu's "new <name>" form keeps the full name.
-```
 
 ---
 
