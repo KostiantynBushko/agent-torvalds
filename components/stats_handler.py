@@ -18,7 +18,7 @@ import os
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from llama_index.core.callbacks.base import BaseCallbackHandler
 from llama_index.core.callbacks.schema import CBEventType, EventPayload
@@ -578,6 +578,209 @@ def bind_callback_manager(agent: Any, callback_manager: Optional[Any]) -> bool:
 
 
 # ---------------------------------------------------------------------------
+# The report of a request
+# ---------------------------------------------------------------------------
+
+
+def request_report_rows(
+    stats: RequestStats, show_tools: bool = True
+) -> List[Tuple[str, Optional[str]]]:
+    """The lines of the report of one request — the one list of them.
+
+    Two windows print this report: the console of the CLI agent, as a Rich
+    panel, and the document pane of the TUI, as a block of markdown.  A
+    label or a value written twice is a label that drifts the day one of
+    the two is changed, so both read the report from here.
+
+    A row whose value is ``None`` is a blank line of the panel: it
+    separates the count from the breakdown that follows it, and the
+    markdown renderer leaves it out.
+    """
+    rows: List[Tuple[str, Optional[str]]] = []
+
+    # Timing
+    rows.append((
+        "⏱️ Duration",
+        f"{stats.total_duration_ms / 1000:.2f}s ({stats.total_duration_ms:.0f}ms)",
+    ))
+
+    # LLM calls
+    rows.append(("🔁 LLM Calls", str(stats.llm_call_count)))
+    if STATS_VERBOSE and stats.llm_call_count > 0:
+        rows.append(("   └─ Avg per call", f"{stats.avg_llm_call_ms:.0f}ms"))
+
+    # Tokens
+    rows.append((
+        "🔢 Tokens",
+        f"total={stats.total_tokens} "
+        f"(📥{stats.total_prompt_tokens} 📤{stats.total_completion_tokens})",
+    ))
+    if STATS_VERBOSE:
+        rows.append(("", None))
+        rows.append(("   ├─ 📥 Prompt", str(stats.total_prompt_tokens)))
+        rows.append(("   └─ 📤 Completion", str(stats.total_completion_tokens)))
+
+    # Tools
+    if show_tools and stats.tool_calls:
+        tools = stats.tools_used
+        rows.append(("🔧 Tools", ", ".join(tools) if tools else "None"))
+        calls = len(stats.tool_calls)
+        rows.append((
+            "🛠️ Tool Calls",
+            f"{calls} invocation" if calls == 1 else f"{calls} invocations",
+        ))
+
+        if STATS_VERBOSE:
+            for tc in stats.tool_calls:
+                rows.append((f"   └─ {tc.tool_name}", f"{tc.duration_ms:.0f}ms"))
+
+    # Errors
+    if stats.errors:
+        rows.append(("⚠️ Errors", f"{len(stats.errors)}"))
+        if STATS_VERBOSE:
+            for err in stats.errors[:5]:
+                rows.append((
+                    "   └─",
+                    err[:60] + "..." if len(err) > 60 else err,
+                ))
+    elif STATS_VERBOSE:
+        rows.append(("⚠️ Errors", "0"))
+
+    return rows
+
+
+def _without_icon(label: str) -> str:
+    """The name of a row, without the icon and the branches in front of it.
+
+    The panel of the console names a row with an icon in front of it --
+    ``⏱️ Duration`` -- and a row that belongs to another one carries the
+    branches of the tree -- ``   └─ 📥 Prompt``.  The pane shows the name
+    alone: an icon in front of the word it repeats adds nothing, and the
+    branches of the tree are the indentation of the markdown list.
+
+    A row that is nothing but glyphs keeps them: a name that came out
+    empty would be a bullet with nothing in it.
+    """
+    start = 0
+    while start < len(label) and not label[start].isalnum():
+        start += 1
+    name = label[start:].strip()
+    return name or label.strip()
+
+
+def request_report_markdown_rows(
+    stats: RequestStats, show_tools: bool = True
+) -> List[Tuple[str, str, bool]]:
+    """The rows of the report as the document pane shows them.
+
+    The same rows as :func:`request_report_rows` -- a value written twice
+    is a value that drifts -- with the name alone and with the nesting
+    that the branches of the panel stand for: a row that is nested in the
+    panel is a bullet indented under the row it belongs to.
+
+    Args:
+        stats: The statistics of the request.
+        show_tools: Whether the rows of the tools are part of the report.
+
+    Returns:
+        ``(name, value, nested)`` for every row that has a value.
+    """
+    rows: List[Tuple[str, str, bool]] = []
+    for label, value in request_report_rows(stats, show_tools):
+        if value is None:
+            continue
+        rows.append((_without_icon(label), value, label.startswith("   ")))
+    return rows
+
+
+def format_request_report(stats: RequestStats, show_tools: bool = True) -> str:
+    """The report of one request as markdown, for a pane that shows text.
+
+    The console prints the report as a Rich panel; the document pane of
+    the TUI shows markdown, and a panel is not markdown.  The rows are the
+    same ones -- :func:`request_report_markdown_rows` -- so the operator
+    reads the same report in both windows.
+
+    The pane shows them as a **list**, and not as a table of markdown:
+
+    * a table of ``rich.markdown`` is drawn with ``box.SIMPLE``: the
+      vertical borders are gone, and a row is a name, a run of spaces and
+      a value.  On a pane that is two thirds of a wide terminal the value
+      stands at the left of the row and the run of spaces fills the rest
+      of it to the border -- the operator reported it as one torn line,
+      ``⏱️ Duration    50.67s (50672ms)`` and a hundred cells of nothing
+      after it;
+    * a table needs a header of a name for every column, and the report
+      has no header: the empty header ``| | |`` was drawn as a row of
+      blanks and as the rule under it, so the report opened with three
+      blank lines and a rule that belongs to no row;
+    * the icons of the panel are narrow code points with the variation
+      selector ``U+FE0F`` after them -- ``⏱️`` is ``U+23F1 U+FE0F``,
+      ``🛠️`` is ``U+1F6E0 U+FE0F`` -- and Rich counts two cells for them
+      while a terminal without the emoji presentation draws one: the line
+      is a cell short, the border of the pane is drawn a cell early, and
+      the frame of the pane is torn.  That is the defect the information
+      sign of the telemetry pane had on 2026-11-19.
+
+    A list has none of the three.  Every line is one fact, it wraps where
+    the pane wraps, and it is read at a glance.
+
+    Args:
+        stats: The statistics of the request.
+        show_tools: Whether the rows of the tools are part of the report.
+
+    Returns:
+        The report, as markdown.
+    """
+    lines = [f"**Request `{stats.request_id}`**", ""]
+    for name, value, nested in request_report_markdown_rows(stats, show_tools):
+        bullet = "  -" if nested else "-"
+        lines.append(f"{bullet} **{name}** — {value}")
+    return "\n".join(lines)
+
+
+#: The rule that stands between the answer and the report of the request.
+#:
+#: The report follows the answer in the document of the pane, and a blank
+#: line between them is a blank line the reader takes for a paragraph
+#: break: the last line of a long answer and the title of the report read
+#: as one block, and the report of the request looks like the last
+#: paragraph of the answer.
+#:
+#: The rule is the one markdown draws across the whole of the pane, and it
+#: carries **one blank line on either side** -- the padding of the block.
+#: The padding is small on purpose: the report belongs to the answer it
+#: follows, and half a screen of nothing between them would say it does
+#: not.  The rule is not part of the report -- the report of a request has
+#: no rule of its own, and the panel of the console still has none.
+REQUEST_REPORT_SEPARATOR = "---"
+
+
+def format_answer_with_report(
+    answer: str, stats: RequestStats, show_tools: bool = True
+) -> str:
+    """The document of the pane: the answer, a rule, and the report.
+
+    One place builds the document, so the rule and its padding cannot be
+    written twice -- the defect a separator copied into a second caller
+    always ends in.
+
+    Args:
+        answer: The answer of the agent, as it was written.
+        stats: The statistics of the request.
+        show_tools: Whether the rows of the tools are part of the report.
+
+    Returns:
+        The answer, the rule, and the report, as markdown.
+    """
+    report = format_request_report(stats, show_tools)
+    # The answer is cut of its trailing blanks first: a rule with four
+    # blank lines in front of it is a rule that stands away from the text
+    # it closes, and the padding is one line.
+    return f"{answer.rstrip()}\n\n{REQUEST_REPORT_SEPARATOR}\n\n{report}"
+
+
+# ---------------------------------------------------------------------------
 # Stats renderer
 # ---------------------------------------------------------------------------
 
@@ -605,59 +808,11 @@ class StatsRenderer:
         table.add_column("Label", style="dim cyan")
         table.add_column("Value", style="bold white")
 
-        # Timing
-        table.add_row(
-            "⏱️ Duration",
-            f"{stats.total_duration_ms / 1000:.2f}s ({stats.total_duration_ms:.0f}ms)",
-        )
-
-        # LLM calls
-        table.add_row("🔁 LLM Calls", str(stats.llm_call_count))
-
-        if STATS_VERBOSE and stats.llm_call_count > 0:
-            table.add_row(
-                "   └─ Avg per call",
-                f"{stats.avg_llm_call_ms:.0f}ms",
-            )
-
-        # Tokens
-        table.add_row(
-            "🔢 Tokens",
-            f"total={stats.total_tokens} "
-            f"(📥{stats.total_prompt_tokens} 📤{stats.total_completion_tokens})",
-        )
-
-        if STATS_VERBOSE:
-            table.add_row("")
-            table.add_row("   ├─ 📥 Prompt", str(stats.total_prompt_tokens))
-            table.add_row("   └─ 📤 Completion", str(stats.total_completion_tokens))
-
-        # Tools
-        if show_tools and stats.tool_calls:
-            tools = stats.tools_used
-            table.add_row("🔧 Tools", ", ".join(tools) if tools else "None")
-            table.add_row(
-                "🛠️ Tool Calls",
-                f"{len(stats.tool_calls)} invocations",
-            )
-
-            if STATS_VERBOSE:
-                # Show per-tool timing
-                for tc in stats.tool_calls:
-                    table.add_row(
-                        f"   └─ {tc.tool_name}",
-                        f"{tc.duration_ms:.0f}ms",
-                    )
-
-        # Errors
-        if stats.errors:
-            table.add_row("⚠️ Errors", f"{len(stats.errors)}")
-            if STATS_VERBOSE:
-                for err in stats.errors[:5]:
-                    table.add_row("   └─", err[:60] + "..." if len(err) > 60 else err)
-        else:
-            if STATS_VERBOSE:
-                table.add_row("⚠️ Errors", "0")
+        for label, value in request_report_rows(stats, show_tools):
+            if value is None:
+                table.add_row(label)
+            else:
+                table.add_row(label, value)
 
         panel = Panel(
             table,

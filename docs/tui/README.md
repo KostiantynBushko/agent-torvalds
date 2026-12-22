@@ -119,6 +119,60 @@ pane that carries it whole is a pane that carries nothing else.
 The home of the operator is hidden in every argument of every tool — the
 path is shown the way a shell writes it, as `~/notes/todo.md`.
 
+## The report of a request
+
+A run ends with the report of the request, in the document pane and under the
+answer: the duration, the number of the calls, the tokens, the tools and the
+number of their invocations.  The console of `agent-torvalds.py` prints the
+same report as a panel under the rule of its answer, and both windows read it
+from one list of rows — they cannot say different things about the same run.
+
+The report is a list in the pane, one line for every measurement of the run,
+under a rule that separates it from the answer — with one blank line on either
+side of that rule, and no more:
+
+```
+You are in the repository root.
+
+---
+
+**Request `711f84f4`**
+
+- **Duration** — 50.67s (50672ms)
+- **LLM Calls** — 2
+- **Tokens** — total=81742 (📥81486 📤256)
+- **Tools** — pwd
+- **Tool Calls** — 1 invocation
+```
+
+A table of markdown would be the obvious shape, and it was the first one; it is
+wrong here three times over.  `rich.markdown` draws its tables with
+`box.SIMPLE` — no vertical borders, so a row is a name, a run of spaces and a
+value, and on a pane that is two thirds of a wide terminal the value stands at
+the left of a hundred empty cells.  A table needs a header, and the report has
+none: the empty header was drawn as three blank lines and a rule under them.
+And the cells would carry the icons of the panel — `⏱️` is `U+23F1 U+FE0F`, a
+narrow code point with the variation selector — which Rich counts as two cells
+while a terminal without the emoji presentation draws one, and the frame of the
+pane is torn.  That last defect is the one the information sign of the telemetry
+pane had on 2026-11-19.  The list has none of the three, and it wraps where the
+pane wraps.
+
+The rule between the answer and the report is part of the document, and not a
+row of the report: a blank line alone was the whole of the separation until the
+operator asked for a line, and the report of the request read as the last
+paragraph of the answer.  It is drawn by markdown across the whole of the
+pane — the document pane shows it the same way at two thirds of the width and
+in the full width of the body — and `format_answer_with_report` is the one
+place that builds the document, so the padding of the rule is written once.
+The padding is one blank line on either side, and the trailing blanks of the
+answer are cut first: four blank lines in front of a rule is a rule that stands
+away from the text it closes.
+
+The telemetry pane carries the counters of the session, and it is a picture of
+a moment; the report is the one request the operator made, and it stays in the
+document with the answer.
+
 ## The commands of the TUI
 
 The TUI is a command-driven interface: every command of the classic

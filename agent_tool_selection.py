@@ -201,6 +201,19 @@ def _discover_tools() -> List[FunctionTool]:
             # The Windows toolkit is optional - skip it when it is not installed.
             pass
 
+    # The web toolkit hands the model the search of the web and the reader of a
+    # page.  A broken or absent toolkit must never break the selection menu, and
+    # the toolkit answers an empty list of its own when both of its switches are
+    # off, so a Web row exists only when there is something under it.
+    try:
+        from toolkits.web_toolkit.agent_web_toolkit import (
+            get_all_tools as _get_web,
+        )
+        tools.extend(_get_web())
+    except ImportError:
+        # The web toolkit is optional - skip it when it is not installed.
+        pass
+
     return tools
 
 
@@ -472,6 +485,16 @@ _ACTION_PATTERNS: list = [
     (r"(?i)\bget\s+system\s+information.*os",   "inspect"),
     (r"(?i)\bcheck.*file\s+permissions",        "inspect"),
     (r"(?i)\bexecute.*environment\s+variables",  "execute"),
+    # --- Web ---
+    # The three labels the menu row of the web toolkit reads:
+    # "Actions: search, browse, navigate".  Without them the summary falls back
+    # to the first word of each description - "search, fetch, follow, return,
+    # close" - which says the same thing five ways and teaches nothing.
+    (r"(?i)\bsearch\s+the\s+web",               "search"),
+    (r"(?i)\bfetch\s+a\s+web\s+page",           "browse"),
+    (r"(?i)\bfollow\s+a\s+numbered\s+link",     "navigate"),
+    (r"(?i)\breturn\s+to\s+the\s+previous\s+page", "navigate"),
+    (r"(?i)\bclose\s+the\s+browsing\s+session",  "navigate"),
 ]
 
 

@@ -1176,7 +1176,26 @@ class TuiApp:
             # on the screen: it was written while the operator watched
             # it.  The answer is complete, and the window of the pane
             # goes to the end of it.
-            self.state.set_markdown_content(response, answer_is_complete=True)
+            #
+            # The report of the request follows the answer.  The console
+            # of the CLI prints it under the rule of the answer, and the
+            # TUI showed only the counters of the run in the telemetry
+            # pane -- never the report of the request the operator made.
+            # Both read it from ``format_request_report``, so the two
+            # windows cannot say different things about the same run.
+            #
+            # A rule stands between them, with one blank line on either
+            # side of it: the operator asked for the separation, and a
+            # blank line alone let the report read as the last paragraph
+            # of the answer.  The rule and its padding are built in one
+            # place -- ``format_answer_with_report`` -- and not here.
+            document = response
+            if stats:
+                from components.stats_handler import format_answer_with_report
+
+                document = format_answer_with_report(response, stats)
+
+            self.state.set_markdown_content(document, answer_is_complete=True)
 
             if stats:
                 self.state.update_telemetry_stats(stats)

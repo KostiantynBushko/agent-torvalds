@@ -6,6 +6,217 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+#### The web search engine
+
+- **The decision** - the search of the web is a module of the core,
+  `core/web_search/`, and not a toolkit: a plain library that knows nothing of
+  the agent, imports no framework and brings no dependency. The transport is the
+  standard library, and the three engines it ships with need no account and no
+  key - a search that requires a paid API to be written is a search that cannot
+  be tested on the machine it runs on. The design is `core/web_search/README.md`.
+
+- **The seam, twice** - `SearchProvider` is what an engine has to answer: a
+  name, and a search that returns raw facts. `HttpTransport` is what a provider
+  needs of the wire, and it is the reason the three parsers are proven against
+  recorded answers: the suite opens no connection and waits for nothing, and an
+  engine in another package attaches without importing the core.
+
+- **The order is the contract** - the providers are asked at the same time and
+  merged in the order they were given, because the score of one engine and the
+  score of another measure different things; a result carries the score of its
+  own provider or `None`, never a number the module made up. One engine failing
+  is a search with fewer results, named in `failed` and explained in
+  `warnings`; `SearchError` is raised only when no engine answered, so an empty
+  list of results never means two different things. An untyped failure of a
+  provider is caught and named with its type, because a search that dies for one
+  broken engine has turned it into a dependency.
+
+- **A page is one page** - the URL is canonicalised before the merge: the
+  redirect wrapper of the engine is unwrapped, the tracking parameters and the
+  fragment are dropped, the relative link is resolved, and a `mailto:` is not a
+  result. What survives is the copy of the higher-ranked engine, and the count of
+  what was dropped is reported instead of hidden.
+
+- **The cache is on by default, and the rate limit is not** - five minutes and
+  128 questions, a stale answer dropped rather than served, and the second ask of
+  a question costs no request. The spacing of the requests of one provider is a
+  parameter that defaults to zero, because a library that waits without being
+  told to is a library that surprises.
+
+- **The three engines** - DuckDuckGo reads the HTML endpoint: no contract, no
+  version, no key, and its parser is what changes when the markup does.
+  Wikipedia reads the MediaWiki API of one language, which is the documented
+  answer and the honest counterweight to a page that has to be parsed. SearXNG
+  reads an instance of the operator's own, configured through
+  `TORVALDS_SEARXNG_URL` at the moment the engine is built and never guessed: an
+  address nobody stated is a machine nobody chose. A refusal of the JSON format
+  is reported as the failure it is, not as a search that found nothing.
+
+- **A datacenter address is refused, and the refusal is named** - measured on
+  2026-12-18: the `html` endpoint of DuckDuckGo, its `lite` sibling, `GET` and
+  `POST` alike, answered **HTTP 202** with a bot puzzle while the API of
+  Wikipedia answered normally from the same machine. The provider recognises
+  the challenge and reports a refusal - *the search was refused, not answered
+  with nothing* - because the engine did not say the web has no answer, it said
+  it does not know whether the caller is a person. The distinction is what keeps
+  the response of a search worth reading when an engine is silent.
+
+- **The settings, and the file they live in** - the search is configured through
+  the `[web_search]` table of `~/.config/torvalds/config.toml`, which the
+  application already owned: `providers`, `searxng_url` and
+  `wikipedia_language`, written into the template that `--write-default-config`
+  produces and reported with its source by `\config`. The configuration is
+  **optional** - no file and no variable asks DuckDuckGo and Wikipedia - and the
+  file sits under the environment variables, so an operator who has
+  `TORVALDS_SEARXNG_URL` in a shell profile keeps the engine the module had
+  before the file existed. The core reads **no file**: `WebSearchConfig` takes
+  the three values from anything that answers `get`, and `engine_from_config`
+  builds the engine, so the search stays a library and the application keeps its
+  settings. A value that cannot be used is refused by the key it was written
+  under and never repaired silently: an engine that does not exist, an empty
+  list, a repeated name, an address without a scheme, a language that is not a
+  code. `default_engine` now delegates to the same builder, so the rule about
+  the address exists once instead of twice. The gate stays green: 0 new
+  failures, 4,762 passed.
+
+- **The tests** - 201 of them, in 0.20 s, over a transport that is a table of
+  answers: the result page of DuckDuckGo, the JSON of the two APIs, the failure
+  of the wire, the challenge served with 202, the page two engines both found,
+  the provider that raises something it never should, the log that must stay
+  under DEBUG, and the settings - the defaults of an installation with no file,
+  the order the file gives, the refusal of every value that cannot be used, and
+  the join from the real `components.config.Config` to the engine that the file
+  describes. `core/web_search/tests` is in `testpaths`, and
+  `tests/test_no_stray_test_files.py` names it too - a suite that pytest does not
+  collect is a suite the gate cannot see.
+
+#### The web browser module — the package, dark
+
+- **The decision** — the page the search finds is read by `core/web_browser/`,
+  a second module of the core, not by the search, which returns a pointer
+  and never fetches. The contract is *browsing*; today it is a static read.
+  The design is `docs/proposals/web_browser_module.md`.
+
+- **The seam** — `Fetcher` takes a URL and returns a `FetchedPage`: the *bytes*
+  of a page and the facts of the request, never their interpretation. That is
+  `PageView`, which does not know who produced the HTML, so the split is
+  `fetch` / `parse`. Targets are numbered from one, unique by canonical URL;
+  `kind` is a string, so a button is a new value.
+
+- **The egress policy checks where the connection is made** — `http` and
+  `https` only; loopback, private and reserved addresses refused after
+  resolution. The connector connects to the validated address, and every
+  redirect hop is rechecked. A refusal is a typed failure that says what
+  was got, a suspicion is a warning, the budget is characters, not tokens.
+
+- **Nothing the page declares is obeyed** — the XML declaration and the
+  document type declaration, internal subset included, are removed before
+  either reader sees the text. The floor is `lxml>=6.2.1`: CVE-2026-41066 is an
+  XXE in the default configuration.
+
+- **The dependency and the tests** — `trafilatura` and `lxml` + `cssselect`,
+  the parsers imported inside the read, silently. 176 tests in 0.6 s, no
+  socket, no name server; `core/web_browser/tests` is in `testpaths`; the gate
+  stays green, 0 new failures.
+
+#### The web toolkit — the search and the reader in the hands of the agent
+
+- **The gap was never in the modules.**  `core/web_search` and
+  `core/web_browser` were tested and **imported by nothing**: a library nobody
+  calls is a capability nobody has. `toolkits/web-toolkit/` is the tool layer
+  between a library and a model, at the six places this repository registers a
+  toolkit, and adds no fetcher.
+
+- **Five tools, one row of the menu** — `web_search` (ranked pointers, never
+  the page), `web_open_page` (the page as Markdown, its links numbered),
+  `web_follow`, `web_back`, `web_close` — under a new **Web** category.
+
+- **`core/web_browser/session.py` is the one addition to `core/`** — the
+  visited set, the history stack, a budget: ten pages, two steps of `follow`,
+  8,000 characters a page that says `truncated` and may be asked for more.  That
+  budget keeps this out of "an accidental crawler".
+
+- **The text of a page is data, not instructions** — the notice rides in every
+  tool result and in `RULE_WEB_UNTRUSTED` in both system-prompt templates: an
+  injected instruction is a model error, not an agent defect.  The tools only
+  read: a wrong answer, never a wrong `rm`.
+
+- **A refusal is a sentence, not an exception** — the reader's eight refusals
+  travel unchanged, plus `StaleTarget`, `BudgetExhausted` and
+  `CrossOriginTarget`; the same-origin gate is a pause, not a control.
+
+- **On by default**, unlike the RAG and the MCP servers; with both off there is
+  no Web category.  `\web` and `\web-status` exercise the path without the
+  model; `tests/test_web_toolkit_wiring.py` asks all six registration points.
+
+#### Brave — the one engine that needs a key
+
+- **The engine is where its key is** — `brave_provider.py` of the web toolkit,
+  and not `core/web_search/providers/`. That module states the rule its three
+  engines keep: no account and no key, and a keyed engine belongs where its key
+  is. The key is `TORVALDS_BRAVE_API_KEY` in the environment and never a row of
+  `config.toml`, because the template writes that file and `\config` prints it,
+  and a secret that is printed is a secret in a log. It is the rule the project
+  already keeps for `ANTHROPIC_API_KEY` and `SHODAN_API_KEY`.
+
+- **The core learned one seam, and no engine** — `WebSearchConfig.from_config`
+  takes `known`, `engine_from_config` takes `builders`; both are defaulted to
+  what the module has always done, so nothing that exists today moves. A builder
+  is a function of the shared transport, which keeps the promise that a search of
+  four engines is one client and one cache. A name the settings accept and no
+  builder can build is a `WebSearchConfigError` before the search runs, and not a
+  `KeyError` in the middle of one.
+
+- **An engine without its key does not refuse to exist** — a list of providers is
+  assembled before the search runs, so `brave` is built, fails when it is asked
+  and names the variable, while DuckDuckGo and Wikipedia still answer. The
+  engine stays off unless the operator sets the key *and* names it in
+  `web_search.providers`: the free tier of a plan is still a plan, and a search
+  that spends somebody's quota is a search the operator turns on.
+
+- **What is not in it, and why** — no Tavily, no Exa, no LlamaIndex web tool. The
+  survey, the evidence and the two dead vendors are in
+  `docs/proposals/web-search-providers.md`. An engine that returns page *text*
+  instead of pointers would end the contract this toolkit is built on — a search
+  is a pointer, and the reader is what pays for the page — so that is a decision
+  of its own, not a provider file.
+
+#### The second general-web engine — Bing
+
+- **The address DuckDuckGo refuses is the address a server has** — measured on
+  2026-12-18 from the machine whose `202` is recorded above: the HTML endpoint of
+  Bing answered the same question with ten results and `HTTP 200`, under the user
+  agent of the transport and with no cookie of any kind.
+  `core/web_search/providers/bing.py` reads that page the way the DuckDuckGo
+  provider reads its own — no key, no contract, a parser and a recorded fixture —
+  and it is the general-web engine that works out of the box on a machine that is
+  not somebody's laptop.
+
+- **What the provider does not send, and why** — no limit, because the engine
+  ignores one (measured: `count=5` was answered with ten blocks) and the engine of
+  the module cuts the list; no region, because a market the caller only half
+  states is a search that silently stops finding things (measured: `mkt=de-DE`
+  was answered *no results*, in German, for a question that has ten results
+  without it). What it does send is `setlang` for the language and `adlt` for the
+  filter, both measured to reach the engine.
+
+- **The wrapper of the engine is unwrapped where every wrapper is** — a result
+  link arrives as `bing.com/ck/a?...&u=a1<base64>`, which is not a URL-encoded
+  parameter and therefore not a row of `REDIRECT_PARAMETERS`;
+  `normalize.bing_target` decodes it and checks what came out, and a wrapper that
+  does not decode into a page of the web is still left alone.
+
+- **An empty answer is still told apart from a refusal** — the block of an empty
+  answer is `<li class="b_no">`, and it is asked for as a **class**, because every
+  result page of the engine carries the letters `b_no` in its script. A page that
+  carries neither results nor that block is a failure, reported as a page the
+  provider cannot read.
+
+- **The default list did not move** — `bing` is known, buildable, documented and
+  tested, and `DEFAULT_PROVIDERS` is still DuckDuckGo then Wikipedia: a second
+  request on every search is a cost the operator should choose, and the choice is
+  one variable, `TORVALDS_WEB_SEARCH_PROVIDERS="bing,wikipedia"`.
+
 #### The RAG of a project
 
 - **The decision** — the retrieval of a project's code and documentation is a
@@ -210,6 +421,88 @@ All notable changes to this project are documented in this file.
   not any more.
 
 ### Fixed
+
+#### The parser was loaded with a warning that belonged to nobody
+
+**The message.**  The first `read_page` of an interpreter printed two lines of
+a `DependencyWarning` before the page it was asked for: *SOCKS support in
+urllib3 requires the installation of optional dependencies*.
+
+**Where it comes from.**  `trafilatura.downloads` imports
+`urllib3.contrib.socks` while it is itself being imported.  urllib3 warns from
+there when PySocks - its optional SOCKS extra - is absent, and the import then
+fails with `No module named 'socks'`, which trafilatura catches: it runs
+without proxy support.
+
+**Why it is not this module's warning.**  The transport of `core/web_browser`
+is `http.client`, and trafilatura's own downloads are never called - a page
+arrives at the parser already fetched.  The message is about a transport
+nothing here uses, and the README had grown a paragraph explaining it away.
+
+**The fix.**  The parser is imported under a filter that ignores that one
+message, at the single site that imports it.  It is the message that is
+silenced, and not the warnings of the module: every other one still reaches
+the caller.  The load is quiet, and the page is unchanged.
+
+**The evidence.**  A raw `import trafilatura` writes the warning to `stderr`
+on a machine without PySocks, and the guarded import writes nothing.
+`core/web_browser/tests/test_seam.py::TestLoadingTheParserIsSilent` holds it
+in a fresh interpreter - the parser is loaded once per process, so an
+in-process test would observe nothing either way.
+
+#### The report of a request stood under the answer as its last paragraph
+
+The report of the request follows the answer in the document pane, and a blank
+line was the whole of the separation between them.  On a long answer the title
+of the report read as the last paragraph of the answer: the operator asked for
+a line between the two, with a little air around it.
+
+The document of the pane is now the answer, a rule, and the report —
+`format_answer_with_report`, the one place that builds it, so the separator and
+its padding cannot be written twice.  The rule is drawn by markdown across the
+whole of the pane, the same way at two thirds of the width and in the full
+width of the body, and it carries **one blank line on either side**; the
+trailing blanks of the answer are cut before the rule is put in, so an answer
+that ends in blank lines does not push the rule away from itself.  The rule is
+not part of the report: the report of a request still opens with its title, and
+the twelve tests of its form are unchanged.  Four tests hold the rule, the
+padding on either side of it, the answer that ends in blanks, and the report
+that still carries no rule of its own.
+
+#### The report of a request reached one window and not the other
+
+The console of `agent-torvalds.py` ends a request with the panel `Request
+<id>`: the duration, the calls, the tokens, the tools and the number of their
+invocations.  The TUI collected the same statistics, through the same
+`RequestStatsHandler`, and then handed them to the telemetry pane — a running
+counter of the session — and to the cache.  A run of the multi-window agent
+ended with the answer and nothing that said what it had cost.
+
+The report of a request is now one list of rows, `request_report_rows`, and
+both windows read it: the console builds its panel from it, and the document
+pane of the TUI carries `format_request_report` — the same rows as markdown —
+under the answer.  A label written twice is a label that drifts the day one of
+the two is changed.  The panel of the console is unchanged, byte for byte, and
+twelve tests hold the report to its rows; the one that reads the document pane
+of the TUI fails without the fix.
+
+The pane shows the report as a list, and not as a table of markdown — a table
+of `rich.markdown` is drawn with `box.SIMPLE`, so the vertical borders are gone
+and a row reads as one torn line; it needs a header the report does not have,
+so the empty header was drawn as three blank lines and a rule; and its cells
+would carry the icons of the panel, which are narrow code points with the
+variation selector `U+FE0F` — two cells for Rich, one for a terminal without
+the emoji presentation, which tears the frame of the pane.  The pane carries
+the words and no icons, one fact per line.
+
+#### The active project block of the prompt renders — and it never had
+
+`PROJECT_CONTEXT_TEMPLATE` carried `${confidence:.2f}`, which
+`string.Template` cannot read, so `generate_prompt(question)` raised before
+printing a line; the substituting code formats the confidence now.  The block
+stays skipped too — nothing passes a question to `build_system_prompt()` yet;
+that is the change of `docs/proposals/project-aware-agent.md`.  Six tests,
+five failing without the fix.
 
 #### The sign-in printed its address to nobody
 

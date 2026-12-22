@@ -16,8 +16,9 @@ Each toolkit package carries its own agent adapter **inside the package** -
 ``toolkits/apt-toolkit/agent_apt_toolkit.py``,
 ``toolkits/windows-toolkit/agent_windows_toolkit.py``,
 ``toolkits/db-toolkit/agent_db_toolkit.py``,
-``toolkits/xlsx-toolkit/agent_xlsx_toolkit.py`` and
-``toolkits/data-analysis-toolkit/agent_data_analysis_toolkit.py``.  The
+``toolkits/xlsx-toolkit/agent_xlsx_toolkit.py``,
+``toolkits/data-analysis-toolkit/agent_data_analysis_toolkit.py`` and
+``toolkits/web-toolkit/agent_web_toolkit.py``.  The
 adapter is the only module of a toolkit that depends on LlamaIndex; the
 reusable library half around it does not.
 
@@ -27,6 +28,14 @@ engine and imports nothing of the agent, and its two tools -
 ``search_project`` and ``project_index_status`` - are not given to the agent at
 all unless ``TORVALDS_PROJECT_INDEX`` is set.  Its README carries the two
 variables it owns and the two decisions it takes at the start of a session.
+
+The web toolkit (``toolkits/web-toolkit/``) is the adapter of the two core
+modules - ``core/web_search`` and ``core/web_browser`` - which are a library
+nobody calls until something hands them to the model.  Its five tools,
+``web_search``, ``web_open_page``, ``web_follow``, ``web_back`` and
+``web_close``, are on by default, because they need nothing built and no key;
+``web_search.enabled`` and ``web_browser.enabled`` remove them, and with both
+off no Web category exists and the agent is the agent it was before.
 
 --------------------------------------------------------------------------------
 Import aliases for the hyphenated toolkit directories
@@ -195,6 +204,7 @@ _ALIAS_NAMES = (
     "data_analysis_toolkit",
     "mcp_toolkit",
     "project_rag_toolkit",
+    "web_toolkit",
 )
 
 #: The agent adapters of the toolkits, by module name.
@@ -233,6 +243,7 @@ _ADAPTER_MODULES = (
     "agent_data_analysis_toolkit",
     "agent_mcp_toolkit",
     "agent_project_rag_toolkit",
+    "agent_web_toolkit",
 )
 
 #: The modules that are never published eagerly, whatever package they
@@ -343,6 +354,12 @@ _PROJECT_RAG_PACKAGE = "toolkits.project-rag-toolkit"
 
 #: Dotted path of the valid-identifier alias registered in ``sys.modules``.
 _PROJECT_RAG_ALIAS = "toolkits.project_rag_toolkit"
+
+#: Dotted path of the real (hyphenated) package directory.
+_WEB_PACKAGE = "toolkits.web-toolkit"
+
+#: Dotted path of the valid-identifier alias registered in ``sys.modules``.
+_WEB_ALIAS = "toolkits.web_toolkit"
 
 
 def _publish_submodules(real_dotted: str, alias_dotted: str, package) -> None:
@@ -475,6 +492,11 @@ if _mcp is not None:
 _project_rag = _register_alias(_PROJECT_RAG_PACKAGE, _PROJECT_RAG_ALIAS)
 if _project_rag is not None:
     project_rag_toolkit = _project_rag
+
+
+_web = _register_alias(_WEB_PACKAGE, _WEB_ALIAS)
+if _web is not None:
+    web_toolkit = _web
 
 
 #: The aliases that are actually available.  ``from toolkits import *`` must

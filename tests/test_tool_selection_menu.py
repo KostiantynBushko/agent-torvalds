@@ -20,6 +20,11 @@ category: the twelve read-only tools must be discoverable, selectable and
 rendered, and the four write-capable tools must stay out of the menu
 unless the operator opts in.
 
+The web toolkit is locked down the same way, under the ``Web`` category: the
+five tools must be discoverable, must live in exactly one category, and the row
+must read ``Actions: search, browse, navigate`` and not the first word of each
+description.
+
 Run with:
     pytest tests/test_tool_selection_menu.py -v
 """
@@ -78,6 +83,15 @@ SHODAN_READONLY_TOOL_NAMES = {
 }
 
 #: The four Shodan tools that change account state or consume credits.
+#: The five tools of the web toolkit, which form the 'Web' category.
+WEB_TOOL_NAMES = {
+    "web_search",
+    "web_open_page",
+    "web_follow",
+    "web_back",
+    "web_close",
+}
+
 SHODAN_MUTATING_TOOL_NAMES = {
     "shodan_create_alert",
     "shodan_delete_alert",
@@ -686,6 +700,122 @@ class TestSelectingSecurity(unittest.TestCase):
             SHODAN_READONLY_TOOL_NAMES | SHODAN_MUTATING_TOOL_NAMES,
         )
         self.assertIn("16 tools", buffer.getvalue())
+
+
+# ---------------------------------------------------------------------------
+# The Web category: the search and the reader, as one row of the menu
+# ---------------------------------------------------------------------------
+
+class TestWebCategory(unittest.TestCase):
+    """The five web tools must form the 'Web' category in the menu."""
+
+    @classmethod
+    def setUpClass(cls):
+        from agent_tool_selection import _discover_tools, group_tools_by_category
+
+        cls.tools = _discover_tools()
+        cls.groups = group_tools_by_category(cls.tools)
+
+    def test_web_category_exists(self):
+        self.assertIn(
+            "Web",
+            self.groups,
+            "The 'Web' category is missing from the selection menu",
+        )
+
+    def test_web_category_holds_exactly_the_web_tools(self):
+        web_names = {t.metadata.name for t in self.groups.get("Web", [])}
+        self.assertEqual(
+            web_names,
+            WEB_TOOL_NAMES,
+            "The 'Web' category does not hold exactly the five web tools",
+        )
+
+    def test_every_web_tool_reaches_the_menu(self):
+        names = {t.metadata.name for t in self.tools}
+        self.assertEqual(
+            WEB_TOOL_NAMES - names,
+            set(),
+            "Some web tools are missing from the selection menu",
+        )
+
+    def test_the_web_tools_are_not_spread_over_other_categories(self):
+        """A web tool must not be filed under a foreign category."""
+        for category, tools in self.groups.items():
+            if category == "Web":
+                continue
+            foreign = {t.metadata.name for t in tools} & WEB_TOOL_NAMES
+            self.assertEqual(
+                foreign,
+                set(),
+                f"the web tools {sorted(foreign)} are filed under '{category}'",
+            )
+
+    def test_every_tool_is_in_exactly_one_category(self):
+        total = sum(len(v) for v in self.groups.values())
+        self.assertEqual(total, len(self.tools))
+
+
+class TestWebCategoryDescription(unittest.TestCase):
+    """The Web summary must read 'search, browse, navigate'."""
+
+    def test_the_web_summary_is_the_three_actions(self):
+        from agent_tool_selection import _build_category_description
+        from toolkits.web_toolkit.agent_web_toolkit import get_all_tools
+
+        summary = _build_category_description(get_all_tools())
+        self.assertTrue(summary.startswith("Actions: "), summary)
+        self.assertIn("search", summary)
+        self.assertIn("browse", summary)
+        self.assertIn("navigate", summary)
+
+    def test_no_verb_fallback_leaks_into_the_web_summary(self):
+        """Every tool maps to a canonical action, never a raw verb."""
+        from agent_tool_selection import _build_category_description
+        from toolkits.web_toolkit.agent_web_toolkit import get_all_tools
+
+        summary = _build_category_description(get_all_tools())
+        for raw in ("get", "fetch", "follow", "return", "close"):
+            self.assertNotRegex(
+                summary,
+                rf"(^|,\s*){raw}($|,)",
+                f"the summary contains a raw verb fallback: {summary}",
+            )
+
+
+class TestSelectingWeb(unittest.TestCase):
+    """Selecting 'Web' must return the five tools and nothing else."""
+
+    def test_select_tools_by_category_returns_the_web_tools(self):
+        from agent_tool_selection import select_tools_by_category
+
+        chosen = select_tools_by_category(categories=["Web"])
+        self.assertEqual(
+            {t.metadata.name for t in chosen},
+            WEB_TOOL_NAMES | _mcp_tool_names(),
+        )
+
+    def test_select_tools_by_category_is_case_insensitive(self):
+        from agent_tool_selection import select_tools_by_category
+
+        chosen = select_tools_by_category(categories=["web"])
+        self.assertEqual(
+            {t.metadata.name for t in chosen},
+            WEB_TOOL_NAMES | _mcp_tool_names(),
+        )
+
+    def test_the_menu_row_says_five_tools(self):
+        from agent_tool_selection import (
+            _discover_tools,
+            display_categories_for_selection,
+            group_tools_by_category,
+        )
+
+        groups = group_tools_by_category(_discover_tools())
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            display_categories_for_selection(groups)
+        self.assertIn("Web (5 tools)", buffer.getvalue())
 
 
 if __name__ == "__main__":

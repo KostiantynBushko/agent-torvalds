@@ -39,14 +39,16 @@ ROOT = Path(__file__).resolve().parent.parent
 
 #: The directories pytest collects, read from ``pytest.ini``.
 TESTPATHS = (
-    "tests chat_manager/tests core/proc/tests deploy/tests "
+    "tests chat_manager/tests core/proc/tests core/web_search/tests "
+    "core/web_browser/tests deploy/tests "
     "toolkits/MikroTik-RouterOS/tests toolkits/shodan-toolkit/tests "
     "toolkits/math-toolkit/tests toolkits/git-toolkit/tests "
     "toolkits/github-toolkit/tests toolkits/os-toolkit/tests "
     "toolkits/linux-toolkit/tests toolkits/apt-toolkit/tests "
     "toolkits/windows-toolkit/tests toolkits/db-toolkit/tests "
     "toolkits/xlsx-toolkit/tests toolkits/data-analysis-toolkit/tests "
-    "toolkits/mcp-toolkit/tests toolkits/project-rag-toolkit/tests RAG/tests"
+    "toolkits/mcp-toolkit/tests toolkits/project-rag-toolkit/tests "
+    "toolkits/web-toolkit/tests RAG/tests"
 ).split()
 
 #: The directories that are never walked.
