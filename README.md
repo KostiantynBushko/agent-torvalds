@@ -1,7 +1,7 @@
 # Torvalds' AI Agent Toolkit
 
 <p align="center">
-  <img src="assets/agent-torvalds.png" width="460" alt="Torvalds - the AI agent of the toolkit">
+  <img src="assets/agent-torvalds.png" width="860" alt="Torvalds - the AI agent of the toolkit">
 </p>
 
 A comprehensive, general-purpose AI agent toolkit designed for engineering scientists, mathematicians, database administrators, and technical professionals. This project provides specialized capabilities for mathematical calculations, system operations, database queries, Git/GitHub repository management, APT package management, and technical problem-solving with full access to underlying OS functionality.
