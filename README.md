@@ -279,7 +279,7 @@ describe.  A plain `git clone` leaves the directory empty;
 - Configurable cache location via `TORVALDS_CACHE_PATH` environment variable
 - Auto-load on startup, incremental updates, configurable retention
 
-### 9. Stats Handler (`agent_stats_handler.py`)
+### 9. Stats Handler (`components/stats_handler.py`)
 - Per-request statistics collection using Llama Index callbacks
 - Tracks token usage (prompt/completion), LLM call count, tool invocations, timing, and errors
 - Rich console rendering of statistics after each agent response
@@ -1411,7 +1411,7 @@ status = get_cache_status()
 
 ### Statistics
 ```python
-from agent_stats_handler import RequestStatsHandler, StatsRenderer
+from components.stats_handler import RequestStatsHandler, StatsRenderer
 
 # Stats are automatically collected and rendered after each request
 # Use --no-stats CLI flag to disable
@@ -1600,7 +1600,6 @@ manager.shutdown()
 ```
 | agent-torvalds/
 | agent_cache_system.py          # Persistent cache for operational context
-| agent_stats_handler.py         # Per-request statistics collection and rendering
 | agent_tool_retriever.py        # On-demand semantic tool loading
 | agent_tool_selection.py        # The startup tool menu, and the category selection
 | agent-torvalds.py              # Main orchestrator (the actual agent)
@@ -1807,12 +1806,11 @@ manager.shutdown()
 | tests/                        # Test suite
 | +-- __init__.py
 | +-- test_cache_system.py
-| +-- test_windows_toolkit.py
-| +-- test_os_toolkit.py
 | +-- test_stats.py
 | +-- test_stats_mock.py
 | +-- test_logging_cli.py
 | +-- test_ollama_config.py
+| +-- ...                       # ~95 files in all; toolkit contracts live in toolkits/*/tests/
 ```
 
 ---
