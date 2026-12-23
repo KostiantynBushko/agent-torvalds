@@ -5,13 +5,17 @@ Renders the primary document pane with:
 - Live formatted Markdown (headings, tables, syntax-highlighted code blocks)
 - Real-time animated spinner and status indicators during processing
 - Virtual buffer pagination and scrolling via PgUp / PgDn
+- The request of the run as the **first block of the document**, scrolled
+  with the answer and never truncated
 
 **The pane that has the focus is marked.**  The border is brighter,
 the title carries the marker ``▶``, and the subtitle says where the
 operator is -- the three marks of a selected pane, the same the
 progress pane and the telemetry pane carry.
 """
-from typing import Optional
+import textwrap
+from typing import List, Optional
+
 from rich.console import Console
 from rich.markdown import Markdown
 from rich.panel import Panel
@@ -29,6 +33,11 @@ PANEL_OVERHEAD = 4
 
 # Smooth 10-frame braille spinner
 SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+
+#: The mark in front of the request above the answer.  The request is
+#: the **first block of the document**, and it is scrolled with the
+#: answer: it is not pinned to the pane, and it is not truncated.
+REQUEST_PREFIX = "▌ "
 
 WELCOME_MESSAGE = """# Torvalds AI Agent — Multi-Window Workspace
 
@@ -131,36 +140,38 @@ class MarkdownView:
             title = f"[bold blue]{marker}📄 Markdown Document Viewer[/bold blue]"
             border_style = "bright_blue" if focused else "blue"
 
+        # The width of the pane is settled before the content is
+        # chosen: the request above the answer is wrapped to it, and so
+        # is the document.  The content is wrapped to the width of the
+        # pane that carries it, and not to a share of the width of the
+        # terminal: the document pane is two thirds of the body while
+        # the sidebar is on the screen, and the whole of the body when
+        # the operator has closed both of its panes.  A pane that grows
+        # is a pane whose content is re-wrapped -- and a pane whose
+        # content is wrapped to a width it does not have is a pane with
+        # a column of nothing at its right.
+        pane_width = width
+        if pane_width is None:
+            pane_width = document_pane_width(self.console.width)
+        self._capture_console.width = max(1, pane_width - PANEL_OVERHEAD)
+        content_width = self._capture_console.width
+
         # Determine raw markdown content to render
         content_to_render = state.markdown_content.strip()
 
         if not content_to_render:
             if state.is_busy:
-                # Show waiting screen with current query
-                waiting_content = (
-                    f"### Current Query\n"
-                    f"> **{state.current_query}**\n\n"
-                    f"---\n"
-                    f"*{spinner_char} {state.status_message}*\n"
-                )
+                # The waiting screen.  The request is already on top of
+                # the pane when it is pinned, and a second copy of it
+                # under the spinner is the same sentence twice.
+                waiting_content = f"*{spinner_char} {state.status_message}*"
                 if state.active_tool:
-                    waiting_content += f"\n- **Active Tool**: `{state.active_tool}`"
+                    waiting_content += (
+                        f"\n\n- **Active Tool**: `{state.active_tool}`"
+                    )
                 content_to_render = waiting_content
             else:
                 content_to_render = WELCOME_MESSAGE
-
-        # The content is wrapped to the width of the pane that carries
-        # it, and not to a share of the width of the terminal: the
-        # document pane is two thirds of the body while the sidebar is
-        # on the screen, and the whole of the body when the operator
-        # has closed both of its panes.  A pane that grows is a pane
-        # whose content is re-wrapped -- and a pane whose content is
-        # wrapped to a width it does not have is a pane with a column
-        # of nothing at its right.
-        pane_width = width
-        if pane_width is None:
-            pane_width = document_pane_width(self.console.width)
-        self._capture_console.width = max(1, pane_width - PANEL_OVERHEAD)
 
         # Render markdown to ANSI lines for buffer slicing
         md_obj = Markdown(content_to_render)
@@ -169,6 +180,18 @@ class MarkdownView:
 
         rendered_text = capture.get()
         lines = rendered_text.splitlines()
+
+        # The request of the run is the **first block of the document**,
+        # and it is scrolled with the answer.  The operator who scrolls
+        # to the top of the pane finds the question he asked, and the
+        # window that follows the end of a long answer carries it off
+        # the top of the pane -- exactly as it carries the answer.
+        #
+        # The block is not part of ``state.markdown_content``: the
+        # document of the state is the answer, so the artifact of
+        # ``Ctrl+A`` cannot carry the request twice (#159).
+        if self._the_run_has_a_request(state):
+            lines = self._the_request_block(state, content_width) + lines
 
         # The number of lines the pane shows.
         height_limit = max_height if max_height and max_height > 4 else max(10, self.console.height - 10)
@@ -230,3 +253,56 @@ class MarkdownView:
             border_style=border_style,
             padding=(0, 1),
         )
+
+    def _the_run_has_a_request(self, state: TuiState) -> bool:
+        """Whether the request of the run belongs to the document.
+
+        The request is the first block while the run is in flight, and
+        while the pane carries the answer of that run: the operator
+        reads the question above the answer it produced.  A document
+        that is not the answer of a run -- the output of a command, a
+        cleared pane -- is a document of its own, and the request has
+        nothing to do with it.
+
+        Args:
+            state: The state of the TUI.
+
+        Returns:
+            Whether the block is drawn.
+        """
+        if not state.current_query.strip():
+            return False
+        return bool(state.is_busy or state.document_is_an_answer)
+
+    def _the_request_block(
+        self,
+        state: TuiState,
+        content_width: int,
+    ) -> List[str]:
+        """The request of the run, as the first block of the document.
+
+        The prompt is **whole**: it is wrapped to the width of the pane
+        and never truncated, however many lines it takes.  The line
+        breaks of a request typed over several lines are folded into
+        the one paragraph, so that the block reads as the sentence that
+        was asked.
+
+        Args:
+            state: The state of the TUI.
+            content_width: The width of the content of the pane, in cells.
+
+        Returns:
+            The lines of the block, in the ANSI form the document uses.
+        """
+        prompt = " ".join(state.current_query.split())
+        if not prompt:
+            return []
+
+        width = max(8, content_width - len(REQUEST_PREFIX))
+        wrapped = textwrap.wrap(prompt, width=width) or [""]
+
+        block = [f"\x1b[1;36m{REQUEST_PREFIX}Operator request\x1b[0m"]
+        for line in wrapped:
+            block.append(f"\x1b[2m{REQUEST_PREFIX}{line}\x1b[0m")
+        block.append(f"\x1b[2m{'\u2500' * content_width}\x1b[0m")
+        return block

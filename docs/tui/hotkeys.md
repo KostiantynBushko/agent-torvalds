@@ -174,6 +174,25 @@ The document pane has the focus at the start, and `Up`/`Down` scroll it
 therefore.  `Esc` gives the focus back to the command bar, and the
 history of the input is there again.
 
+### The request of the run is the first block of the document
+
+**The question the operator asked is the first block of the document
+pane**, above the first paragraph of the answer, and it is scrolled with
+the answer like any other line of it: the window that follows the end of
+a long answer carries it off the top, and `Home` brings it back.  It is
+not pinned to the pane, and no line of the pane is spent on keeping it
+there.
+
+The block is drawn as the request was typed, folded into one paragraph:
+a long request is wrapped to the width of the pane and taken in **full**,
+in as many lines as it needs.  Nothing is truncated, because the pane is
+where the operator re-reads what he asked.
+
+It leaves the document when a document that is not the answer of a run
+replaces it -- the output of `\stats`, a cleared pane.  The block is not
+part of the document the state carries, so the artifact of `Ctrl+A`
+carries the request once, in its own section, and not twice.
+
 ### The progress pane is a stack under the command that runs now
 
 **The task that runs now is on top of the pane.**  It is drawn above

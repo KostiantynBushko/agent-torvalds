@@ -6,6 +6,14 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- **The request** — the question of the run is the first block of the
+  document pane, above the first paragraph of the answer, and it is scrolled
+  with the answer: `Home` brings it back, and a long request is wrapped whole
+  rather than truncated.  It is not part of the document the state carries,
+  so the artifact of `Ctrl+A` carries it once, in its own section, when the
+  second half of #159 lands.  The pane no longer says `### Current Query`
+  over an empty document — the block replaces it.
+
 - **The key** — `Ctrl+A` saves the last answer to a file that outlives the
   pane.
 - **The place** — `<project>/.torvalds/artifacts/` in a project,
