@@ -30,16 +30,6 @@ same for all of them.
 
 The feature has two halves:
 
-```
-toolkits/mcp-toolkit/                    the toolkit folder - and the package
-├── agent_mcp_toolkit.py                 the LlamaIndex adapter - the only module
-│                                        that knows about the framework
-├── transport.py, session.py, …          the reusable library - the protocol
-│
-    ▼
-agent-torvalds.py / -mw.py               the orchestrators
-```
-
 The **library half** speaks the protocol and imports no framework, so
 it is usable - and testable - as a plain Python library:
 
@@ -326,24 +316,6 @@ then found by the retriever only two to four times out of eight.
 ---
 
 ## 10. Architecture
-
-```
-toolkits/mcp-toolkit/
-├── README.md                    this file
-├── __init__.py                  the public API of the library half
-├── transport.py                 http, stdio, sse - the bytes and the framing
-├── session.py                   the handshake, the session id, the reconnect
-├── protocol.py                  tools/list, tools/call, resources, prompts
-├── errors.py                    the JSON-RPC errors -> the words of the operator
-├── server.py                    one server: connect, list, call, close
-├── config.py                    the file of the servers
-├── materialize.py               the tools of a server -> the tools of the agent
-├── agent_mcp_toolkit.py         the LlamaIndex adapter - the only module
-│                                that imports the framework
-├── pyproject.toml               the package metadata
-├── py.typed                     the PEP 561 marker
-└── tests/                       the tests of the toolkit
-```
 
 The library half imports **no framework**.  The adapter is the one
 module that knows about LlamaIndex, and it is imported on demand

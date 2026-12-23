@@ -52,19 +52,6 @@ The Project Manager module enables the Torvalds AI Agent to:
 
 ## Architecture
 
-```
-project_manager/
-├── __init__.py                      # Package entry point & public API
-├── types.py                         # Shared types, constants, indicator database
-├── scanner.py                       # ProjectScanner — type detection engine
-├── config.py                        # WorkspaceConfig — persistence layer
-├── manager.py                       # ProjectManager — orchestration layer
-├── executor.py                      # ActionExecutor — safe command execution
-├── recommender.py                   # ToolRecommender — project-aware tool suggestions
-├── prompt_engine.py                 # PromptTemplateEngine — dynamic prompt generation
-└── agent_project_manager_toolkit.py # LlamaIndex FunctionTools integration
-```
-
 ### Data Flow
 
 ```

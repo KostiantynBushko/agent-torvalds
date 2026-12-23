@@ -3,17 +3,6 @@
 Git repository management and version control operations, exposed as tools
 for a LlamaIndex `FunctionAgent`.
 
-The toolkit is a **module** — a folder, not a loose file:
-
-```
-toolkits/git-toolkit/
-├── __init__.py            # the public API surface
-├── operations.py           # the Git operations — the library half
-├── agent_git_toolkit.py    # the LlamaIndex adapter
-├── py.typed                # PEP 561 marker
-└── tests/                  # the module-local tests
-```
-
 ## The two halves
 
 | Module | Role | LlamaIndex | Third party |

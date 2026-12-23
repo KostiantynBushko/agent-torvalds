@@ -140,13 +140,14 @@ and five of them about 1,250 — 15.3% of an 8,192-token context.
 
 ## The index on disk
 
-```
-.torvalds/.rag/index/
-├── manifest.json    # the sha256 of every file, and the identity of its chunks
-├── meta.json        # the layout version, the embedder, the dimensions, the build time
-├── chunks.jsonl     # one chunk per line: path, lines, text, hash
-└── vectors.npy      # the N × D float32 matrix, row i belonging to line i
-```
+The index is four files, and each one answers a different question:
+
+| the file | what it holds |
+|---|---|
+| `manifest.json` | the sha256 of every file, and the identity of its chunks |
+| `meta.json` | the layout version, the embedder, the dimensions, the build time |
+| `chunks.jsonl` | one chunk per line: path, lines, text, hash |
+| `vectors.npy` | the N × D float32 matrix, row i belonging to line i |
 
 `.torvalds/` is the private working folder of the agent and `.gitignore` refuses
 it whole, so no checkout can carry an index.  Each file is written through a
@@ -245,23 +246,6 @@ The model is `nomic-embed-text` over Ollama's batch endpoint, 768 dimensions, 64
 texts to a request, three attempts with a short backoff.  The client is imported
 inside the method that opens the socket, so a caller that asked for the fixture
 never imports an HTTP library.  No new dependency came with any of it.
-
-## Layout
-
-```
-RAG/
-├── __init__.py     # the public API, and nothing else
-├── __main__.py     # `python -m RAG`
-├── settings.py     # the one place that reads the environment
-├── corpus.py       # which files, and why the others are not
-├── chunker.py      # bytes → chunks, with the line numbers
-├── manifest.py     # the identity of a build, and the plan of the next
-├── store.py        # the matrix, the protocol, and the files of the index
-├── embedder.py     # the protocol, the fixture, the model
-├── index.py        # the three verbs, `open_index`, `selftest`
-├── cli.py          # the four commands
-└── tests/
-```
 
 ## The tests
 

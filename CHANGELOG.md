@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **`README.md` 1,883 lines to 945** - the twenty-two sections are two tables,
+  one line per module, each ending at the README that carries the rest.
+
+- **`## Usage Examples` is gone** - every snippet lives in its toolkit's README,
+  the chat ones in `chat_manager/README.md`; the `\question` and the timeout are
+  in `docs/hitl.md`, and `## Running the agent` replaces the examples.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added
