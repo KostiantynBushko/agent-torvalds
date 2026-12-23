@@ -5,8 +5,11 @@ Renders the primary document pane with:
 - Live formatted Markdown (headings, tables, syntax-highlighted code blocks)
 - Real-time animated spinner and status indicators during processing
 - Virtual buffer pagination and scrolling via PgUp / PgDn
-- The request of the run as the **first block of the document**, scrolled
-  with the answer and never truncated
+- The run as a **transcript**: the request, the questions the agent asked
+  and the answers the operator gave, as the first blocks of the document,
+  scrolled with the answer and never truncated
+- The question that is waiting for him in the title of the pane, where it
+  cannot scroll away
 
 **The pane that has the focus is marked.**  The border is brighter,
 the title carries the marker ``▶``, and the subtitle says where the
@@ -24,6 +27,7 @@ from rich.text import Text
 from components.tui.hotkeys import FOCUS_GAP, FOCUS_MARKER
 from components.tui.layout_manager import document_pane_width
 from components.tui.state_bridge import TuiState
+from components.tui.turns import TURN_ANSWER, TURN_QUESTION, TURN_REQUEST
 from components.tui.terminal_size import build_console
 
 #: The cells the panel of the document pane spends on its border and on
@@ -34,10 +38,25 @@ PANEL_OVERHEAD = 4
 # Smooth 10-frame braille spinner
 SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
 
-#: The mark in front of the request above the answer.  The request is
-#: the **first block of the document**, and it is scrolled with the
-#: answer: it is not pinned to the pane, and it is not truncated.
-REQUEST_PREFIX = "▌ "
+#: The mark in front of a turn of the run.  The turns are the first
+#: blocks of the document, and they are scrolled with the answer: they
+#: are not pinned to the pane, and they are not truncated.
+TURN_PREFIX = "▌ "
+
+#: The colours of the beats.  The request and the answers are the voice
+#: of the operator -- cyan, dim for what he wrote and bright for the name
+#: of the beat.  The question of the agent is the one thing that stops
+#: the run and waits for him, so it is yellow and it is not dimmed.
+TURN_LABEL_STYLE = {
+    TURN_REQUEST: "1;36",
+    TURN_QUESTION: "1;33",
+    TURN_ANSWER: "1;36",
+}
+TURN_BODY_STYLE = {
+    TURN_REQUEST: "2",
+    TURN_QUESTION: "",
+    TURN_ANSWER: "2",
+}
 
 WELCOME_MESSAGE = """# Torvalds AI Agent — Multi-Window Workspace
 
@@ -140,6 +159,22 @@ class MarkdownView:
             title = f"[bold blue]{marker}📄 Markdown Document Viewer[/bold blue]"
             border_style = "bright_blue" if focused else "blue"
 
+        # The question that is waiting for him is the one line of the run
+        # that must not be missed, and the title does not scroll: it is
+        # drawn there, and it costs the answer no line.  The **question**
+        # goes there and not the request of the operator: a question is
+        # capped by ``hitl_question`` -- *"a question that needs a scroll
+        # to read is a report, not a question"* -- and a request is not,
+        # so the request stays in the document where it can be whole.
+        waiting = state.hitl_prompt.strip() if state.hitl_active else ""
+        if waiting:
+            title = Text()
+            title.append(f"{marker}❓ Waiting for you", style="bold yellow")
+            title.append(f" · {waiting}", style="yellow")
+            title.no_wrap = True
+            title.overflow = "ellipsis"
+            border_style = "bright_yellow" if focused else "yellow"
+
         # The width of the pane is settled before the content is
         # chosen: the request above the answer is wrapped to it, and so
         # is the document.  The content is wrapped to the width of the
@@ -181,17 +216,19 @@ class MarkdownView:
         rendered_text = capture.get()
         lines = rendered_text.splitlines()
 
-        # The request of the run is the **first block of the document**,
-        # and it is scrolled with the answer.  The operator who scrolls
-        # to the top of the pane finds the question he asked, and the
-        # window that follows the end of a long answer carries it off
-        # the top of the pane -- exactly as it carries the answer.
+        # The turns of the run are the **first blocks of the document**,
+        # and they are scrolled with the answer: the operator who scrolls
+        # to the top of the pane reads the request he typed, the questions
+        # the agent asked him and the answers he gave, in the order they
+        # happened.  The window that follows the end of a long answer
+        # carries them off the top of the pane, exactly as it carries the
+        # answer.
         #
-        # The block is not part of ``state.markdown_content``: the
+        # The turns are not part of ``state.markdown_content``: the
         # document of the state is the answer, so the artifact of
-        # ``Ctrl+A`` cannot carry the request twice (#159).
-        if self._the_run_has_a_request(state):
-            lines = self._the_request_block(state, content_width) + lines
+        # ``Ctrl+A`` cannot carry the exchange twice (#159).
+        if self._the_run_has_a_transcript(state):
+            lines = self._the_run_transcript(state, content_width) + lines
 
         # The number of lines the pane shows.
         height_limit = max_height if max_height and max_height > 4 else max(10, self.console.height - 10)
@@ -254,55 +291,81 @@ class MarkdownView:
             padding=(0, 1),
         )
 
-    def _the_run_has_a_request(self, state: TuiState) -> bool:
-        """Whether the request of the run belongs to the document.
+    def _the_run_has_a_transcript(self, state: TuiState) -> bool:
+        """Whether the turns of the run belong to the document.
 
-        The request is the first block while the run is in flight, and
-        while the pane carries the answer of that run: the operator
-        reads the question above the answer it produced.  A document
-        that is not the answer of a run -- the output of a command, a
-        cleared pane -- is a document of its own, and the request has
-        nothing to do with it.
+        The turns are the first blocks while the run is in flight, and
+        while the pane carries the answer of that run: the operator reads
+        what he asked, what he was asked and what he answered, above the
+        answer it produced.  A document that is not the answer of a run
+        -- the output of a command, a cleared pane -- is a document of
+        its own, and the turns have nothing to do with it.
 
         Args:
             state: The state of the TUI.
 
         Returns:
-            Whether the block is drawn.
+            Whether the turns are drawn.
         """
-        if not state.current_query.strip():
+        if not state.transcript.has_turns():
             return False
         return bool(state.is_busy or state.document_is_an_answer)
 
-    def _the_request_block(
+    def _the_run_transcript(
         self,
         state: TuiState,
         content_width: int,
     ) -> List[str]:
-        """The request of the run, as the first block of the document.
+        """The turns of the run, as the first blocks of the document.
 
-        The prompt is **whole**: it is wrapped to the width of the pane
-        and never truncated, however many lines it takes.  The line
-        breaks of a request typed over several lines are folded into
-        the one paragraph, so that the block reads as the sentence that
-        was asked.
+        The beats are separated by an empty line, and the whole record is
+        closed by a rule: what follows the rule is the answer, and the
+        operator must see where his words stop and the agent's begin.
 
         Args:
             state: The state of the TUI.
             content_width: The width of the content of the pane, in cells.
 
         Returns:
+            The lines of the record, in the ANSI form the document uses.
+        """
+        lines: List[str] = []
+        for index, turn in enumerate(state.transcript):
+            if index:
+                lines.append("")
+            lines.extend(self._the_turn_block(turn, content_width))
+
+        if lines:
+            lines.append(f"\x1b[2m{'\u2500' * content_width}\x1b[0m")
+        return lines
+
+    def _the_turn_block(self, turn, content_width: int) -> List[str]:
+        """One beat of the run: its name, and what was said.
+
+        What was said is wrapped to the width of the pane and taken in
+        full: a long request is the operator's own words, and the pane
+        does not cut them.  A question that timed out carries the answer
+        it was given, in the words of the default, and the name of the
+        beat says that it was not typed.
+
+        Args:
+            turn: The turn of the record.
+            content_width: The width of the content of the pane, in cells.
+
+        Returns:
             The lines of the block, in the ANSI form the document uses.
         """
-        prompt = " ".join(state.current_query.split())
-        if not prompt:
-            return []
+        width = max(8, content_width - len(TURN_PREFIX))
+        spoken = turn.text or "—"
+        wrapped = textwrap.wrap(spoken, width=width) or [""]
 
-        width = max(8, content_width - len(REQUEST_PREFIX))
-        wrapped = textwrap.wrap(prompt, width=width) or [""]
+        label_style = TURN_LABEL_STYLE.get(turn.kind, "1;36")
+        body_style = TURN_BODY_STYLE.get(turn.kind, "")
 
-        block = [f"\x1b[1;36m{REQUEST_PREFIX}Operator request\x1b[0m"]
+        block = [f"\x1b[{label_style}m{TURN_PREFIX}{turn.label}\x1b[0m"]
         for line in wrapped:
-            block.append(f"\x1b[2m{REQUEST_PREFIX}{line}\x1b[0m")
-        block.append(f"\x1b[2m{'\u2500' * content_width}\x1b[0m")
+            if body_style:
+                block.append(f"\x1b[{body_style}m{TURN_PREFIX}{line}\x1b[0m")
+            else:
+                block.append(f"{TURN_PREFIX}{line}")
         return block

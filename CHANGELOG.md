@@ -13,6 +13,16 @@ All notable changes to this project are documented in this file.
   so the artifact of `Ctrl+A` carries it once, in its own section, when the
   second half of #159 lands.  The pane no longer says `### Current Query`
   over an empty document — the block replaces it.
+- **The transcript** — a run reads as what it was: operator request → agent
+  question → operator answer → agent response, per run and not per session
+  (the operator, 2026-12-23).  The question names the kind of answer and the
+  default; an answer that was not typed is marked `the default was taken` and
+  carries the default itself, because *"the default answer must be written
+  into view as well"*; a password answer is masked and never stored.  The
+  question that waits for the operator is drawn in the title of the pane,
+  where scrolling cannot take it — a question is capped by `hitl_question`,
+  a request is not, so the request stays in the document where it can be
+  whole.
 
 - **The key** — `Ctrl+A` saves the last answer to a file that outlives the
   pane.

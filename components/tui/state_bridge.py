@@ -22,6 +22,7 @@ from components.tui.hotkeys import (
     PANES,
 )
 from components.tui.pane_scroll import PaneScroll
+from components.tui.turns import RunTranscript
 from core.proc.model import SystemSample, TreeSnapshot
 
 logger = logging.getLogger(__name__)
@@ -295,6 +296,11 @@ class TuiState:
         # Agent activity state
         self.is_busy: bool = False
         self.current_query: str = ""
+        # The record of the run: the request, the questions the agent
+        # asked and the answers the operator gave, in the order they
+        # happened.  It is **per run**, and the next request begins a new
+        # one (#159).
+        self.transcript: RunTranscript = RunTranscript()
         self.status_message: str = "Ready"
         self.active_tool: Optional[str] = None
         self.active_tool_args: Dict[str, Any] = {}
@@ -504,6 +510,7 @@ class TuiState:
             self.is_busy = busy
             if busy:
                 self.current_query = query
+                self.transcript.begin(query)
                 self.status_message = "Analyzing request..."
                 self.scroll_offset = 0
                 # A run starts: the answer is written while the
@@ -1327,6 +1334,13 @@ class TuiInputModule:
             self.state.hitl_start_time = time.time()
             self.state.hitl_default_answer = default
             self.state.hitl_future = future
+            # The question is a beat of the run: the pane and the
+            # artifact show it above the answer it produced.
+            self.state.transcript.asked(
+                message,
+                input_type=self._input_type,
+                default=default,
+            )
             # Reset input buffer for HITL answer
             self.state.input_buffer = ""
             self.state.cursor_pos = 0
@@ -1342,18 +1356,39 @@ class TuiInputModule:
 
             text = answer.strip() if isinstance(answer, str) else ""
             if not text:
-                return default, True
-            return text, False
+                return self._leaving_the_question(default, True)
+            return self._leaving_the_question(text, False)
 
         except asyncio.TimeoutError:
             logger.info("TUI HITL prompt timed out, using default: %s", default)
-            return default, True
+            return self._leaving_the_question(default, True)
         finally:
             with self.state._lock:
                 self.state.hitl_active = False
                 self.state.hitl_future = None
                 self.state.input_buffer = ""
                 self.state.cursor_pos = 0
+
+    def _leaving_the_question(self, text: str, was_timeout: bool) -> tuple:
+        """Record the answer of the question that is due, and hand it back.
+
+        The three ways out of the wait -- an answer typed, an empty line,
+        a timeout -- all come through here, so the record cannot miss one
+        of them.  An answer that was not typed is recorded as such: the
+        operator asked on 2026-12-23 that *"the default answer must be
+        written into view as well"*, and a default taken in silence must
+        not read as a decision.
+
+        Args:
+            text: The answer, or the default that stands instead of it.
+            was_timeout: Whether the answer was not typed.
+
+        Returns:
+            ``(text, was_timeout)``, exactly as the caller was about to
+            return it.
+        """
+        self.state.transcript.answered(text, was_timeout=was_timeout)
+        return text, was_timeout
 
     async def prompt(
         self,

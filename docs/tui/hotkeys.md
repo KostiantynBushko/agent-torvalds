@@ -174,24 +174,58 @@ The document pane has the focus at the start, and `Up`/`Down` scroll it
 therefore.  `Esc` gives the focus back to the command bar, and the
 history of the input is there again.
 
-### The request of the run is the first block of the document
+### The run is a transcript: the request, the questions, the answers
 
-**The question the operator asked is the first block of the document
-pane**, above the first paragraph of the answer, and it is scrolled with
-the answer like any other line of it: the window that follows the end of
-a long answer carries it off the top, and `Home` brings it back.  It is
-not pinned to the pane, and no line of the pane is spent on keeping it
-there.
+**A run is not one question and one answer.**  The agent stops, asks, the
+operator answers, the agent carries on -- and the pane shows the whole
+exchange, above the answer it produced:
 
-The block is drawn as the request was typed, folded into one paragraph:
-a long request is wrapped to the width of the pane and taken in **full**,
-in as many lines as it needs.  Nothing is truncated, because the pane is
-where the operator re-reads what he asked.
+```
+▌ Operator request
+▌ install nginx on the box and tell me what changes
+
+▌ Agent question · yes/no · default: yes
+▌ Should I install nginx first, or the certbot package?
+
+▌ Your answer · the default was taken
+▌ yes
+
+─────────────────────────────────────────────────────────────────────
+Nginx is installed.
+```
+
+The record is **per run and not per session** (the operator, 2026-12-23):
+a new request begins a new transcript, and the pane carries the run that
+runs now.
+
+The beats have three voices.  The request and the answers are the
+operator's own words, cyan and dimmed.  The question of the agent is
+yellow and not dimmed, because it is the one thing that stops the run and
+waits for him.  A question names the kind of answer it wants and the
+default that stands if nobody answers; an answer that was not typed says
+so -- `the default was taken` -- and shows the default itself, because a
+default taken in silence must not read as a decision.
+
+**A password never appears.**  The answer of a `password` question is
+recorded as `••••••` and nowhere else: the transcript is what `Ctrl+A`
+writes to a file.
+
+**The question that waits is in the title of the pane**, where scrolling
+cannot take it: `❓ Waiting for you · Should I install nginx first?`.  It
+is the *question* that goes there and not the request of the operator: a
+question is capped by `hitl_question` -- *"a question that needs a scroll
+to read is a report, not a question"* -- while a request is not, so the
+request stays in the document, where it can be whole.
+
+The transcript is **scrolled with the answer** like any other line of the
+document: the window that follows the end of a long answer carries it off
+the top, and `Home` brings it back.  It is not pinned and nothing is
+truncated.
 
 It leaves the document when a document that is not the answer of a run
-replaces it -- the output of `\stats`, a cleared pane.  The block is not
-part of the document the state carries, so the artifact of `Ctrl+A`
-carries the request once, in its own section, and not twice.
+replaces it -- the output of `\stats`, a cleared pane.  The transcript is
+not part of the document the state carries, so the artifact of `Ctrl+A`
+carries the exchange once, in its own sections, and not twice.
 
 ### The progress pane is a stack under the command that runs now
 
