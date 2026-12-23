@@ -123,6 +123,11 @@ ACTION_SCROLL_PAGE_DOWN = "scroll.page_down"
 ACTION_SCROLL_HOME = "scroll.home"
 ACTION_SCROLL_END = "scroll.end"
 
+#: Save the answer of the last run as an artifact -- a file on the
+#: disk that outlives the pane.  The action is not a pane and not a
+#: scroll: it is the only hot-key that writes.
+ACTION_SAVE_ARTIFACT = "artifact.save"
+
 
 # ---------------------------------------------------------------------------
 # The names of the keys
@@ -458,8 +463,9 @@ BAR_KEYS: Tuple[HotKey, ...] = (
 #:
 #: Every key of this table is free of the steal list of the operating
 #: system — that is the rule the table is built by, and a test checks
-#: it.  ``Ctrl+T`` and ``Ctrl+P`` are two chords from the letters that
-#: are left, and they are mnemonics: *T*elemetry, *P*rogress.
+#: it.  ``Ctrl+T``, ``Ctrl+P`` and ``Ctrl+A`` are three chords from the
+#: letters that are left, and they are mnemonics: *T*elemetry,
+#: *P*rogress, *A*rtifact.
 HOT_KEYS: Tuple[HotKey, ...] = (
     HotKey(
         keys="CTRL_T",
@@ -482,6 +488,15 @@ HOT_KEYS: Tuple[HotKey, ...] = (
         description=(
             "Show or hide the *Processes Monitoring* pane — it shares "
             "the place with the telemetry"
+        ),
+        scope=SCOPE_GLOBAL,
+    ),
+    HotKey(
+        keys="CTRL_A",
+        action=ACTION_SAVE_ARTIFACT,
+        description=(
+            "Save the answer of the last run as an artifact — a markdown "
+            "file on the disk"
         ),
         scope=SCOPE_GLOBAL,
     ),

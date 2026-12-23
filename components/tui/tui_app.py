@@ -618,6 +618,76 @@ class TuiApp:
         """Show or hide the *Processes Monitoring* pane."""
         self._toggle_sidebar_view("process_pane", PANEL_TITLE)
 
+    def _hotkey_artifact_save(self) -> None:
+        """Save the answer of the last run as an artifact.
+
+        The key is pressed, not typed: it carries no path and no name
+        of its own, so the application decides both.  The artifact is
+        written under the project when the agent works in one, and
+        under ``~/.torvalds/`` when it works on its own.
+
+        The key is meant for the moment the run is over, and it is
+        harmless at every other one:
+
+        * an answer that is still being written is not an artifact --
+          the press is refused, and says why;
+        * a document that is not the answer of a run -- ``\\stats``,
+          ``\\help``, a cleared pane -- is not an artifact either: it
+          is the output of a command, and a file carrying it under the
+          name of an answer would be a file that lies.
+
+        A file that cannot be written is a notification, never a
+        traceback: the rule the configuration file, the state file and
+        the pane state all already follow.
+        """
+        from components import artifact
+
+        state = self.state
+
+        # The answer is being written, or the run is not over.  This
+        # refusal comes first on purpose: while a run writes, the flag
+        # of the answer still belongs to the run before it, and the
+        # operator reading "not an answer" there would be told the
+        # wrong thing.
+        if state.is_busy or state.answer_is_writing:
+            self.state.show_notification(
+                "The answer is still being written -- press the key "
+                "again when it is complete.",
+                duration=4.0,
+            )
+            return
+
+        if not state.document_is_an_answer or not state.markdown_content.strip():
+            self.state.show_notification(
+                "Nothing to save: the pane is not showing the answer "
+                "of a run.",
+                duration=4.0,
+            )
+            return
+
+        try:
+            path = artifact.save_artifact(
+                state.markdown_content,
+                prompt=state.current_query,
+                session=state.chat_session_name,
+                project=state.active_project,
+                project_path=state.project_path,
+                model=state.model_name,
+                tokens=artifact.tokens_of(state.last_stats),
+            )
+        except OSError as exc:
+            logger.warning("The artifact was not written: %s", exc)
+            self.state.show_notification(
+                f"The artifact was not written: {exc}",
+                duration=6.0,
+            )
+            return
+
+        self.state.show_notification(
+            f"Artifact saved: {path}",
+            duration=6.0,
+        )
+
     def _toggle_sidebar_view(self, pane: str, name: str) -> None:
         """Show or hide a view of the bottom of the sidebar.
 

@@ -129,6 +129,18 @@ pr-body-backup-2026-10-27/
 # project inside it.
 **/.torvalds/skills/
 
+# The artifacts of a run — the answer of the last run, which the operator
+# asked `Ctrl+A` to keep.  The place follows the work: a run in a project
+# writes into `<project>/.torvalds/artifacts/`, and a run on its own
+# writes into the folder of the machine.
+#
+# The rule is written the way the one above it is, and for the same
+# reason: an artifact is what the agent produced, and what the agent
+# produced never belongs to the repository.  Without it, a project that
+# is a subfolder of this one would carry the artifacts of every run into
+# its own history.
+**/.torvalds/artifacts/
+
 # The skills of the project — the procedures the agent loads on demand.
 # They are local to this machine, and they are never published.
 .torvalds/skills/
