@@ -6,104 +6,12 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
-#### The front page is thin, and the README of the module is the reference
+- **`README.md` 1,883 lines to 945** - the twenty-two sections are two tables,
+  one line per module, each ending at the README that carries the rest.
 
-- **The front page had become a second copy of the module READMEs.**
-  Sections 1 to 22 of `README.md` described every toolkit and every module -
-  the operations, the error contract, the safety rules, the tests - and every
-  one of those sentences was already in the README of the module itself.  A
-  description written twice is a description that drifts, and the drift was
-  already there: section 7 said *"see section 15"* for the chat memory,
-  section 15 counted 198 tests while the module's own tree said 224, and the
-  section on the statistics handler still named a file that had moved in
-  PR #5.
-
-- **Measured** - `README.md` was 1,883 lines; it is 1,135 (‑748, +49).  The
-  twenty-two numbered sections are two tables: the toolkits and the modules,
-  one line each, with the link to the README that carries the rest.
-
-- **The facts that had one home only were moved, not dropped** - the menu
-  category and the number of tools of every toolkit were in the front page
-  and nowhere else.  They are in the README of the toolkit now, next to its
-  tool table, where four toolkits already kept them.  The categories were
-  read back from `agent_tool_selection.py` and the counts from the adapters
-  rather than copied from the prose: `os 11, linux 7, windows 6, apt 10,
-  database 2, excel 9, data analysis 13, math 14, git 27, github 13,
-  mikrotik 8, shodan 12 + 4, web 5`.
-
-- **The file structures are gone from eighteen READMEs** - the block that
-  began `├── __init__.py # the public API surface` and named every file of
-  the folder.  It said nothing the README did not say better: the table under
-  it gives each module a role, and a tree of a folder is not a fact a reader
-  comes for.  The prose, the tables and the warnings that stood beside a tree
-  stayed where they were - the module-responsibility table of the MikroTik
-  toolkit, the errors of the Shodan toolkit, the caution of the `tests/`
-  folder of MikroTik - and the two sections whose only body was a tree were
-  renamed for what they became: `Layout` is `The modules` in the MikroTik
-  README, `Importing` in the maths and the project-RAG ones, and gone from
-  the `RAG` one.
-
-- **The four files of the index came back as a table** - the layout tree of
-  `RAG/.torvalds` carried the only description of what an index holds
-  (`manifest.json`, `meta.json`, `chunks.jsonl`, `vectors.npy`), so the tree
-  went and the four names stayed, in a table, with the sentence that follows
-  them.
-
-- **`Project Structure` and `Recent Updates` are gone** - the first was a
-  tree of the whole repository that duplicated the map the two new tables
-  carry, and it had drifted; the second was a third copy of this file, headed
-  *October 2026* a month after v1.1.0 shipped.  What they said that is worth
-  saying is one sentence and a link: the layout is
-  `wiki/Architecture.md`, the changes are this file.
-
-- **What deliberately stayed** - the diagrams that are not folder layouts:
-  the mockup of the TUI, the rotation of the log directory, the flow of the
-  project manager, the boxes of the Shodan architecture, the tree of the
-  error codes of MikroTik.  The `Key Features` table stayed too: it says what
-  the agent can do in the words of the operator, and not which folder does it.
-  The READMEs under `investigate/` were left alone - they are the evidence of
-  what the code looked like when the work was done, and a report that is
-  rewritten is not evidence.
-
-#### The front page says how to start the agent, the examples live with the modules
-
-- **`## Usage Examples` is gone from `README.md`** - three hundred lines: a
-  snippet of the Python API of the maths, the OS, the Linux and the Windows
-  toolkits, of Git, GitHub, APT, the database, Excel, the cache, the
-  statistics and the chat history manager, and a `bash` block of the HITL
-  flags.  Every toolkit snippet is in the README of its toolkit, and the
-  chat snippets and the nine `\chat-*` commands are in
-  `chat_manager/README.md`.  Measured: 1,135 lines to 945.
-
-- **The three parts that had one home only were moved, not dropped** - the
-  `\question` command, the manual test (`scripts/manual_hitl_privilege_test.py`)
-  and the semantics of the timeout were written nowhere else.  They are in
-  `docs/hitl.md` now, beside the four `\hitl-*` commands and the table of the
-  settings, and the page is in the Documentation table and under
-  `Human-in-the-Loop Configuration`.
-
-- **In their place, `## Running the agent`** - the two entry points and the
-  flags of `agent-torvalds-mw.py`, grouped: how the tools reach the model
-  (`--full`, `--select`, the retrieval), the console (`--no-tui`,
-  `--tui-fps`, `--no-stats`, `--no-events`, `--log-level`), the questions of
-  the agent, the context window, the project, the chat history, the log file
-  and `--write-default-config`.  Every flag, choice and default was read
-  from `--help`, not from the prose the front page carried, and seven
-  commands stand under it as the examples.
-
-- **A defect the move exposed** - the removed example started the agent with
-  `--hitl-enabled` and `--hitl-disabled`, and neither flag exists in either
-  entry point: the parser holds `--no-hitl`, `--hitl-method`,
-  `--hitl-timeout`, `--hitl-default-answer` and `--hitl-no-runtime-toggle`.
-  An operator who copied the line got an error, and the page had said it for
-  months.  The same three lines are in `wiki/Configuration.md`, which is
-  another repository: reported, not touched here.
-
-- **One list for the flags** - the two-row table of the chat flags under
-  `Chat History Manager Configuration` became a sentence, because the flags
-  are in `Running the agent` now.  The logging flags stayed where they were:
-  the table under `Logging to a File` carries the rotation and the
-  environment variables with them, and the new section links to it.
+- **`## Usage Examples` is gone** - every snippet lives in its toolkit's README,
+  the chat ones in `chat_manager/README.md`; the `\question` and the timeout are
+  in `docs/hitl.md`, and `## Running the agent` replaces the examples.
 
 ## [1.1.0] - 2026-12-22
 
