@@ -319,6 +319,15 @@ class TuiState:
 
         # Markdown Document Viewer state
         self.markdown_content: str = ""
+        #: Whether the document the pane shows is the **answer of a
+        #: run**, and the answer is complete.  The two facts are one:
+        #: ``set_markdown_content`` receives them together, and the
+        #: application cannot write the document without saying which
+        #: of the two it is.  An artifact is written only over a
+        #: document this flag calls an answer -- a command's output
+        #: (``\\stats``, ``\\help``) is not the answer of a run, and a
+        #: copy of it under the name of one would be a file that lies.
+        self.document_is_an_answer: bool = False
         self.spinner_frame: int = 0
         #: The number of lines the document pane shows.  The
         #: application sets it from the layout: the number is the one
@@ -640,6 +649,7 @@ class TuiState:
         """
         with self._lock:
             self.markdown_content = content
+            self.document_is_an_answer = answer_is_complete
             self.answer_is_writing = False
             if answer_is_complete:
                 self._go_to_the_end_of_the_answer()
@@ -664,6 +674,7 @@ class TuiState:
         """Clear document pane content."""
         with self._lock:
             self.markdown_content = ""
+            self.document_is_an_answer = False
             self.scroll_offset = 0
             self.document_scroll.hold_the_place()
 

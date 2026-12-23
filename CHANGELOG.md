@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **The key** — `Ctrl+A` saves the last answer to a file that outlives the
+  pane.
+- **The place** — `<project>/.torvalds/artifacts/` in a project,
+  `~/.torvalds/artifacts/` otherwise.
+- **The content** — the answer as shown, under a header naming session,
+  project, model and tokens.
+- **The refusals** — command output, a half-written answer and a cleared pane
+  write nothing; two presses, two files.
+
 ### Changed
 
 - **`README.md` 1,883 lines to 945** - the twenty-two sections are two tables,

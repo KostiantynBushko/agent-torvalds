@@ -25,6 +25,7 @@ panes of the sidebar out of the way when they are not needed.
 | **`Ctrl+T`** | Show or hide the *Agent Telemetry & State* pane | always |
 | **`Ctrl+R`** | Show or hide the *Processes Monitoring* pane | always |
 | **`Ctrl+P`** | Show or hide the *Workflow & Tool Progress* pane | always |
+| **`Ctrl+A`** | Save the answer of the last run as an artifact — a file on the disk | always |
 | **`Tab`** | Move the focus to the next pane | always |
 | **`Shift+Tab`** | Move the focus to the previous pane | always |
 | **`Esc`** | Give the focus back to the command bar | always |
@@ -50,9 +51,9 @@ never trapped in a pane — he scrolls the progress pane, he types a
 character, and he is at the command bar again, with the character in the
 buffer.
 
-**The chords are always live.**  `Ctrl+T`, `Ctrl+P`, `Tab`, `Shift+Tab`
-and `Esc` work while the operator is typing, because a chord carries no
-text and cannot eat what is being written.
+**The chords are always live.**  `Ctrl+T`, `Ctrl+P`, `Ctrl+A`, `Tab`,
+`Shift+Tab` and `Esc` work while the operator is typing, because a chord
+carries no text and cannot eat what is being written.
 
 **`\keys` shows the whole list**, with the bindings the operator has
 today.  It is a command of its own — it is *not* part of `\help`, which
@@ -321,6 +322,8 @@ changes nothing until a line is uncommented:
 # toggle_progress = "Ctrl+P"
 # Show or hide the *Processes Monitoring* pane.
 # toggle_process = "Ctrl+R"
+# Save the answer of the last run as an artifact.
+# artifact_save = "Ctrl+A"
 # Give the focus to the next pane.
 # focus_next = "Tab"
 # Give the focus to the previous pane.
@@ -1069,6 +1072,8 @@ pane would therefore **silence every message the TUI gives the operator**
 | `tests/test_tui_hotkeys.py` | the matcher, the routing, the priority over the input |
 | `tests/test_tui_pane_scroll.py` | the offset, the anchor, the clamping, the hidden pane |
 | `components/tui/process_view.py` | the pane of the processes of the agent |
+| `components/artifact.py` | the place, the name and the header of an artifact — no TUI in it |
+| `tests/test_tui_artifact.py` | the place, the content, the name, the refusals |
 | `tests/test_tui_process_view.py` | the two views of the bottom of the sidebar, and the content of the pane |
 
 **Changed**
@@ -1110,8 +1115,74 @@ def _hotkey_toggle_sidebar(self) -> None:
 The `\keys` screen, the footer hints and the tests of the registry pick it
 up by themselves.  **No other file changes.**
 
+### 14.1 The first hot-key that writes
+
+`Ctrl+A` — *A*rtifact — is the row and the method, and one thing more: it
+is the only hot-key whose action reaches the disk.  What it does **not**
+do is as much of the design as what it does.
+
+**What it writes.**  The document the pane showed, as it was on the
+screen — the report of the request included — under a header that names
+the session, the project, the model, the tokens and the prompt.  The
+prompt is the one part of the run that is in the history and not in the
+document, and the run has it in hand.
+
+**Where.**  The place follows the work:
+
+| The agent works | The artifact goes to |
+| :--- | :--- |
+| in a project | `<the root of the project>/.torvalds/artifacts/` |
+| on its own | `~/.torvalds/artifacts/` |
+
+The first keeps the artifact beside the code it is about, in the
+directory the project already uses for what it produces inside a
+project.  The second is the convention the agent already follows for
+its own files.  The directory is **created on the first press**: the
+operator pressed a key, not a path, and the rule that protects a typed
+path — `write_export` does not create a directory — does not apply to a
+default one.
+
+**The name** is `<date>-<time>-<a word of the prompt>.md`.  Two presses
+are two files: a name that is taken gains `-2`, `-3`, because an
+artifact the operator asked for is never the one he lost.
+
+**When it refuses.**  The key is meant for the moment the run is over,
+and it is harmless at every other one:
+
+* an answer that is still being written is not an artifact — the press
+  is refused, and says why;
+* a document that is not the answer of a run — `\stats`, `\help`, a
+  cleared pane — writes nothing.  The output of a command is not the
+  answer of a run, and a file carrying it under that name would be a
+  file that lies.
+
+The flag that tells the two apart is set by the one call that writes the
+document — `set_markdown_content(..., answer_is_complete=True)` — so the
+pane and the flag cannot disagree.
+
+**A file that cannot be written** is a notification and never a
+traceback: the rule the configuration file, the state file and the pane
+state all already follow.
+
 ## 15. The tests
 
+* `tests/test_tui_artifact.py` — **`Ctrl+A`**
+  * a run in a project writes at the root of that project, under
+    `.torvalds/artifacts/`, and a run on its own writes under the home
+    of the machine (§14.1);
+  * the directory is created on the first press, and the notice names
+    the place;
+  * the body is the document of the pane, byte for byte;
+  * the header names the session, the project, the prompt and the
+    tokens — and says `none` / `not measured` where the run has none;
+  * the name carries the date, the time and a word of the prompt, and a
+    prompt of punctuation still names the file;
+  * **two presses are two files**, and the names do not collide;
+  * a document that is not an answer writes nothing, and says so; so
+    does an answer that is still being written, and a cleared pane;
+  * a directory that cannot be written is a warning, and the TUI keeps
+    running;
+  * the chord is live while the operator is typing and keeps the text.
 * `tests/test_tui_hotkeys.py`
   * **the settings of the file and the actions of the registry agree** —
     one for one, and a setting without an action is a failure (§11.9);
