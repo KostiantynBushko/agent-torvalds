@@ -1125,7 +1125,7 @@ pane would therefore **silence every message the TUI gives the operator**
 | `tests/test_tui_hotkeys.py` | the matcher, the routing, the priority over the input |
 | `tests/test_tui_pane_scroll.py` | the offset, the anchor, the clamping, the hidden pane |
 | `components/tui/process_view.py` | the pane of the processes of the agent |
-| `components/artifact.py` | the place, the name and the header of an artifact — no TUI in it |
+| `components/artifact.py` | the place, the name, the header and the two sections of an artifact — no pane in it |
 | `tests/test_tui_artifact.py` | the place, the content, the name, the refusals |
 | `tests/test_tui_process_view.py` | the two views of the bottom of the sidebar, and the content of the pane |
 
@@ -1174,11 +1174,41 @@ up by themselves.  **No other file changes.**
 is the only hot-key whose action reaches the disk.  What it does **not**
 do is as much of the design as what it does.
 
-**What it writes.**  The document the pane showed, as it was on the
-screen — the report of the request included — under a header that names
-the session, the project, the model, the tokens and the prompt.  The
-prompt is the one part of the run that is in the history and not in the
-document, and the run has it in hand.
+**What it writes.**  The run, in two sections under a header that names
+the session, the project, the model and the tokens:
+
+```
+## Operator Request      the words of the operator, quoted
+## Agent Response        the exchange of the run, a rule, and the answer
+```
+
+**The two sections are unnumbered**, because an artifact is a part of a
+transcript and not a document of its own.  The join is
+
+```bash
+cat artifact1 artifact2 > chat.md
+```
+
+and a number in a heading would make somebody — the operator, typing it
+again — own the join.  Unnumbered, two artifacts concatenated read as
+**one conversation, in order**: the request of the second run appears
+after the answer of the first.
+
+**The exchange** — the questions the agent asked and the answers the
+operator gave — is drawn inside `## Agent Response`, above the answer,
+in the order it happened.  The pane draws it in the same place, for the
+same reason: the question and the answer are what the answer answers,
+and the answer is the last thing the run produced.  A `password` answer
+is `••••••` in the file as it is in the pane, because the mask is the
+rule of the record and the artifact prints the record without looking
+behind it.
+
+The body of the response is the document the pane showed, as it was on
+the screen — the report of the request included — and never a
+re-rendering of it.  The request is **not** in the header: it was, until
+the run grew a transcript and `RunTranscript` became the one place the
+run keeps its words.  The sections are rendered from that record — pure
+data, no TUI, no asyncio — so the file and the pane cannot drift apart.
 
 **Where.**  The place follows the work:
 
@@ -1226,8 +1256,17 @@ state all already follow.
   * the directory is created on the first press, and the notice names
     the place;
   * the body is the document of the pane, byte for byte;
-  * the header names the session, the project, the prompt and the
+  * the header names the session, the project, the model and the
     tokens — and says `none` / `not measured` where the run has none;
+  * the file is two **unnumbered** sections, rendered from the record of
+    the run: the request in the first, the exchange and the answer in
+    the second, in the order they happened;
+  * the prompt is in the file **once**, in its own section and not in
+    the header, and a run that asked nothing has no request section;
+  * a `password` answer is `••••••` in the file, and the password is
+    not in it;
+  * **two artifacts concatenated** read as one conversation: the answer
+    of the first run comes before the request of the second;
   * the name carries the date, the time and a word of the prompt, and a
     prompt of punctuation still names the file;
   * **two presses are two files**, and the names do not collide;

@@ -6,13 +6,30 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- **The artifact says the run, not only its answer** — `Ctrl+A` writes two
+  **unnumbered** sections: `## Operator Request` carries the words of the
+  operator, and `## Agent Response` carries the exchange of the run — the
+  questions the agent asked and the answers the operator gave, in the order
+  they happened — then a rule, then the answer the pane showed.  The request
+  left the identity header, which names only the session, the project, the
+  model and the tokens: it was in the header because the header was the one
+  place the run had it, and the run keeps it as a turn of `RunTranscript`
+  since #161.  The sections are rendered **from that record** — pure data, no
+  TUI, no asyncio — so the file and the pane cannot drift apart, and a
+  `password` answer is `••••••` in both, because the mask lives in the seam
+  that records the answer and this change does not move it.  The headings are
+  unnumbered on purpose: the join is `cat artifact1 artifact2 > chat.md`, and
+  a number in a heading would make the operator own the join — unnumbered,
+  two artifacts read as one conversation in order, the request of the second
+  run after the answer of the first (#162).
+
 - **The request** — the question of the run is the first block of the
   document pane, above the first paragraph of the answer, and it is scrolled
   with the answer: `Home` brings it back, and a long request is wrapped whole
   rather than truncated.  It is not part of the document the state carries,
-  so the artifact of `Ctrl+A` carries it once, in its own section, when the
-  second half of #159 lands.  The pane no longer says `### Current Query`
-  over an empty document — the block replaces it.
+  so the artifact of `Ctrl+A` carries it once, in its own section.  The pane
+  no longer says `### Current Query` over an empty document — the block
+  replaces it.
 - **The transcript** — a run reads as what it was: operator request → agent
   question → operator answer → agent response, per run and not per session
   (the operator, 2026-12-23).  The question names the kind of answer and the

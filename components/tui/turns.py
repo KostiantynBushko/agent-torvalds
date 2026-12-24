@@ -265,6 +265,23 @@ class RunTranscript:
         """
         return bool(self.turns)
 
+    @property
+    def request(self) -> str:
+        """The words of the operator that started the run.
+
+        The request is the first beat of the record.  The pane and the
+        artifact both read it from here rather than from a copy of the
+        query kept beside the record: one source, and a file that
+        cannot disagree with the screen.
+
+        Returns:
+            The request, or empty when the run asked nothing.
+        """
+        for turn in self.turns:
+            if turn.kind == TURN_REQUEST:
+                return turn.text
+        return ""
+
     def questions(self) -> List[Turn]:
         """The questions of the run, in the order they were asked.
 

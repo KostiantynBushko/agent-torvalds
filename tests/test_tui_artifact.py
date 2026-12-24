@@ -9,9 +9,11 @@ promises and the three it refuses:
   a run on its own is written under ``~/.torvalds/artifacts/``.  The
   directory is created on the first press, because the operator pressed
   a key and not a path;
-* **the content** -- the body is the document the pane showed, exactly,
-  and the header names the session, the project and the prompt that
-  produced it;
+* **the content** -- the file is two unnumbered sections under a header:
+  `## Operator Request` carries the words of the operator, `## Agent
+  Response` carries the exchange of the run and then the document the
+  pane showed, exactly; the header names the session, the project, the
+  model and the tokens, and **not** the prompt;
 * **the name** -- the date, the time and a word of the prompt, and two
   presses are two files;
 * **the refusals** -- a document that is not the answer of a run, and
@@ -41,6 +43,7 @@ sys.path.insert(0, str(ROOT))
 from components import artifact  # noqa: E402
 from components.tui import hotkeys  # noqa: E402
 from components.tui.state_bridge import TuiState  # noqa: E402
+from components.tui.turns import RunTranscript  # noqa: E402
 
 ANSWER = "The pane follows the end of the answer while it is written."
 PROMPT = "How does the document pane scroll?"
@@ -202,7 +205,8 @@ class TestTheContent(ATemporaryPlace):
             "the body is not the document of the pane, byte for byte",
         )
 
-    def test_the_header_names_the_session_the_project_and_the_prompt(self):
+    def test_the_header_names_the_session_the_project_and_the_model(self):
+        """The identity table says which run the file is of."""
         an_answer(self.app)
 
         self.app._hotkey_artifact_save()
@@ -210,11 +214,27 @@ class TestTheContent(ATemporaryPlace):
         text = self.written()
         self.assertIn("| Session | the-session |", text)
         self.assertIn("| Project | the-project |", text)
-        self.assertIn(PROMPT, text, "the prompt is not in the header")
+        self.assertIn("| Model | the-model |", text)
+
+    def test_the_header_no_longer_carries_the_prompt(self):
+        """The request is a section of its own, and it is in the file once."""
+        an_answer(self.app)
+
+        self.app._hotkey_artifact_save()
+
+        text = self.written()
+        self.assertEqual(
+            text.count(PROMPT), 1, "the request is in the file twice"
+        )
+        header = text.split(artifact.REQUEST_SECTION)[0]
+        self.assertNotIn(PROMPT, header, "the prompt is still in the header")
 
     def test_the_header_says_none_when_the_run_has_none(self):
         """A header that says nothing is a header that hides the run."""
-        text = artifact.render_artifact(ANSWER, prompt=PROMPT)
+        transcript = RunTranscript()
+        transcript.begin(PROMPT)
+
+        text = artifact.render_artifact(ANSWER, transcript)
 
         self.assertIn("| Session | none |", text)
         self.assertIn("| Project | none |", text)
@@ -222,7 +242,10 @@ class TestTheContent(ATemporaryPlace):
 
     def test_the_prompt_is_quoted_line_by_line(self):
         """A second line of a prompt that is not quoted is the answer."""
-        text = artifact.render_header(prompt="first\nsecond")
+        transcript = RunTranscript()
+        transcript.begin("first\nsecond")
+
+        text = artifact.render_request(transcript)
 
         self.assertIn("> first\n> second", text)
 
@@ -238,6 +261,113 @@ class TestTheContent(ATemporaryPlace):
 
         self.assertIn("| Tokens | 1,500 (prompt 1,000, completion 500) |",
                       self.written())
+
+
+# ---------------------------------------------------------------------------
+# The sections
+# ---------------------------------------------------------------------------
+
+class TestTheSections(unittest.TestCase):
+    """The two sections of the file, and the join of two of them."""
+
+    def a_transcript(self, prompt: str = PROMPT) -> RunTranscript:
+        """The record of a run that asked ``prompt``."""
+        transcript = RunTranscript()
+        transcript.begin(prompt)
+        return transcript
+
+    def test_the_two_sections_are_unnumbered(self):
+        """A number in a heading makes somebody own the join."""
+        text = artifact.render_artifact(ANSWER, self.a_transcript())
+
+        self.assertIn(artifact.REQUEST_SECTION, text)
+        self.assertIn(artifact.RESPONSE_SECTION, text)
+        self.assertNotRegex(
+            text, r"##\s*\d",
+            "a section of the file carries a number",
+        )
+
+    def test_the_sections_come_in_the_order_of_the_run(self):
+        """Request, then the exchange, then the answer."""
+        text = artifact.render_artifact(ANSWER, self.a_transcript())
+
+        self.assertLess(text.index(artifact.REQUEST_SECTION), text.index(PROMPT))
+        self.assertLess(text.index(PROMPT), text.index(artifact.RESPONSE_SECTION))
+        self.assertLess(text.index(artifact.RESPONSE_SECTION), text.index(ANSWER))
+
+    def test_a_run_that_asked_nothing_has_no_request_section(self):
+        """A heading with nothing under it is a section of silence."""
+        text = artifact.render_artifact(ANSWER, self.a_transcript(""))
+
+        self.assertNotIn(artifact.REQUEST_SECTION, text)
+        self.assertIn(artifact.RESPONSE_SECTION, text)
+        self.assertIn(ANSWER, text)
+
+    def test_the_exchange_of_the_run_is_in_the_response(self):
+        """The question and the answer are what the answer answers."""
+        transcript = self.a_transcript()
+        transcript.asked(
+            "Should I install nginx first?", input_type="yesno", default="yes"
+        )
+        transcript.answered("yes", was_timeout=True)
+
+        text = artifact.render_artifact(ANSWER, transcript)
+
+        response = text.split(artifact.RESPONSE_SECTION)[1]
+        self.assertIn("Should I install nginx first?", response)
+        self.assertIn("the default was taken", response)
+        self.assertLess(
+            response.index("Should I install nginx first?"),
+            response.index(ANSWER),
+            "the exchange is drawn below the answer it produced",
+        )
+
+    def test_a_password_answer_stays_masked_in_the_file(self):
+        """The mask is the rule of the record, and the file does not undo it."""
+        transcript = self.a_transcript()
+        transcript.asked("The root password?", input_type="password")
+        transcript.answered("hunter2")
+
+        text = artifact.render_artifact(ANSWER, transcript)
+
+        self.assertIn("\u2022\u2022\u2022\u2022\u2022\u2022", text)
+        self.assertNotIn("hunter2", text)
+
+    def test_two_artifacts_concatenated_read_as_one_conversation(self):
+        """The join is ``cat artifact1 artifact2 > chat.md``, in order."""
+        first = self.a_transcript("How does the document pane scroll?")
+        second = self.a_transcript("And what does Ctrl+A write?")
+
+        chat = artifact.render_artifact(
+            "The pane follows the end of the answer.",
+            first,
+            session="the-session",
+            when=1766400000,
+        ) + artifact.render_artifact(
+            "It writes the run, in two sections.",
+            second,
+            session="the-session",
+            when=1766400060,
+        )
+
+        answer_of_the_first = chat.index("The pane follows the end of the answer.")
+        request_of_the_second = chat.index("And what does Ctrl+A write?")
+        answer_of_the_second = chat.index("It writes the run, in two sections.")
+
+        self.assertLess(
+            chat.index("How does the document pane scroll?"),
+            answer_of_the_first,
+        )
+        self.assertLess(
+            answer_of_the_first,
+            request_of_the_second,
+            "the request of the second run does not follow the first answer",
+        )
+        self.assertLess(request_of_the_second, answer_of_the_second)
+        self.assertEqual(
+            chat.count(artifact.REQUEST_SECTION), 2,
+            "the second run did not bring a request of its own",
+        )
 
 
 # ---------------------------------------------------------------------------
