@@ -23,6 +23,15 @@ All notable changes to this project are documented in this file.
   where scrolling cannot take it — a question is capped by `hitl_question`,
   a request is not, so the request stays in the document where it can be
   whole.
+- **The artifact follows the project** — `Ctrl+A` wrote into
+  `~/.torvalds/artifacts/` while the agent was working in a project.  The TUI
+  took the project path from the first entry of `list_projects()`, whose
+  payload carries no `path` at all: the path was always empty, and an empty
+  path means the home directory of the machine.  The path is now the root the
+  agent runs in — `--project-path`, or the current directory — and it is set
+  whether or not the registry can be read, because a place that depends on a
+  lookup that may fail is a place that falls back to the home directory
+  without saying so (the operator, 2026-12-23).
 
 - **The key** — `Ctrl+A` saves the last answer to a file that outlives the
   pane.
