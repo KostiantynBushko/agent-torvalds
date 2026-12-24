@@ -343,6 +343,9 @@ from components.tui import (
     is_project_command,
     handle_project_command_markdown,
 )
+from components.tui.project_context import (
+    project_context as tui_project_context,
+)
 from components.tui.terminal_size import build_console
 from components.mikrotik_commands import (
     handle_mikrotik_command,
@@ -1998,20 +2001,24 @@ async def main():
     tui_state.hitl_timeout = hitl_timeout
     tui_state.hitl_default_answer = hitl_default_answer
 
-    # Populate the project context in the TUI state
+    # Populate the project context in the TUI state.
+    #
+    # The **path** is the root the agent runs in, and it does not come
+    # from the registry: ``list_projects`` carries no path in its payload,
+    # and the first entry of a registry is not the project the operator is
+    # in.  Without a path, ``Ctrl+A`` wrote the artifact into the home
+    # directory of the machine while the agent worked in a project -- the
+    # operator reported it on 2026-12-23 (#159).
     try:
         from project_manager.agent_project_manager_toolkit import list_projects
 
         projects_payload = json.loads(list_projects("."))
-        project_entries = projects_payload.get("projects", []) or []
-        tui_state.update_project_context(
-            project_name=project_entries[0].get("name", "") if project_entries else "",
-            project_type=project_entries[0].get("type", "") if project_entries else "",
-            project_path=project_entries[0].get("path", "") if project_entries else "",
-            registered_projects=[p.get("name", "") for p in project_entries],
-        )
     except Exception:
-        pass
+        projects_payload = {}
+
+    tui_state.update_project_context(
+        **tui_project_context(project_root, projects_payload)
+    )
 
     # Populate the active chat session in the TUI state
     try:

@@ -6,6 +6,33 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- **The request** — the question of the run is the first block of the
+  document pane, above the first paragraph of the answer, and it is scrolled
+  with the answer: `Home` brings it back, and a long request is wrapped whole
+  rather than truncated.  It is not part of the document the state carries,
+  so the artifact of `Ctrl+A` carries it once, in its own section, when the
+  second half of #159 lands.  The pane no longer says `### Current Query`
+  over an empty document — the block replaces it.
+- **The transcript** — a run reads as what it was: operator request → agent
+  question → operator answer → agent response, per run and not per session
+  (the operator, 2026-12-23).  The question names the kind of answer and the
+  default; an answer that was not typed is marked `the default was taken` and
+  carries the default itself, because *"the default answer must be written
+  into view as well"*; a password answer is masked and never stored.  The
+  question that waits for the operator is drawn in the title of the pane,
+  where scrolling cannot take it — a question is capped by `hitl_question`,
+  a request is not, so the request stays in the document where it can be
+  whole.
+- **The artifact follows the project** — `Ctrl+A` wrote into
+  `~/.torvalds/artifacts/` while the agent was working in a project.  The TUI
+  took the project path from the first entry of `list_projects()`, whose
+  payload carries no `path` at all: the path was always empty, and an empty
+  path means the home directory of the machine.  The path is now the root the
+  agent runs in — `--project-path`, or the current directory — and it is set
+  whether or not the registry can be read, because a place that depends on a
+  lookup that may fail is a place that falls back to the home directory
+  without saying so (the operator, 2026-12-23).
+
 - **The key** — `Ctrl+A` saves the last answer to a file that outlives the
   pane.
 - **The place** — `<project>/.torvalds/artifacts/` in a project,
