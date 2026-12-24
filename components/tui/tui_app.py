@@ -668,7 +668,11 @@ class TuiApp:
         try:
             path = artifact.save_artifact(
                 state.markdown_content,
-                prompt=state.current_query,
+                # The record of the run is the source of the words: the
+                # request the operator typed and the exchange he had
+                # with the agent.  A second copy of the prompt here is a
+                # copy that can disagree with the pane.
+                transcript=state.transcript,
                 session=state.chat_session_name,
                 project=state.active_project,
                 project_path=state.project_path,

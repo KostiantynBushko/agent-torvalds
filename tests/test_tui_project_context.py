@@ -34,6 +34,7 @@ sys.path.insert(0, str(ROOT))
 from components import artifact  # noqa: E402
 from components.tui.project_context import project_context  # noqa: E402
 from components.tui.state_bridge import TuiState  # noqa: E402
+from components.tui.turns import RunTranscript  # noqa: E402
 
 #: The payload of ``list_projects`` as the tool really returns it: it has
 #: no ``path`` key, and that is the whole defect.
@@ -113,6 +114,13 @@ class TestThePathOfTheProject:
         assert context["project_path"] == "/work/the-project"
 
 
+def a_transcript(prompt: str) -> RunTranscript:
+    """The record of a run that asked ``prompt``."""
+    transcript = RunTranscript()
+    transcript.begin(prompt)
+    return transcript
+
+
 class TestTheArtifactFollowsTheProject:
     """The chain from the state to the file on the disk."""
 
@@ -132,7 +140,7 @@ class TestTheArtifactFollowsTheProject:
 
         path = artifact.save_artifact(
             "The answer of the run.",
-            prompt="install the package",
+            a_transcript("install the package"),
             project_path=state.project_path,
             home=home,
         )
@@ -155,7 +163,7 @@ class TestTheArtifactFollowsTheProject:
 
         path = artifact.save_artifact(
             "The answer of the run.",
-            prompt="install the package",
+            a_transcript("install the package"),
             project_path=state.project_path,
             home=home,
         )

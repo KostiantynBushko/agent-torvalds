@@ -5,12 +5,18 @@ The document pane carries **one** document, and the next command
 replaces it: ``\\stats``, ``\\help``, the next answer.  An artifact is
 the answer of the last run written to a file, so that it outlives the
 pane.  This module is the whole of that rule that is not the TUI: it
-takes a document, a header and a directory, and it returns a path.
+takes a document, the record of the run and a directory, and it returns
+a path.
 
-**It knows nothing about the TUI.**  No pane, no focus, no hot-key, no
-notification -- the application decides *whether* a document may be
-written, and this module decides *where* and *how*.  The tests of the
-one do not need the other.
+**It knows nothing about the TUI but the record of the run.**  No pane,
+no focus, no hot-key, no notification -- the application decides
+*whether* a document may be written, and this module decides *where*
+and *how*.  The one thing it shares with the pane is
+:class:`components.tui.turns.RunTranscript`: pure data, no asyncio, no
+layout, and the single source of the request and of the exchange the
+sections are rendered from -- so the file and the screen cannot say
+different things about the same run.  The tests of the one do not need
+the other.
 
 The place
 ---------
@@ -50,11 +56,58 @@ one he lost.
 The content
 -----------
 
-The header says which run the file is of, and then the document follows
-**exactly as the pane showed it** -- the report of the request
-included.  The prompt is the one thing that is in the history and not
-in the document, and the run has it in hand; it goes into the header,
-as the question the answer answers.
+The file is the run in two sections under one header::
+
+    # The answer of the run -- the stamp of the run
+
+    | Session | the-session |
+    | Project | the-project |
+    | Model   | the-model   |
+    | Tokens  | 1,500 (prompt 1,000, completion 500) |
+
+    ---
+
+    ## Operator Request
+
+    > How does the document pane scroll?
+
+    ## Agent Response
+
+    **Agent question** · yes/no · default: yes
+
+    Should I install it first?
+
+    **Your answer**
+
+    yes
+
+    ---
+
+    The pane follows the end of the answer while it is written.
+
+**The two sections are unnumbered.**  An artifact is a part of a
+transcript, not a document of its own: the join is
+``cat artifact1 artifact2 > chat.md``, and a number in a heading would
+make somebody -- the operator, typing it again -- own the join.
+Unnumbered, two files read as one conversation, in order, with the
+request of the second run after the answer of the first.
+
+**The request is not in the header.**  It used to be, because until the
+run grew a transcript the header was the one place the run had the
+words of the operator.  The run has them now as a turn of
+:class:`components.tui.turns.RunTranscript`, and that record is the
+single source: the sections are rendered from it and not from a second
+copy of the words, so the pane and the file cannot drift apart.
+
+**The exchange sits inside ``## Agent Response``**, in the order it
+happened, above the answer -- the pane draws it in the same place, for
+the same reason: the question and the answer are what the answer
+answers, and the answer is the last thing the run produced.  This
+module prints the beats as the record keeps them, and it does not look
+behind the mask of a ``password`` answer.
+
+The body is the document **exactly as the pane showed it** -- the
+report of the request included -- and never a re-rendering of it.
 """
 
 from __future__ import annotations
@@ -65,6 +118,8 @@ import time
 import unicodedata
 from pathlib import Path
 from typing import Any, Optional
+
+from components.tui.turns import TURN_REQUEST, RunTranscript
 
 #: The directory a project keeps its own state in, at its root.
 STATE_DIRECTORY = ".torvalds"
@@ -83,6 +138,15 @@ SLUG_FALLBACK = "artifact"
 #: header that says ``0`` is a header that lies about a measurement
 #: nobody took.
 NOT_MEASURED = "not measured"
+
+#: The heading of the section that carries the words of the operator.
+#: Unnumbered on purpose: an artifact is a part of a transcript, and the
+#: join of two of them is ``cat``.
+REQUEST_SECTION = "## Operator Request"
+
+#: The heading of the section that carries the exchange of the run and
+#: the answer it produced.
+RESPONSE_SECTION = "## Agent Response"
 
 
 # ---------------------------------------------------------------------------
@@ -271,16 +335,20 @@ def render_header(
     project: str = "",
     model: str = "",
     tokens: str = "",
-    prompt: str = "",
     when: Optional[float] = None,
 ) -> str:
     """The header of an artifact -- which run the file is of.
 
     The header answers the question a file found in a directory asks:
     *what is this, and where did it come from?*  It names the session,
-    the project, the model and the cost, and it carries the prompt --
-    the one part of the run that the document of the pane does not
-    show, because the document is the answer.
+    the project, the model and the cost, and nothing else.
+
+    The prompt is **not** in it.  It was, until the run grew a
+    transcript: the header was the one place the run had the words of
+    the operator, and keeping them there was the only way to keep them.
+    The run has them now as a turn of the record, and the request is a
+    section of its own (:func:`render_request`) -- one place, and the
+    record is its source.
 
     Args:
         session: The name of the session of the run.
@@ -288,12 +356,11 @@ def render_header(
         model: The model of the run, or empty.
         tokens: The tokens of the run, as :func:`tokens_of` renders
             them.
-        prompt: The prompt that produced the answer.
         when: The moment of the run.  The current moment by default.
 
     Returns:
         The header, ending with the rule that separates it from the
-        answer.
+        sections of the run.
     """
     moment = time.localtime(when) if when is not None else time.localtime()
     stamp = time.strftime("%Y-%m-%d %H:%M", moment)
@@ -306,39 +373,149 @@ def render_header(
     ]
 
     lines = [
-        f"# The answer of the run — {stamp}",
+        f"# The answer of the run \u2014 {stamp}",
         "",
         "| | |",
         "| :--- | :--- |",
     ]
     lines.extend(f"| {name} | {value} |" for name, value in rows)
-
-    if prompt:
-        lines.extend(["", _quote(prompt)])
-
     lines.extend(["", "---"])
     return "\n".join(lines)
 
 
+def request_of(transcript: Optional[RunTranscript]) -> str:
+    """The request of the run, as the record carries it.
+
+    Args:
+        transcript: The record of the run, or None.
+
+    Returns:
+        The words of the operator, or empty when the run asked nothing.
+    """
+    if transcript is None:
+        return ""
+    return transcript.request
+
+
+def render_request(transcript: Optional[RunTranscript]) -> str:
+    """The section of the operator's words -- ``## Operator Request``.
+
+    The words are **quoted**, line by line.  A request of several lines
+    that is not quoted reads as the beginning of the answer, and a
+    request may carry any text at all: a line of it that starts with
+    ``#`` is a line of the operator's request, not a heading of the file.
+
+    A run that asked nothing -- an empty line was sent -- has no
+    section: a heading with nothing under it is a section of silence,
+    and the file says what happened by not having it.
+
+    Args:
+        transcript: The record of the run, or None.
+
+    Returns:
+        The section, or empty when the run asked nothing.
+    """
+    request = request_of(transcript)
+    if not request:
+        return ""
+    return f"{REQUEST_SECTION}\n\n{_quote(request)}"
+
+
+def render_exchange(transcript: Optional[RunTranscript]) -> str:
+    """The questions of the agent and the answers of the operator.
+
+    The beats are the beats of the record, in the order they happened,
+    and they are printed as the record keeps them: the name of a beat
+    carries the kind of answer and the default, an answer that was not
+    typed says so, and a ``password`` is already masked by the seam that
+    records it (:meth:`components.tui.turns.RunTranscript.answered`).
+    This module does not look behind the mask.
+
+    Args:
+        transcript: The record of the run, or None.
+
+    Returns:
+        The blocks of the exchange, separated by an empty line, or empty
+        when the agent asked nothing.
+    """
+    if transcript is None:
+        return ""
+
+    blocks = []
+    for turn in transcript:
+        if turn.kind == TURN_REQUEST:
+            # The request has a section of its own, and this is not it.
+            continue
+        spoken = (turn.text or "").strip() or "\u2014"
+        blocks.append(f"**{turn.label}**\n\n{spoken}")
+    return "\n\n".join(blocks)
+
+
+def render_sections(
+    document: str,
+    transcript: Optional[RunTranscript] = None,
+) -> str:
+    """The two sections of the file, unnumbered, in the order of the run.
+
+    ``## Operator Request`` says what was asked; ``## Agent Response``
+    says what happened and what came of it -- the exchange of the run, a
+    rule, and then the answer the pane showed.
+
+    The headings carry **no number**.  An artifact is a part of a
+    transcript and not a document of its own: the join is
+    ``cat artifact1 artifact2 > chat.md``, and a number in a heading
+    would make somebody -- the operator, typing it again -- own the
+    join.
+
+    Args:
+        document: The document of the pane -- the answer.
+        transcript: The record of the run, or None.
+
+    Returns:
+        The sections, ending with a newline.
+    """
+    request = render_request(transcript)
+    exchange = render_exchange(transcript)
+    answer = (document or "").strip("\n")
+
+    response = [RESPONSE_SECTION]
+    if exchange:
+        response.append(exchange)
+    if answer:
+        if exchange:
+            # The same rule the pane draws: what is above it is the
+            # words of the run, and what is below it is the answer.
+            response.append("---")
+        response.append(answer)
+
+    sections = [request] if request else []
+    sections.append("\n\n".join(response))
+    return "\n\n".join(sections) + "\n"
+
+
 def render_artifact(
     document: str,
-    prompt: str = "",
+    transcript: Optional[RunTranscript] = None,
     session: str = "",
     project: str = "",
     model: str = "",
     tokens: str = "",
     when: Optional[float] = None,
 ) -> str:
-    """The whole file -- the header, and the document the pane showed.
+    """The whole file -- the header, and the sections of the run.
 
-    The body is the document **as it was on the screen**, and not a
+    The header names the run, and the sections say it: the request in
+    its own, and the answer with the exchange that produced it.  The
+    body is the document **as it was on the screen**, and not a
     re-rendering of the messages: it is what the operator saw and what
     he asked to keep.  The report of the request is part of it, because
     it was part of what he read.
 
     Args:
         document: The document of the pane.
-        prompt: The prompt that produced it.
+        transcript: The record of the run -- the request and the
+            exchange.  It is the single source of both, so that the file
+            and the pane cannot drift apart.
         session: The name of the session of the run.
         project: The name of the active project, or empty.
         model: The model of the run.
@@ -353,11 +530,9 @@ def render_artifact(
         project=project,
         model=model,
         tokens=tokens,
-        prompt=prompt,
         when=when,
     )
-    body = (document or "").rstrip("\n")
-    return f"{header}\n\n{body}\n"
+    return f"{header}\n\n{render_sections(document, transcript)}"
 
 
 # ---------------------------------------------------------------------------
@@ -400,7 +575,7 @@ def write_atomically(path: Path, text: str) -> int:
 
 def save_artifact(
     document: str,
-    prompt: str = "",
+    transcript: Optional[RunTranscript] = None,
     session: str = "",
     project: str = "",
     project_path: str = "",
@@ -416,7 +591,8 @@ def save_artifact(
 
     Args:
         document: The document of the pane.
-        prompt: The prompt that produced the answer.
+        transcript: The record of the run.  It carries the request --
+            the words that name the file and the section that says them.
         session: The name of the session of the run.
         project: The name of the active project, or empty.
         project_path: The root of the active project, or empty.  It
@@ -441,7 +617,7 @@ def save_artifact(
     directory = artifacts_directory(project_path, home=home)
     text = render_artifact(
         document,
-        prompt=prompt,
+        transcript=transcript,
         session=session,
         project=project,
         model=model,
@@ -450,6 +626,9 @@ def save_artifact(
     )
 
     directory.mkdir(parents=True, exist_ok=True)
-    path = unique_path(directory, artifact_filename(prompt, moment))
+    path = unique_path(
+        directory,
+        artifact_filename(request_of(transcript), moment),
+    )
     write_atomically(path, text)
     return path
