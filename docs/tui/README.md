@@ -119,6 +119,44 @@ pane that carries it whole is a pane that carries nothing else.
 The home of the operator is hidden in every argument of every tool — the
 path is shown the way a shell writes it, as `~/notes/todo.md`.
 
+## The branch of the project
+
+The *Agent Telemetry & State* pane names the branch a change will land on,
+in the row that follows `Project` — the two are read together: which
+project, and which branch of it.
+
+| the project | the row |
+| :--- | :--- |
+| on a branch | `Branch  feat/agent-tui` |
+| a detached HEAD | `Branch  feaf0e3 (detached)` |
+| no repository | `Branch  not under version control` |
+| no project running | no row at all |
+
+A detached HEAD is still under version control, and the parenthetical says
+which kind of name the hash is — the way `Project  agent-torvalds (Python)`
+says which kind of project it is.
+
+**The value is read when the project is set, and not while the pane is
+drawn.**  The pane rebuilds its rows on every frame, and the answer changes a
+handful of times in a session: it is read at the load, and read again after a
+tool that can move the branch, because the agent can check a branch out
+itself during a run.
+
+A project that is not under version control **is given one at the load** — a
+repository appears, and the row names its branch.  It stops at `git init`: the
+first commit is the operator's decision.  A project inside a parent repository
+counts as under version control and is left alone; a repository nested inside
+a monorepo is the hazard this spares.  The pane itself never writes, and never
+runs `git` to draw itself.
+
+On a machine without `git` the branch is still named — it is read out of
+`.git/HEAD`, which is a file, not a command — and the status line carries the
+notice:
+
+```
+git not found on PATH: the branch is read from .git; initialising, status and commits are unavailable
+```
+
 ## The report of a request
 
 A run ends with the report of the request, in the document pane and under the

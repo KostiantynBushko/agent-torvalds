@@ -18,6 +18,7 @@ from rich.text import Text
 from components.tui.hotkeys import FOCUS_GAP, FOCUS_MARKER
 from components.tui.pane_scroll import PaneScroll
 from components.tui.state_bridge import TuiState
+from project_manager.git_status import NOT_UNDER_VERSION_CONTROL
 from components.tui.terminal_size import build_console
 
 
@@ -360,6 +361,22 @@ class TelemetryView:
             if state.project_type:
                 project_str = f"{project_str} ({state.project_type})"
             rows.append(("Project", project_str))
+
+            # 8a. The branch of that project (#164).
+            #
+            # It sits right after the project, because the two are read
+            # together: which project, and which branch of it.  With no
+            # project running there is no row at all - there is nothing
+            # to name a branch of, and the pane already prints nothing
+            # about a project it does not have.
+            #
+            # The value is read when the project is set, and not here:
+            # this method runs on every frame.  An empty value therefore
+            # means the read has not happened yet, and the row says what
+            # a reader that cannot answer says - it does not guess.
+            rows.append(
+                ("Branch", state.git_branch or NOT_UNDER_VERSION_CONTROL)
+            )
         elif state.registered_projects:
             rows.append(("Projects", f"{len(state.registered_projects)} registered"))
 

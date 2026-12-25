@@ -415,6 +415,37 @@ class TuiState:
         self.project_path: str = ""
         self.registered_projects: List[str] = []
 
+        # The branch of the active project, as the pane shows it (#164).
+        #
+        # It is read when the project is **set**, not when the pane is
+        # drawn: the pane rebuilds its rows on every frame, and a
+        # process per frame answers a question whose answer changes a
+        # handful of times in a session.  An empty string means no
+        # project is running - and then the pane has no row at all.
+        self.git_branch: str = ""
+
+        # What the status line has to say about version control - today
+        # only that ``git`` is not on the machine, in which case the
+        # branch was read from ``.git/HEAD``.
+        self.git_notice: str = ""
+
+        # The tools after which the branch is read again (#164): the
+        # agent can move the branch itself during a run, and a name the
+        # pane wrote down before the checkout is a name that was true an
+        # hour ago.  Everything else in a run leaves the branch alone,
+        # and costs no process.
+        self.BRANCH_MOVING_TOOLS = (
+            "git_branch_checkout",
+            "git_branch_create",
+            "git_branch_rename",
+            "git_branch_delete",
+            "git_checkout",
+            "git_init",
+            "git_merge",
+            "git_rebase",
+            "git_reset",
+        )
+
         # Chat history state (active chat session)
         self.chat_session_name: str = ""
         self.chat_session_type: str = ""
@@ -627,6 +658,12 @@ class TuiState:
                 self.task_stack.complete(record)
 
             self.total_tool_calls += 1
+            moves_the_branch = tool_name in self.BRANCH_MOVING_TOOLS
+
+        # The lock is released before the branch is read: the read runs
+        # a process, and the rest of the TUI must not wait for it.
+        if moves_the_branch and not is_error:
+            self.refresh_git_branch()
 
     def append_stream_token(self, token: str) -> None:
         """Append streaming LLM token to markdown content."""
@@ -903,12 +940,85 @@ class TuiState:
         project_path: str = "",
         registered_projects: Optional[List[str]] = None,
     ) -> None:
-        """Update the active project / workspace context."""
+        """Update the active project / workspace context.
+
+        The branch of the project is read here, and here only (#164):
+        the pane is a readout and does not run ``git`` to draw itself.
+        The read happens **after** the load of the project, so the
+        repository the load created is seen and not the one that was
+        there before it.
+
+        It happens **outside** the lock, because it runs a process, and
+        a process under the lock of the TUI state is a process the rest
+        of the TUI waits for.
+
+        Args:
+            project_name: The name of the active project.
+            project_type: The type of the project, as detected.
+            project_path: The root the agent runs in.
+            registered_projects: The names in the registry.
+        """
+        branch_info = self._read_branch_of(project_path)
+        if branch_info is not None and branch_info.error:
+            branch_info = None
+
         with self._lock:
             self.active_project = project_name
             self.project_type = project_type
             self.project_path = project_path
             self.registered_projects = list(registered_projects or [])
+            self.git_branch = branch_info.label if branch_info is not None else ""
+            self.git_notice = (
+                branch_info.notice
+                if branch_info is not None and not branch_info.git_available
+                else ""
+            )
+
+    def _read_branch_of(self, project_path: str):
+        """Read the branch of a project, outside the lock.
+
+        A read that runs a process under the lock of the state is a read
+        the rest of the TUI waits for, so it happens before the lock is
+        taken and its answer is stored afterwards.
+
+        Args:
+            project_path: The root of the project, or ``""``.
+
+        Returns:
+            A :class:`project_manager.git_status.GitBranchInfo`, or
+            ``None`` when the path is empty or the read itself failed -
+            in which case nothing is known, and nothing is guessed.
+        """
+        if not project_path:
+            return None
+        try:
+            # Imported here: the state of the TUI does not depend on the
+            # project manager at import time, only at this call.
+            from project_manager.git_status import read_branch
+
+            return read_branch(project_path)
+        except Exception as error:  # noqa: BLE001 - a readout never breaks the TUI
+            logger.warning(f"The branch of {project_path} was not read: {error}")
+            return None
+
+    def refresh_git_branch(self) -> None:
+        """Read the branch of the active project again.
+
+        Called after a tool that can move the branch (#164).  The last
+        name read stands when the new read does not answer: a failed
+        read must not replace a branch read a moment ago with something
+        that is not true.
+        """
+        with self._lock:
+            project_path = self.project_path
+
+        info = self._read_branch_of(project_path)
+        if info is None or info.error:
+            return
+
+        with self._lock:
+            self.git_branch = info.label
+            self.git_notice = info.notice
 
     def update_chat_session(
         self,
@@ -1178,12 +1288,19 @@ class TuiState:
             self.notification_expire = time.time() + duration
 
     def get_notification(self) -> Optional[str]:
-        """Get active notification message if not expired."""
+        """Get active notification message if not expired.
+
+        The notice of version control (#164) outlives a temporary
+        notification: a machine without ``git`` has none coming, and a
+        line that says so and then goes quiet says nothing.  A live
+        temporary notification keeps the line, and the persistent
+        notice is read once it is gone.
+        """
         with self._lock:
             if self.notification_message and time.time() < self.notification_expire:
                 return self.notification_message
             self.notification_message = None
-            return None
+            return self.git_notice or None
 
     def get_hitl_time_remaining(self) -> Optional[float]:
         """Calculate remaining time for active HITL prompt.
