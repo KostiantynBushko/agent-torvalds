@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- **The branch, in the telemetry pane** — the pane names the branch of the
+  project, after `Project`.  A detached HEAD is `feaf0e3 (detached)`; no
+  repository says `not under version control`; no project, no row.  It is
+  re-read after a tool that moves the branch, never per frame, and a project
+  without a repository is given one at the load (#164).
+
 - **The artifact says the run, not only its answer** — `Ctrl+A` writes two
   **unnumbered** sections: `## Operator Request` carries the words of the
   operator, and `## Agent Response` carries the exchange of the run — the

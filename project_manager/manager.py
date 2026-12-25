@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 from .scanner import ProjectScanner
 from .config import WorkspaceConfig
 from .skills_dir import SkillsDirResult, ensure_project_skills_dir
+from .git_status import ensure_repository
 from .types import (
     ConfigDict,
     ProjectDict,
@@ -243,6 +244,21 @@ class ProjectManager:
 
         if not project_path.is_dir():
             raise FileNotFoundError(f"Path is not a directory: {project_path}")
+
+        # A loaded project is under version control (#164).
+        #
+        # The row of the telemetry pane names the branch of the project,
+        # and a project with no repository behind it has no branch to
+        # name.  The repository is started here - at the load, where the
+        # operator asked for the project - and never by the pane.
+        #
+        # It stops at ``init``: the first commit is the operator's
+        # decision (``DEVELOPMENT_RULES.md``, rule 2), and a project
+        # inside a parent repository is left alone, because git's
+        # discovery already finds that one.
+        repository = ensure_repository(str(project_path))
+        if repository.created:
+            logger.info(f"Initialised a git repository in {project_path}")
 
         workspace_file = project_path / WorkspaceConfig.DEFAULT_CONFIG_FILENAME
 

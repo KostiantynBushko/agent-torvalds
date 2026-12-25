@@ -2009,6 +2009,26 @@ async def main():
     # in.  Without a path, ``Ctrl+A`` wrote the artifact into the home
     # directory of the machine while the agent worked in a project -- the
     # operator reported it on 2026-12-23 (#159).
+    # The project the agent runs in is under version control (#164).
+    #
+    # The telemetry pane names the branch of the project it runs, and a
+    # project with no repository has no branch to name.  The repository
+    # is started here - where the operator asked for the project, and
+    # before the branch is read - and never by the pane, which is a
+    # readout and does not write.  It stops at ``init``: the first
+    # commit needs the operator's approval for that action.
+    #
+    # A project inside a parent repository is left alone: git's
+    # discovery already finds that one, and a nested repository is not
+    # made inside a monorepo.
+    if project_root:
+        try:
+            from project_manager.git_status import ensure_repository
+
+            ensure_repository(str(project_root))
+        except Exception as error:
+            logger.warning(f"The repository of {project_root} was not started: {error}")
+
     try:
         from project_manager.agent_project_manager_toolkit import list_projects
 
