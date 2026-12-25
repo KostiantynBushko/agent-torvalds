@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- **The price of a `.deb`** — `investigate/debian-package/` measures what it
+  takes to install the agent with `apt`.  Nineteen of its thirty-two declared
+  dependencies are in the archive and thirteen are not, the framework among
+  them; carrying the closure costs 146 MiB packed.  The report recommends
+  `dh-virtualenv`, and says why the Policy-clean package is not a first step.
+
 - **The branch, in the telemetry pane** — the pane names the branch of the
   project, after `Project`.  A detached HEAD is `feaf0e3 (detached)`; no
   repository says `not under version control`; no project, no row.  It is
