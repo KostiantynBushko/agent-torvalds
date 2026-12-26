@@ -4,7 +4,7 @@ Tool Selection View for Torvalds Multi-Window Console.
 Provides a TUI-friendly wrapper around the interactive startup tool selection
 implemented in :mod:`agent_tool_selection`.
 
-The classic orchestrator (``agent-torvalds.py``) offers a ``--select`` flag
+The classic orchestrator (``agent-torvalds-cli.py``) offers a ``--select`` flag
 that groups every tool by category and asks the user which categories to load.
 The multi-window agent must offer the same capability, but it cannot use the
 plain ``input()`` based flow because the Rich ``Live`` display owns the

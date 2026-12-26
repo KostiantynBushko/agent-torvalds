@@ -2,7 +2,7 @@
 HITL Timeout Semantics — single source of truth.
 
 The Human-in-the-Loop path spans a lot of components: the orchestrators
-(``agent-torvalds.py`` / ``agent-torvalds-mw.py``), the timeout manager,
+(``agent-torvalds-cli.py`` / ``agent-torvalds.py``), the timeout manager,
 the console / whiptail input modules, the HITL event classes, the agent
 step and the multi-window TUI.  Every one of them needs to agree on what
 a timeout *means*, otherwise a value that is meant to be "wait forever"

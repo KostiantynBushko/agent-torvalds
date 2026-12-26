@@ -421,10 +421,10 @@ def _no_cache_writes(monkeypatch):
 
 
 def _load_orchestrator(monkeypatch):
-    """Load ``agent-torvalds.py``."""
-    monkeypatch.setattr(sys, "argv", ["agent-torvalds.py"])
+    """Load ``agent-torvalds-cli.py``."""
+    monkeypatch.setattr(sys, "argv", ["agent-torvalds-cli.py"])
     spec = importlib.util.spec_from_file_location(
-        "agent_torvalds_errors", ROOT / "agent-torvalds.py"
+        "agent_torvalds_errors", ROOT / "agent-torvalds-cli.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -501,10 +501,10 @@ def _logging_handlers_kept():
 
 
 def _load_multi_window_orchestrator():
-    """Load ``agent-torvalds-mw.py``."""
+    """Load ``agent-torvalds.py``."""
     with _logging_handlers_kept():
         spec = importlib.util.spec_from_file_location(
-            "agent_torvalds_mw_errors", ROOT / "agent-torvalds-mw.py"
+            "agent_torvalds_mw_errors", ROOT / "agent-torvalds.py"
         )
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
@@ -529,7 +529,7 @@ async def test_the_multi_window_chat_gets_a_message_and_not_a_traceback(monkeypa
 
 def test_the_chat_path_of_the_multi_window_holds_no_traceback():
     """The multi-window chat holds the message, not the frames."""
-    source = (ROOT / "agent-torvalds-mw.py").read_text(encoding="utf-8")
+    source = (ROOT / "agent-torvalds.py").read_text(encoding="utf-8")
 
     assert "traceback.format_exc()" not in source
     assert "describe(e, provider_of_the_llm" in source

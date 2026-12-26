@@ -28,7 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-ORCHESTRATORS = ("agent-torvalds.py", "agent-torvalds-mw.py")
+ORCHESTRATORS = ("agent-torvalds-cli.py", "agent-torvalds.py")
 
 #: The functions the compiler generates, which have no source the author
 #: wrote.  Python 3.14 gives every module an ``__annotate__`` function
@@ -177,10 +177,10 @@ class TestNoUndefinedGlobals(unittest.TestCase):
         self.assertGreater(checked, 0, f"{filename}: no function was checked")
 
     def test_the_classic_orchestrator(self):
-        self._check("agent-torvalds.py")
+        self._check("agent-torvalds-cli.py")
 
     def test_the_multi_window_orchestrator(self):
-        self._check("agent-torvalds-mw.py")
+        self._check("agent-torvalds.py")
 
     def test_the_file_logging_names_reach_the_multi_window_repl(self):
         """The classic REPL of the multi-window agent must know the config.
@@ -188,7 +188,7 @@ class TestNoUndefinedGlobals(unittest.TestCase):
         The REPL announces the log file, and the name it reads must be a
         **parameter** of it — not a global that only the TUI path defines.
         """
-        module = _load("undefined_globals_mw_repl", ROOT / "agent-torvalds-mw.py")
+        module = _load("undefined_globals_mw_repl", ROOT / "agent-torvalds.py")
         signature = inspect.signature(module.run_classic_repl)
         self.assertIn("file_config", signature.parameters)
 

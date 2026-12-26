@@ -602,7 +602,7 @@ class TestTheFileTheAgentCreatesForItself(TempDirCase):
         home = self.tmp / "home"
         script = (
             "import importlib.util, sys\n"
-            f"spec = importlib.util.spec_from_file_location('agent', {str(ROOT / 'agent-torvalds.py')!r})\n"
+            f"spec = importlib.util.spec_from_file_location('agent', {str(ROOT / 'agent-torvalds-cli.py')!r})\n"
             "module = importlib.util.module_from_spec(spec)\n"
             "sys.modules['agent'] = module\n"
             "spec.loader.exec_module(module)\n"
@@ -626,7 +626,7 @@ class TestTheFileTheAgentCreatesForItself(TempDirCase):
 
     def test_both_orchestrators_create_the_file_at_the_startup(self):
         """The wiring, pinned on the source — the way the repo pins it."""
-        for filename in ("agent-torvalds.py", "agent-torvalds-mw.py"):
+        for filename in ("agent-torvalds-cli.py", "agent-torvalds.py"):
             source = (ROOT / filename).read_text(encoding="utf-8")
             self.assertIn("config.ensure_default()", source, filename)
 
@@ -853,7 +853,7 @@ class TestTheConfigCommand(TempDirCase):
 
     def test_the_wiring_is_in_both_orchestrators(self):
         """The argument has to reach the command."""
-        for filename in ("agent-torvalds.py", "agent-torvalds-mw.py"):
+        for filename in ("agent-torvalds-cli.py", "agent-torvalds.py"):
             source = (ROOT / filename).read_text(encoding="utf-8")
             self.assertIn("handle_config(config, argument", source, filename)
 
@@ -955,7 +955,7 @@ class TestTheWiring(TempDirCase):
     def test_the_classic_agent_reads_the_file(self):
         path = self.write('[llm]\nmodel = "from-the-file"\n')
         values = self._values(
-            self._run("agent-torvalds.py", {CONFIG_PATH_ENV: str(path)})
+            self._run("agent-torvalds-cli.py", {CONFIG_PATH_ENV: str(path)})
         )
         self.assertEqual(values["MODEL"], "from-the-file")
         self.assertIn("config file", values["SOURCE"])
@@ -963,7 +963,7 @@ class TestTheWiring(TempDirCase):
     def test_the_multi_window_agent_reads_the_file(self):
         path = self.write('[llm]\nmodel = "from-the-file"\n')
         values = self._values(
-            self._run("agent-torvalds-mw.py", {CONFIG_PATH_ENV: str(path)})
+            self._run("agent-torvalds.py", {CONFIG_PATH_ENV: str(path)})
         )
         self.assertEqual(values["MODEL"], "from-the-file")
 
@@ -971,7 +971,7 @@ class TestTheWiring(TempDirCase):
         path = self.write('[llm]\nmodel = "from-the-file"\n')
         values = self._values(
             self._run(
-                "agent-torvalds.py",
+                "agent-torvalds-cli.py",
                 {
                     CONFIG_PATH_ENV: str(path),
                     "TORVALDS_MODEL": "from-the-environment",
@@ -986,7 +986,7 @@ class TestTheWiring(TempDirCase):
             f'[logging]\nfile = "agent.log"\ndir = "{self.tmp}"\n'
         )
         values = self._values(
-            self._run("agent-torvalds.py", {CONFIG_PATH_ENV: str(path)})
+            self._run("agent-torvalds-cli.py", {CONFIG_PATH_ENV: str(path)})
         )
         self.assertEqual(values["LOG_FILE"], "agent.log")
         self.assertEqual(values["LOG_DIR"], str(self.tmp))
@@ -994,7 +994,7 @@ class TestTheWiring(TempDirCase):
     def test_without_a_file_the_defaults_are_used(self):
         values = self._values(
             self._run(
-                "agent-torvalds.py",
+                "agent-torvalds-cli.py",
                 {CONFIG_PATH_ENV: str(self.tmp / "nothing.toml")},
             )
         )

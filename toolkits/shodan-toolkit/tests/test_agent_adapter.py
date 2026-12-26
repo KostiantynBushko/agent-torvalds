@@ -311,8 +311,8 @@ class TestLoadPaths:
     @pytest.mark.parametrize(
         "module_name,filename",
         [
-            ("agent_torvalds_classic", "agent-torvalds.py"),
-            ("agent_torvalds_mw", "agent-torvalds-mw.py"),
+            ("agent_torvalds_classic", "agent-torvalds-cli.py"),
+            ("agent_torvalds_mw", "agent-torvalds.py"),
         ],
     )
     def test_both_orchestrators_expose_them(self, module_name, filename):

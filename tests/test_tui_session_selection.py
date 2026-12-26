@@ -48,12 +48,12 @@ DOCUMENT_PANE_WIDTH = max(40, int(120 * 0.62))
 
 
 # ---------------------------------------------------------------------------
-# Load agent-torvalds-mw.py as a module (its filename is not importable)
+# Load agent-torvalds.py as a module (its filename is not importable)
 # ---------------------------------------------------------------------------
 
 def _load_mw_agent():
-    """Load agent-torvalds-mw.py as an importable module."""
-    path = ROOT / "agent-torvalds-mw.py"
+    """Load agent-torvalds.py as an importable module."""
+    path = ROOT / "agent-torvalds.py"
     spec = importlib.util.spec_from_file_location("agent_torvalds_mw", path)
     module = importlib.util.module_from_spec(spec)
     sys.modules["agent_torvalds_mw"] = module

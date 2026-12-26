@@ -97,8 +97,8 @@ class TestIntegration:
         import importlib.util
 
         for name, path in (
-            ("agent_torvalds", "agent-torvalds.py"),
-            ("agent_torvalds_mw", "agent-torvalds-mw.py"),
+            ("agent_torvalds", "agent-torvalds-cli.py"),
+            ("agent_torvalds_mw", "agent-torvalds.py"),
         ):
             spec = importlib.util.spec_from_file_location(name, path)
             module = importlib.util.module_from_spec(spec)

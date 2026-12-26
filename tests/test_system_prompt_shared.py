@@ -38,7 +38,7 @@ from components.system_prompt import (  # noqa: E402
 SHARED_MODULE = ROOT / "components" / "system_prompt.py"
 
 #: The orchestrators that read them.
-ORCHESTRATORS = ("agent-torvalds.py", "agent-torvalds-mw.py")
+ORCHESTRATORS = ("agent-torvalds-cli.py", "agent-torvalds.py")
 
 #: The names that are **not** a prompt template, although they look like
 #: one: they carry the path of a template file, not the template itself.
@@ -142,8 +142,8 @@ class TestThePromptIsShared(unittest.TestCase):
 
     def test_both_orchestrators_read_the_same_object(self):
         """Not two equal copies — one object, read by both."""
-        classic = load_orchestrator("shared_prompt_classic", "agent-torvalds.py")
-        mw = load_orchestrator("shared_prompt_mw", "agent-torvalds-mw.py")
+        classic = load_orchestrator("shared_prompt_classic", "agent-torvalds-cli.py")
+        mw = load_orchestrator("shared_prompt_mw", "agent-torvalds.py")
 
         self.assertIs(classic.SYSTEM_PROMPT_TEMPLATE, SYSTEM_PROMPT_TEMPLATE)
         self.assertIs(mw.SYSTEM_PROMPT_TEMPLATE, SYSTEM_PROMPT_TEMPLATE)
@@ -156,8 +156,8 @@ class TestThePromptIsShared(unittest.TestCase):
         it, and the fallback is the path the operator takes with
         ``--no-prompt-injection``.
         """
-        classic = load_orchestrator("shared_prompt_classic_rule", "agent-torvalds.py")
-        mw = load_orchestrator("shared_prompt_mw_rule", "agent-torvalds-mw.py")
+        classic = load_orchestrator("shared_prompt_classic_rule", "agent-torvalds-cli.py")
+        mw = load_orchestrator("shared_prompt_mw_rule", "agent-torvalds.py")
 
         for name, agent in (("classic", classic), ("multi-window", mw)):
             with self.subTest(agent=name):
@@ -173,8 +173,8 @@ class TestThePromptIsShared(unittest.TestCase):
 
     def test_the_fallbacks_of_the_two_orchestrators_are_the_same(self):
         """The two agents tell the model the same thing."""
-        classic = load_orchestrator("shared_prompt_classic_same", "agent-torvalds.py")
-        mw = load_orchestrator("shared_prompt_mw_same", "agent-torvalds-mw.py")
+        classic = load_orchestrator("shared_prompt_classic_same", "agent-torvalds-cli.py")
+        mw = load_orchestrator("shared_prompt_mw_same", "agent-torvalds.py")
 
         for agent in (classic, mw):
             agent.PROMPT_INJECTION_ENABLED = False

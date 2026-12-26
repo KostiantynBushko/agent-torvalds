@@ -22,17 +22,17 @@ Features:
     (--context-guard-on)
 
 Usage:
-    python agent-torvalds.py              # Default mode (retriever-based, INFO logging)
-    python agent-torvalds.py --full       # Load all tools upfront
-    python agent-torvalds.py --select     # Interactively select tools before starting
-    python agent-torvalds.py --top-k 10   # Adjust retrieval count
-    python agent-torvalds.py --no-stats   # Disable request statistics
-    python agent-torvalds.py --log-level DEBUG  # Enable debug logging
-    python agent-torvalds.py --auto-scan  # Auto-scan and configure projects on startup
-    python agent-torvalds.py --project-type Python  # Override auto-detected project type
-    python agent-torvalds.py --project-path /path/to/project  # Load and work on a specific project
-    python agent-torvalds.py --no-prompt-injection  # Disable dynamic prompt injection
-    python agent-torvalds.py --context-guard-on    # Trim the prompt to the context window
+    python agent-torvalds-cli.py              # Default mode (retriever-based, INFO logging)
+    python agent-torvalds-cli.py --full       # Load all tools upfront
+    python agent-torvalds-cli.py --select     # Interactively select tools before starting
+    python agent-torvalds-cli.py --top-k 10   # Adjust retrieval count
+    python agent-torvalds-cli.py --no-stats   # Disable request statistics
+    python agent-torvalds-cli.py --log-level DEBUG  # Enable debug logging
+    python agent-torvalds-cli.py --auto-scan  # Auto-scan and configure projects on startup
+    python agent-torvalds-cli.py --project-type Python  # Override auto-detected project type
+    python agent-torvalds-cli.py --project-path /path/to/project  # Load and work on a specific project
+    python agent-torvalds-cli.py --no-prompt-injection  # Disable dynamic prompt injection
+    python agent-torvalds-cli.py --context-guard-on    # Trim the prompt to the context window
 
 Environment Variables:
     TORVALDS_HITL_ENABLED       Enable/disable HITL (default: true)

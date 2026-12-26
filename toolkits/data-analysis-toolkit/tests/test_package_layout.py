@@ -156,7 +156,7 @@ def _module_imports(path: Path) -> list[tuple[int, str]]:
 
     The compiler warnings of the parsed file are suppressed: parsing a
     call site is a *read*, and a pre-existing warning in it (an invalid
-    escape sequence in ``agent-torvalds.py``) is not this test's
+    escape sequence in ``agent-torvalds-cli.py``) is not this test's
     business.
     """
     with warnings.catch_warnings():
@@ -627,8 +627,8 @@ def test_the_star_import_yields_exactly_the_tool_surface():
 #: The modules that used to import the data analysis toolkit by its old
 #: name.  They have to import it through the alias now, behind a guard.
 _OLD_IMPORT_SITES = (
+    "agent-torvalds-cli.py",
     "agent-torvalds.py",
-    "agent-torvalds-mw.py",
     "agent_tool_retriever.py",
     "agent_tool_selection.py",
 )

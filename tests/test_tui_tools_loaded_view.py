@@ -314,10 +314,10 @@ class TestTheScope(unittest.TestCase):
 
 
 def _load_mw_agent():
-    """Load agent-torvalds-mw.py as an importable module."""
+    """Load agent-torvalds.py as an importable module."""
     import importlib.util
 
-    path = ROOT / "agent-torvalds-mw.py"
+    path = ROOT / "agent-torvalds.py"
     spec = importlib.util.spec_from_file_location("agent_torvalds_mw", path)
     module = importlib.util.module_from_spec(spec)
     sys.modules["agent_torvalds_mw"] = module

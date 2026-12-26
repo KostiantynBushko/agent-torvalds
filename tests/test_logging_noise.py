@@ -318,8 +318,8 @@ class TestTheOrchestratorsApplyTheFix(LoggingNoiseTestCase):
     """Both orchestrators lower the third-party loggers in ``configure_logging()``."""
 
     ORCHESTRATORS = (
-        ("agent-torvalds.py", "agent_torvalds_under_test"),
-        ("agent-torvalds-mw.py", "agent_torvalds_mw_under_test"),
+        ("agent-torvalds-cli.py", "agent_torvalds_under_test"),
+        ("agent-torvalds.py", "agent_torvalds_mw_under_test"),
     )
 
     def _orchestrator(self, filename: str, module_name: str):

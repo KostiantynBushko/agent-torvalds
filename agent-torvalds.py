@@ -1,8 +1,8 @@
 """
-Torvalds AI Agent - Multi-Window Console Orchestrator (agent-torvalds-mw.py)
+Torvalds AI Agent - Multi-Window Console Orchestrator (agent-torvalds.py)
 
 This is the next-generation multi-window terminal interface for Torvalds AI Agent.
-It combines all orchestrator capabilities from agent-torvalds.py with a persistent,
+It combines all orchestrator capabilities from agent-torvalds-cli.py with a persistent,
 responsive Multi-Window Terminal User Interface (TUI):
   - Persistent Markdown Document Viewer with syntax highlighting & buffer pagination (PgUp/PgDn)
   - Dedicated Background Worker & Tool Progress monitor with iteration progress bar
@@ -10,7 +10,7 @@ responsive Multi-Window Terminal User Interface (TUI):
   - Non-blocking Interactive Command Bar with integrated Human-in-the-Loop (HITL) dialogs
   - Seamless fallback to classic linear REPL mode via --no-tui or in headless/piped environments
 
-Feature parity with agent-torvalds.py:
+Feature parity with agent-torvalds-cli.py:
   - Startup tool selection (--select) with interactive category picker
   - Project Management: auto-scan, workspace config, project context injection
   - Chat History Manager: multi-user, multi-session chat history
@@ -18,16 +18,16 @@ Feature parity with agent-torvalds.py:
   - Callback manager propagation for LLM-level event tracking
 
 Usage:
-    python agent-torvalds-mw.py                # Multi-Window TUI mode (default)
-    python agent-torvalds-mw.py --no-tui       # Classic linear REPL mode
-    python agent-torvalds-mw.py --full         # Load all tools upfront
-    python agent-torvalds-mw.py --select       # Interactively select tools before starting
-    python agent-torvalds-mw.py --top-k 10     # Adjust retrieval count
-    python agent-torvalds-mw.py --log-level DEBUG  # Enable debug logging
-    python agent-torvalds-mw.py --tui-fps 20   # Custom TUI render refresh rate
-    python agent-torvalds-mw.py --auto-scan   # Auto-scan and configure projects on startup
-    python agent-torvalds-mw.py --project-path /path/to/project  # Load a specific project
-    python agent-torvalds-mw.py --context-guard-on  # Trim the prompt to the context window
+    python agent-torvalds.py                # Multi-Window TUI mode (default)
+    python agent-torvalds.py --no-tui       # Classic linear REPL mode
+    python agent-torvalds.py --full         # Load all tools upfront
+    python agent-torvalds.py --select       # Interactively select tools before starting
+    python agent-torvalds.py --top-k 10     # Adjust retrieval count
+    python agent-torvalds.py --log-level DEBUG  # Enable debug logging
+    python agent-torvalds.py --tui-fps 20   # Custom TUI render refresh rate
+    python agent-torvalds.py --auto-scan   # Auto-scan and configure projects on startup
+    python agent-torvalds.py --project-path /path/to/project  # Load a specific project
+    python agent-torvalds.py --context-guard-on  # Trim the prompt to the context window
 
 TUI slash commands:
     \\tools              Open the interactive tool category selection menu
@@ -1472,7 +1472,7 @@ async def run_classic_repl(
     file_config: Optional[LogFileConfig] = None,
     project_root: Optional[Path] = None,
 ):
-    """Run classic linear REPL loop matching agent-torvalds.py."""
+    """Run classic linear REPL loop matching agent-torvalds-cli.py."""
     console.print("[cyan]Torvalds AI Agent (Classic Linear REPL)[/cyan]")
     console.print(f"[dim]Model: {MODEL} | Max iterations: {MAX_ITERATIONS}[/dim]")
     console.print(f"[dim]Logging: {args.log_level}[/dim]")
