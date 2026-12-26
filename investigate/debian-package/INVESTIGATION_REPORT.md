@@ -426,3 +426,217 @@ bring the package under ~60 MiB packed, then a small package is possible and
 the vendoring objection loses most of its weight — worth measuring before the
 build is written; and (b) if `llama-index` ever enters Debian, Option B becomes
 a refactor rather than a campaign, and the report should be read again.
+
+---
+
+## 8. Addendum — Option D: the package carries code, the machine grows the environment
+
+**This section revises the conclusion of §7.**  The measurement of §2 stands
+unchanged — 19 of the 32 declared distributions in the archive, 13 not, a
+closure of 110 — and so does the work of §5.  What changed is the constraint
+the operator set after reading §4, and it is a constraint the report had not
+weighed, because §4 assumed the choice was between *declaring* the
+dependencies and *carrying* them.
+
+**The design, in the operator's words.**  The `.deb` ships the application and
+no Python dependency at all: no venv, no vendored distributions.  The payload
+goes to `/opt/agent-torvalds/`, and a symlink in `/usr/local/bin` puts the
+command on `$PATH`.  A script at the end of the installation creates the
+virtual environment and installs what `requirements.txt` names; the launcher —
+`agent-torvalds`, the same name as the command — can build it again, and
+`--update` refreshes the packages inside it.  The system-level dependencies are
+declared by the package, not installed by hand.  The network is assumed to be
+available for the installation.
+
+**What it wins.**  The package carries the tracked tree, 13 MiB, and nothing
+else: `dpkg -L` lists something a person can read; no distribution the archive
+already patches is copied inside it; `debian/copyright` stays one licence
+rather than a hundred and ten; an update is a small file rather than 146 MiB;
+and a purge leaves nothing behind.  The 19 of §2 that the archive supplies are
+supplied by the archive, which is what §4's Option B wanted, without waiting
+for the 13 that are not.
+
+**What it does not win.**  The environment still weighs what it weighed — the
+same 110 distributions, the same 490 MiB — it is simply built on the machine of
+the operator instead of shipped to it, and it lives where `dpkg` does not own
+it.  The saving is in the package, not on the disk, and a report that claimed
+otherwise would be selling something.  The installation also stops being
+instantaneous: `apt install` now takes as long as 490 MiB over the network
+takes, and that wait is the price of the whole design.
+
+### 8.1 Three corrections the design needed
+
+**A maintainer script may not fail the installation.**  "The network is
+available" removes the objection of §4 to Option C, which was the air-gapped
+machine.  It does not remove this one: a `postinst` that returns non-zero
+leaves the package in `iF`, and every later `apt install` or `apt upgrade` on
+that machine complains until somebody runs `dpkg --configure -a`.  A PyPI
+failure, a proxy that answers slowly, a Ctrl-C two minutes into the download —
+none of them may damage the package manager of the operator.  So `postinst` is
+best-effort: it logs, it prints what to run, and it exits 0.
+
+```sh
+# debian/agent-torvalds.postinst — never returns non-zero
+mkdir -p /var/lib/agent-torvalds
+/usr/local/bin/agent-torvalds --setup-venv >>/var/log/agent-torvalds-setup.log 2>&1 \
+    || echo "agent-torvalds: dependencies deferred; run 'sudo agent-torvalds --update'" >&2
+exit 0
+```
+
+The same path serves `--update`: one implementation of "make the environment
+match the lock", not two.
+
+**No `.pyc`-only payload.**  The first draft shipped bytecode and no sources.
+Measured on the machine of this report: `/usr/bin/python3` is 3.14.4 and the
+venv's interpreter is 3.12.3, and their bytecode magics differ —
+`b'+\x0e\r\n'` against `b'\xcb\r\r\n'`.  A `.pyc` of one is not refused by the
+other: it is *ignored*, the source to fall back to is not there, and the import
+fails with a message that names neither the version nor the file.  The package
+would be welded to one Python minor — `Depends: python3 (>= 3.14), python3
+(<< 3.15)`, rebuilt per distribution release, broken by an interpreter upgrade
+— and it would buy nothing: bytecode decompiles back to near-source, names and
+docstrings included.  What it would cost is the line numbers in a traceback,
+`inspect.getsource`, a local patch, and the ability of the operator to read the
+code that drives `pkexec` and the root-capable toolkits.  For 13 MiB of source
+that is not a trade, so the package carries the `.py` files.
+
+**The venv is state, not package content.**  Under `/opt/agent-torvalds/` the
+environment would sit in a directory `dpkg` owns: `dpkg -L` would list a tree
+that changes behind its back, `piuparts` would catch it, a purge would leave
+490 MiB behind, and an upgrade would fight the `pip` that ran before it.  The
+§2.1 finding — this tree writes nothing into its own install directory —
+should stay true of the package, so the environment goes to
+`/var/lib/agent-torvalds/venv-<version>`, which `dpkg` neither owns nor needs
+to, and whose name carries the version so that an upgrade cannot leave a stale
+environment underneath new code.
+
+### 8.2 Where it lives
+
+| Path | Owner | Contents |
+|---|---|---|
+| `/opt/agent-torvalds/` | dpkg | the sources and the launcher; nothing that changes at run time |
+| `/var/lib/agent-torvalds/venv-<version>` | not dpkg | the environment, built from the hashed lock |
+| `/usr/local/bin/agent-torvalds` | dpkg | symlink to `/opt/agent-torvalds/agent-torvalds` |
+| `/usr/share/man/man1/agent-torvalds.1` | dpkg | the man page of §4 |
+
+**The symlink does not break the imports.**  §2.1 rests on python putting the
+directory of the script on `sys.path`, so a symlinked entry point had to be
+tested rather than assumed.  It was: on 3.14.4 and on the venv's 3.12.3,
+`sys.path[0]` is the *resolved* directory, `/opt/agent-torvalds`, and the seven
+top-level imports of §2.1 resolve.  `__main__.__file__` still reports the
+symlink path, so an entry point that built a path from it would look in
+`/usr/local/bin`; it does not — the entry point does not mention `__file__`,
+and the one module that builds a path from it calls `.resolve()`.  A three-line
+wrapper that `exec`s the absolute path is the habit to keep if that changes.
+
+**`/usr/local/bin` is the operator's choice, and it is recorded with its
+cost.**  The FHS gives `/usr/local` to the administrator, Policy expects a
+package's command in `/usr/bin`, and a symlink there can be wiped or shadowed
+by the operator's own work — lintian has something to say about each of `/opt`
+and `/usr/local/bin`.  The operator made the call, this package is handed over
+as a file and never submitted, and the choice matches the machine it is built
+on, where four dpkg-owned packages already install into that directory.  What
+matters for the package is that the symlink is dpkg's file, so a purge removes
+it, and that only the command's discoverability depends on it.
+
+**`--update` needs root.**  The environment is in `/var/lib`, owned by root and
+first built by `postinst` running as root.  A later refresh is
+`sudo agent-torvalds --update`, and the launcher must say so in one line rather
+than let `pip` print a permission error.
+
+### 8.3 What the network makes load-bearing
+
+`requirements.txt` has 32 requirements and **0 pins** — every one is a `>=`
+range — and `requirements-ci.lock` has 105 pins and **0 hashes**.  Once the
+dependencies are fetched at install time, the hash in the lock is the only
+thing that says what code arrived: the `.deb` is verified as a package, and the
+distributions it no longer carries are not covered by that verification.  So
+the lock must become `--require-hashes`-complete, must be shipped inside the
+package, and the install must be `pip install --require-hashes
+--only-binary=:all:` — wheels only, so that no compiler is needed on the
+machine of an operator and `python3-dev` never enters `Depends:`.  A mismatch
+is a failure with a readable message, never a retry.
+
+### 8.4 What the package declares
+
+| Field | Contents | Why |
+|---|---|---|
+| `Depends` | `python3`, `python3-venv` | the launcher cannot build an environment without them |
+| `Recommends` | `postgresql`, `postgresql-18-pgvector`, `git`, `whiptail` | the stores and the tools the agent uses when they are present |
+| `Suggests` | `wl-clipboard` or `xclip`, `gh`, `pkexec` | one toolkit each, invoked by the operator |
+| neither | `ollama` | not in the archive; a server and 16 GB of model, documented and never installed by the package |
+
+`python3-dev` and `build-essential` are deliberately absent: the lock names
+wheels, and a build that would need a compiler fails in CI rather than on the
+machine of the operator.
+
+### 8.5 What the package must prove
+
+The checks of §5 still apply — `lintian`, `piuparts`, the clean container, the
+path check — and five more belong to this design.
+
+1. **The second run is a no-op.**  The launcher, run twice, does not reinstall;
+   `--update` against an unchanged lock changes nothing.  An environment
+   rebuilt on every start is an environment nobody can debug.
+2. **A failed fetch leaves `apt` healthy.**  Cut the network in a container,
+   install, and check that `dpkg` is not left with a package to configure and
+   that the second attempt, network restored, succeeds.
+3. **The purge is clean.**  `piuparts` with the environment present: it removes
+   `/var/lib/agent-torvalds/`, and it removes the symlink in `/usr/local/bin`
+   with the rest of the package's files.
+4. **`dpkg -L` names the payload and nothing else.**  No file of the
+   environment, no file written by the launcher at run time, and the symlink
+   present and correct.
+5. **The environment is version-keyed.**  Upgrade the package over the running
+   one and check that the new version builds its own environment instead of
+   importing from the one the old version left.
+
+The clean container of §5 gains a step: the first run of `agent-torvalds` in
+`debian:trixie` *is* the installation of 110 distributions, and how long it
+takes, and what it prints while it takes it, is part of what the package
+delivers.
+
+### 8.6 The order of the work
+
+| Step | What | Why first | Effort |
+|---|---|---|---|
+| 1 | Hash `requirements-ci.lock` | the only integrity check on what the installation fetches | ~1 hour |
+| 2 | `debian/` without `dh-virtualenv`: sources into `/opt`, launcher, symlink, man page, lock, `postinst` | the package itself | ~1 day |
+| 3 | `lintian` + `piuparts` + the clean container + the five checks of §8.5 | what makes it a package rather than a tree in a file | ~half a day |
+| 4 | Publish: a plain file, and a GitHub release that carries it | the channel, decided by the operator | — |
+
+Two steps of §7 disappear: the split of the database drivers, because there is
+nothing carried to split, and the `--system-site-packages` trimming, because
+there is nothing duplicated to trim.  The two remain available later, as a
+measurement of the environment that the first run builds.
+
+### 8.7 What would send it back to the table
+
+**An air-gapped machine** among the targets — the design then needs a
+documented offline path that takes a prebuilt environment, and without it the
+answer is Option A.  **A lock that cannot be hashed**, a distribution without a
+wheel or one whose artefact changes between fetches, because then the
+installation is not reproducible and this design is less honest than the one it
+replaced.  **`llama-index` entering Debian**, which would reopen Option B for
+everything at once.
+
+It is not a route into the archive, any more than A is: a package that installs
+from PyPI at installation time is not a package Debian accepts, and the layout
+of §8.2 adds a second reason to the first — `/opt` and `/usr/local/bin` are
+both outside the place Policy expects a distribution to live.  This design is
+smaller and more readable than A, not more acceptable, and the two products
+stay apart, as §6 says.
+
+### 8.8 The recommendation, revised
+
+**Build D.**  On the operator's assumption — the network is available, the
+machine is theirs, the program is installed once — it is the better package:
+small enough to hand over, free of the duplication that A cannot avoid,
+installed under `/opt` with one symlink on `$PATH`, with sources that the
+person running the agent can read and patch, and an environment repaired with
+one command instead of reinstalled from a file.  Option A stays the answer for
+a machine that must be installed without the network, and §8.7 says what to
+build for the day both are needed.
+
+The cost, stated once: the first run needs PyPI, and the program is not usable
+until it succeeds.
