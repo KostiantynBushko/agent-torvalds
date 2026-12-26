@@ -37,7 +37,7 @@ toolkits/shodan-toolkit/                    the toolkit folder - and the package
 ├── client.py, config.py, …                 the reusable library - the Shodan CLI wrapper
 │
     ▼
-agent-torvalds.py / -mw.py                 the orchestrators
+agent-torvalds.py / -cli.py                the orchestrators
 ```
 
 The adapter is a submodule of the toolkit package, so it is reached through

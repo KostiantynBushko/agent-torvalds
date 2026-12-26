@@ -60,8 +60,8 @@ whole category can be loaded on its own.
 
 | Module | What it is | Reference |
 |---|---|---|
-| **Main orchestrator** | the agent itself: the model, the tools, the routing, the console and the context guard | [`agent-torvalds.py`](agent-torvalds.py) |
-| **Multi-window console** | the TUI variant — the document pane, the tool progress, the telemetry and the command bar | [`agent-torvalds-mw.py`](agent-torvalds-mw.py) · [the TUI](docs/tui/README.md) |
+| **Main orchestrator** | the agent itself — the model, the tools, the routing, and the multi-window console: the document pane, the tool progress, the telemetry and the command bar | [`agent-torvalds.py`](agent-torvalds.py) · [the TUI](docs/tui/README.md) |
+| **The classic console** | the same agent in a single-window linear REPL — `--no-tui` in the file above, and a file of its own for a script or an alias that names it | [`agent-torvalds-cli.py`](agent-torvalds-cli.py) |
 | **Project Manager** | the type of a project detected, the workspace file, the build / test / run actions, and the active project injected into the system prompt | [README](project_manager/README.md) |
 | **Chat History Manager** | multi-user, multi-session history over two connectors, with a local SQLite fallback when the database is unreachable | [README](chat_manager/README.md) |
 | **Components** | the helpers of the agent: the configuration file, the log file, the spinner, the statistics, the tokens, the skills, the event consumer | [README](components/README.md) |
@@ -310,7 +310,7 @@ both are set.
 
 ```bash
 source .venv/bin/activate
-python agent-torvalds-mw.py      # the multi-window console
+python agent-torvalds.py         # the multi-window console — the default
 ```
 
 The **first** request is slow: Ollama loads the model into RAM/VRAM on the
@@ -369,8 +369,8 @@ Both endpoints must answer before the agent is started.
 Two programs, one agent:
 
 ```bash
-python agent-torvalds.py       # the console
-python agent-torvalds-mw.py    # the multi-window console — the TUI
+python agent-torvalds.py       # the multi-window console — the TUI, and the default
+python agent-torvalds-cli.py   # the classic console
 ```
 
 They take the same flags, and the multi-window console adds three of its
@@ -392,7 +392,7 @@ One of these decides it — they are mutually exclusive:
 
 | Flag | What it does |
 |---|---|
-| `--tui` | the multi-window workspace — **on** by default in `agent-torvalds-mw.py` |
+| `--tui` | the multi-window workspace — **on** by default in `agent-torvalds.py` |
 | `--no-tui` | the classic linear loop, in the same program |
 | `--tui-fps N` | the refresh rate of the workspace, 15 frames per second by default |
 | `--no-stats` | no statistics after a request |
@@ -449,25 +449,25 @@ The command, the `\question` test and the timeout itself are in
 ```bash
 # The workspace as it starts: the tools retrieved, the questions asked,
 # the wait without a limit.
-python agent-torvalds-mw.py
+python agent-torvalds.py
 
 # Everything loaded, no retrieval, no embedding model.
-python agent-torvalds-mw.py --full
+python agent-torvalds.py --full
 
 # The toolkits chosen at startup, and a project to work on.
-python agent-torvalds-mw.py --select --project-path ~/work/api
+python agent-torvalds.py --select --project-path ~/work/api
 
 # The classic linear loop, in front of the same agent.
-python agent-torvalds-mw.py --no-tui
+python agent-torvalds.py --no-tui
 
 # A scripted run: nothing is asked, and no menu waits at startup.
-python agent-torvalds-mw.py --no-hitl --no-session-select
+python agent-torvalds.py --no-hitl --no-session-select
 
 # The prompt trimmed, and a log to read afterwards.
-python agent-torvalds-mw.py --context-guard-on --log-file torvalds.log --log-level DEBUG
+python agent-torvalds.py --context-guard-on --log-file torvalds.log --log-level DEBUG
 
 # The template of every setting, and exit.
-python agent-torvalds-mw.py --write-default-config
+python agent-torvalds.py --write-default-config
 ```
 
 A flag wins over the environment variable, and both win over the
@@ -549,7 +549,7 @@ one line per message, the way a person reads it.  The log appears at
 the `DEBUG` level.
 
 ```console
-$ python agent-torvalds.py --log-level DEBUG
+$ python agent-torvalds.py --no-tui --log-level DEBUG
 ...
 EventConsumer._on_agent_input: prompt: 5 messages
 EventConsumer._on_agent_input:   [0] system: You are Torvalds, a technical AI assistant that interacts with the operating system.
@@ -578,7 +578,7 @@ The **frames of a failure** are under the `DEBUG` level as well.  The
 say where the failure happened inside the agent — are a second record:
 
 ```console
-$ python agent-torvalds.py --log-level DEBUG
+$ python agent-torvalds.py --no-tui --log-level DEBUG
 ERROR    components.llm_errors: The request failed: Internal Server Error (ref: bc97453e-…) (status code: 500)
 DEBUG    components.llm_errors: The request failed — the frames of the agent:
 Traceback (most recent call last):
@@ -617,7 +617,7 @@ there yet — a commented template, every setting explained, and nothing
 uncommented, so it changes nothing about the way the agent runs:
 
 ```console
-$ python agent-torvalds.py
+$ python agent-torvalds.py --no-tui
 Config file: ~/.config/torvalds/config.toml
 The configuration template was created at ~/.config/torvalds/config.toml — every setting in it is commented out, so the defaults are used
 ```
@@ -625,7 +625,7 @@ The configuration template was created at ~/.config/torvalds/config.toml — eve
 The same file can be written by hand:
 
 ```console
-$ python agent-torvalds.py --write-default-config
+$ python agent-torvalds.py --no-tui --write-default-config
 The configuration template was written to ~/.config/torvalds/config.toml
 ```
 
@@ -686,7 +686,7 @@ pointer sits at the path the operator named, so the path they already
 use follows the rotation.
 
 ```console
-$ python agent-torvalds.py --log-file agent.log
+$ python agent-torvalds.py --no-tui --log-file agent.log
 ...
 Log file: ~/.torvalds/logs/agent.log (rotated at 10485760 bytes, 5 generations kept)
 ```
@@ -724,7 +724,7 @@ The agent writes the size of the model's context window to the log at
 the `INFO` level, together with the place the number came from:
 
 ```console
-$ python agent-torvalds.py
+$ python agent-torvalds.py --no-tui
 ...
 2026-10-27 21:24:03,517 [INFO] components.ollama_config: Context window: 8192 tokens — the running model (/api/ps)
 ```

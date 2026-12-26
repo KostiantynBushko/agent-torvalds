@@ -533,8 +533,8 @@ category can be loaded on its own.
 |---|---|
 | `toolkits/MikroTik-RouterOS/agent_mikrotik_toolkit.py` | The adapter itself, a submodule of the toolkit package |
 | `agent_tool_retriever.py` | An `include_mikrotik_tools` flag and a guarded import block |
-| `agent-torvalds.py` | The tools aggregated into the tool collection |
-| `agent-torvalds-mw.py` | The same, for the multi-window orchestrator — the two stay in parity |
+| `agent-torvalds.py` | The tools aggregated into the tool collection — the multi-window console |
+| `agent-torvalds-cli.py` | The same, for the classic console — the two stay in parity |
 | `components/command_registry.py` | The new commands registered, so `\help` lists them |
 | `components/mikrotik_commands.py` | The handler behind the interactive commands |
 

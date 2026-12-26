@@ -34,9 +34,9 @@ vector index, so `nomic-embed-text` can be skipped.
 ```
         ┌──────────────────────────────┐
         │  agent-torvalds.py           │
-        │  (classic REPL)              │
-        │  agent-torvalds-mw.py        │
         │  (multi-window TUI)          │
+        │  agent-torvalds-cli.py       │
+        │  (classic REPL)              │
         └───────────┬──────────────────┘
                     │  HTTP
                     ▼
@@ -203,20 +203,20 @@ The default model is the one pulled in step 4, so in the common case nothing
 has to be configured:
 
 ```bash
-python agent-torvalds.py
+python agent-torvalds.py --no-tui
 ```
 
 A different model:
 
 ```bash
 export TORVALDS_MODEL="qwen2.5-coder:7b-instruct-q4_K_M"
-python agent-torvalds.py
+python agent-torvalds.py --no-tui
 ```
 
 or inline, for a single run:
 
 ```bash
-TORVALDS_MODEL=qwen2.5-coder:7b-instruct-q4_K_M python agent-torvalds.py
+TORVALDS_MODEL=qwen2.5-coder:7b-instruct-q4_K_M python agent-torvalds.py --no-tui
 ```
 
 A non-default endpoint:
@@ -238,10 +238,10 @@ accidentally break the client configuration.
 source .venv/bin/activate
 
 # Classic linear REPL
-python agent-torvalds.py
+python agent-torvalds.py --no-tui
 
 # Multi-window TUI
-python agent-torvalds-mw.py
+python agent-torvalds.py
 ```
 
 Startup modes:
@@ -260,9 +260,9 @@ Subsequent requests reuse the resident model.
 Useful flags while you get comfortable:
 
 ```bash
-python agent-torvalds.py --log-level DEBUG     # verbose logging on stderr
-python agent-torvalds.py --no-stats            # hide the per-request statistics
-python agent-torvalds.py --project-path .      # load the current directory as a project
+python agent-torvalds.py --no-tui --log-level DEBUG     # verbose logging on stderr
+python agent-torvalds.py --no-tui --no-stats            # hide the per-request statistics
+python agent-torvalds.py --no-tui --project-path .      # load the current directory as a project
 ```
 
 ---
@@ -372,7 +372,7 @@ the server said and what to do about it. They are in the log, under the
 DEBUG level:
 
 ```bash
-python agent-torvalds.py --log-level DEBUG
+python agent-torvalds.py --no-tui --log-level DEBUG
 ```
 
 ---
