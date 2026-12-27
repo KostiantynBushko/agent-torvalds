@@ -34,8 +34,8 @@ CHECKER_PATH = ROOT / "scripts" / "check_no_user_paths.py"
 RULES_PATH = ROOT / "DEVELOPMENT_RULES.md"
 PROMPT_ENGINE_PATH = ROOT / "project_manager" / "prompt_engine.py"
 PROMPT_TEMPLATE_PATH = ROOT / "components" / "system_prompt.py"
-AGENT_PATH = ROOT / "agent-torvalds.py"
-MW_AGENT_PATH = ROOT / "agent-torvalds-mw.py"
+AGENT_PATH = ROOT / "agent-torvalds-cli.py"
+MW_AGENT_PATH = ROOT / "agent-torvalds.py"
 WORKFLOW_PATH = ROOT / ".github" / "workflows" / "user_paths.yml"
 
 #: A name that is the account of nobody.  The examples of the tests are

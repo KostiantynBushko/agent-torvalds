@@ -3,7 +3,7 @@ Chat History View for Torvalds Multi-Window Console.
 
 Renders the ChatHistoryManager session information as Markdown so that the
 multi-window agent can expose the same chat history features as the classic
-orchestrator (``agent-torvalds.py``):
+orchestrator (``agent-torvalds-cli.py``):
   - ``\\chat-sessions`` — list all sessions for the current user
   - ``\\chat-select`` — open the numbered picker of the sessions
   - ``\\chat-select <id | number>`` — switch the active session

@@ -38,17 +38,17 @@ The operator asked for it on 2026-10-27:
 ```bash
 # The log goes into ~/.torvalds/logs/agent.log, rotates at 10MB and
 # keeps five generations.
-python agent-torvalds.py --log-file agent.log
+python agent-torvalds.py --no-tui --log-file agent.log
 
 # A size, a number of generations and a directory of your own.
-python agent-torvalds.py \
+python agent-torvalds.py --no-tui \
     --log-file agent.log \
     --log-dir /var/log/torvalds \
     --log-max-size 50MB \
     --log-max-files 10
 
 # The same for the multi-window agent.
-python agent-torvalds-mw.py --log-file agent.log
+python agent-torvalds.py --log-file agent.log
 ```
 
 Without `--log-file` (and without `TORVALDS_LOG_FILE`) **nothing changes**:
@@ -102,7 +102,7 @@ The whole directory is created on demand; the *log file* inside it is
 | `--log-timestamp WAY` | `local` | How the date and the time are written: `local`, `utc`, `epoch` or `none`.  See §15. |
 
 The flags exist in **both** orchestrators — `agent-torvalds.py` and
-`agent-torvalds-mw.py` — and their defaults are pinned by the parity test.
+`agent-torvalds-cli.py` — and their defaults are pinned by the parity test.
 
 A `--log-file` that carries a directory of its own (`/var/log/torvalds.log`)
 is used as it is; a **bare name** goes into `--log-dir`.
@@ -129,10 +129,10 @@ the **flag** second, and **the flag wins**.
 
 ```bash
 # The environment turns it on ...
-TORVALDS_LOG_FILE=agent.log python agent-torvalds.py
+TORVALDS_LOG_FILE=agent.log python agent-torvalds.py --no-tui
 
 # ... and the flag overrides the environment.
-TORVALDS_LOG_FILE=agent.log python agent-torvalds.py --log-file other.log
+TORVALDS_LOG_FILE=agent.log python agent-torvalds.py --no-tui --log-file other.log
 ```
 
 ### A small size, to watch the rotation
@@ -142,10 +142,10 @@ over every few seconds instead of every few megabytes:
 
 ```bash
 # The log rotates at 100KB and keeps five generations.
-TORVALDS_LOG_MAX_SIZE=100KB python agent-torvalds.py --log-file agent.log
+TORVALDS_LOG_MAX_SIZE=100KB python agent-torvalds.py --no-tui --log-file agent.log
 
 # The same, for one run.
-python agent-torvalds.py --log-file agent.log --log-max-size 100KB
+python agent-torvalds.py --no-tui --log-file agent.log --log-max-size 100KB
 ```
 
 The directory then holds five files of about 100KB each, and the pointer
@@ -185,7 +185,7 @@ The one-letter forms (`K`, `M`, `G`) work too, and so does a plain number
 A unit nobody knows is a **typo that is reported**:
 
 ```
-$ python agent-torvalds.py --log-max-size 10MBB
+$ python agent-torvalds.py --no-tui --log-max-size 10MBB
 agent-torvalds.py: error: argument --log-max-size: unknown size unit 'MBB'
 in '10MBB' — use B, KB, MB or GB
 ```
@@ -418,7 +418,7 @@ handler, and it never writes a record above the DEBUG level.  The
 records are found when the operator asks for them:
 
 ```bash
-python agent-torvalds.py --log-level DEBUG
+python agent-torvalds.py --no-tui --log-level DEBUG
 ```
 
 What is written is the shape of the tree of the agent, the cost of the

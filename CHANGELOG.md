@@ -67,6 +67,31 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- **The two entry points swap names** — `agent-torvalds-mw.py` is now
+  `agent-torvalds.py`, and the classic console is `agent-torvalds-cli.py`, so a
+  bare `python agent-torvalds.py` starts the console the agent is meant to be
+  used in.  The swap is safe because the TUI is a strict superset: 22 top-level
+  functions against the classic's 16, all 16 of them present, and 27 flags
+  against 24 with none of the classic's missing.  The classic console is not
+  lost — `--no-tui` reaches it in the same file, and so does a stdin that is
+  not a terminal — and `agent-torvalds-cli.py` is kept for the script or the
+  alias that names it, with this line and nothing else in the documentation,
+  because two documented names for one program is the state the change leaves
+  (#167).
+
+- **Every reference follows the file it named** — the two names appear in 57
+  and 40 files of the tree, and they swapped under those files, so each
+  occurrence was re-read rather than replaced: a path that loaded the classic
+  console loads `agent-torvalds-cli.py`, a path that loaded the TUI loads
+  `agent-torvalds.py`.  A search-and-replace cannot make that decision — the
+  string is identical before and after and only its meaning moves.  The
+  examples whose output is read in a log or a terminal transcript now say
+  `--no-tui` (`DEPLOYMENT.md`, `docs/ollama-setup.md`, `docs/logging.md`, the
+  README), and the two tables that carried the mapping — the README module
+  table and the tree in `wiki/Architecture.md` — were rewritten by hand.
+  `CHANGELOG.md`, `investigate/` and `docs/proposals/` keep the names of their
+  time (#167).
+
 - **`README.md` 1,883 lines to 945** - the twenty-two sections are two tables,
   one line per module, each ending at the README that carries the rest.
 

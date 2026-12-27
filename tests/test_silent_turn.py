@@ -319,7 +319,7 @@ class _Agent:
         return object()
 
 
-def _load_orchestrator(monkeypatch, name="agent-torvalds.py"):
+def _load_orchestrator(monkeypatch, name="agent-torvalds-cli.py"):
     """Load a console orchestrator of the repository."""
     monkeypatch.setattr(sys, "argv", [name])
     spec = importlib.util.spec_from_file_location(

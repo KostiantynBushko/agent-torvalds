@@ -37,10 +37,10 @@ Nothing has to be done. The agent writes the state when the operator
 changes something, and reads it when it starts.
 
 ```console
-$ python agent-torvalds-mw.py
+$ python agent-torvalds.py
 $ # the operator presses Ctrl+R — the processes of the agent come on the screen
 $ # the operator leaves the agent
-$ python agent-torvalds-mw.py
+$ python agent-torvalds.py
 $ # the processes are on the screen
 ```
 

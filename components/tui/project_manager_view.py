@@ -3,7 +3,7 @@ Project Manager View for Torvalds Multi-Window Console.
 
 Renders project/workspace information as Markdown so the multi-window agent
 can expose the same project management features as the classic orchestrator
-(``agent-torvalds.py``):
+(``agent-torvalds-cli.py``):
   - ``\\projects`` — list registered projects in the workspace
   - ``\\project-info <name>`` — show details of a single project
   - ``\\project-status`` — show the git status of the active project

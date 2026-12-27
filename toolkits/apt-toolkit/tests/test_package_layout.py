@@ -723,8 +723,8 @@ def test_the_command_line_interface_does_not_import_llamaindex():
 #: The modules that used to import the APT toolkit by its old name.
 #: They have to import it through the alias now, behind a guard.
 _OLD_IMPORT_SITES = (
+    "agent-torvalds-cli.py",
     "agent-torvalds.py",
-    "agent-torvalds-mw.py",
     "agent_tool_retriever.py",
     "agent_tool_selection.py",
 )

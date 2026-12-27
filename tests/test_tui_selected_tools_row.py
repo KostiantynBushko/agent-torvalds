@@ -57,8 +57,8 @@ HARD_CODED_TOOLKITS = ", ".join(HARD_CODED_LIST)
 
 
 def _load_mw_agent():
-    """Load agent-torvalds-mw.py as an importable module."""
-    path = ROOT / "agent-torvalds-mw.py"
+    """Load agent-torvalds.py as an importable module."""
+    path = ROOT / "agent-torvalds.py"
     spec = importlib.util.spec_from_file_location("agent_torvalds_mw", path)
     module = importlib.util.module_from_spec(spec)
     sys.modules["agent_torvalds_mw"] = module
@@ -302,7 +302,7 @@ class TestTheSource(unittest.TestCase):
 
     def test_the_orchestrator_does_not_write_the_toolkits_down(self):
         """The orchestrator measures the tools."""
-        path = ROOT / "agent-torvalds-mw.py"
+        path = ROOT / "agent-torvalds.py"
 
         self.assertNotIn(HARD_CODED_LIST, self._written_toolkits(path))
 

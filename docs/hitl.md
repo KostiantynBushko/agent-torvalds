@@ -29,19 +29,19 @@ the wait or switches the machinery off entirely.
 ```bash
 # The loop as it starts: the question is asked in the terminal, and the
 # agent waits for the answer for as long as it takes.
-python agent-torvalds-mw.py
+python agent-torvalds.py
 
 # Nothing is asked: the agent behaves like a plain FunctionAgent.
-python agent-torvalds-mw.py --no-hitl
+python agent-torvalds.py --no-hitl
 
 # Sixty seconds to answer, then the default answer stands.
-python agent-torvalds-mw.py --hitl-timeout 60 --hitl-default-answer no
+python agent-torvalds.py --hitl-timeout 60 --hitl-default-answer no
 
 # The question drawn in a whiptail dialog instead of on the console.
-python agent-torvalds-mw.py --hitl-method whiptail
+python agent-torvalds.py --hitl-method whiptail
 ```
 
-The flags are the same on `agent-torvalds.py`, and they are listed with the
+The flags are the same on `agent-torvalds-cli.py`, and they are listed with the
 rest of the command line in [Running the agent](../README.md#running-the-agent).
 
 ---

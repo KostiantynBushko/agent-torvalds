@@ -2,7 +2,7 @@
 Unit tests for the Multi-Window Agent feature parity work.
 
 Covers the three features the multi-window agent was missing relative to
-the classic orchestrator (agent-torvalds.py):
+the classic orchestrator (agent-torvalds-cli.py):
   - Startup tool selection (--select / \\tools)
   - Project manager (--project-path, --auto-scan, \\projects, ...)
   - Chat history manager (--no-chat-history, \\chat-sessions, ...)
@@ -26,12 +26,12 @@ from chat_manager.stats import HistoryStats
 
 
 # ---------------------------------------------------------------------------
-# Load agent-torvalds-mw.py as a module (its filename is not importable)
+# Load agent-torvalds.py as a module (its filename is not importable)
 # ---------------------------------------------------------------------------
 
 def _load_mw_agent():
-    """Load agent-torvalds-mw.py as an importable module."""
-    path = ROOT / "agent-torvalds-mw.py"
+    """Load agent-torvalds.py as an importable module."""
+    path = ROOT / "agent-torvalds.py"
     spec = importlib.util.spec_from_file_location("agent_torvalds_mw", path)
     module = importlib.util.module_from_spec(spec)
     sys.modules["agent_torvalds_mw"] = module
@@ -47,11 +47,11 @@ mw = _load_mw_agent()
 # ---------------------------------------------------------------------------
 
 class TestMultiWindowCLIParity(unittest.TestCase):
-    """The MW agent must expose the same startup flags as agent-torvalds.py."""
+    """The MW agent must expose the same startup flags as agent-torvalds-cli.py."""
 
     def _parse(self, argv):
         """Parse arguments with the MW agent's parser."""
-        with patch.object(sys, "argv", ["agent-torvalds-mw.py"] + argv):
+        with patch.object(sys, "argv", ["agent-torvalds.py"] + argv):
             return mw.parse_args()
 
     def _parse_without_the_log_environment(self, argv):
@@ -160,7 +160,7 @@ class TestMultiWindowCLIParity(unittest.TestCase):
 
     def test_the_file_logging_flags_match_the_classic_agent(self):
         """The flag surface must not drift between the two orchestrators."""
-        classic_path = ROOT / "agent-torvalds.py"
+        classic_path = ROOT / "agent-torvalds-cli.py"
         spec = importlib.util.spec_from_file_location(
             "agent_torvalds_classic_logging", classic_path
         )
@@ -168,7 +168,7 @@ class TestMultiWindowCLIParity(unittest.TestCase):
         sys.modules["agent_torvalds_classic_logging"] = classic
         spec.loader.exec_module(classic)
 
-        with patch.object(sys, "argv", ["agent-torvalds.py"]):
+        with patch.object(sys, "argv", ["agent-torvalds-cli.py"]):
             classic_args = classic.parse_args()
         mw_args = self._parse([])
 
@@ -206,8 +206,8 @@ class TestToolCollectionParity(unittest.TestCase):
         self.assertGreater(len(mw._collect_all_tools()), 50)
 
     def test_collect_all_tools_matches_classic_agent(self):
-        """The MW agent must expose exactly the same tools as agent-torvalds.py."""
-        classic_path = ROOT / "agent-torvalds.py"
+        """The MW agent must expose exactly the same tools as agent-torvalds-cli.py."""
+        classic_path = ROOT / "agent-torvalds-cli.py"
         spec = importlib.util.spec_from_file_location("agent_torvalds_classic", classic_path)
         classic = importlib.util.module_from_spec(spec)
         sys.modules["agent_torvalds_classic"] = classic
@@ -939,8 +939,8 @@ class TestSkillsProjectPathParity(unittest.TestCase):
     TUI needs is the path — and that is what is checked here.
     """
 
-    CLASSIC = ROOT / "agent-torvalds.py"
-    MULTI_WINDOW = ROOT / "agent-torvalds-mw.py"
+    CLASSIC = ROOT / "agent-torvalds-cli.py"
+    MULTI_WINDOW = ROOT / "agent-torvalds.py"
 
     def _orchestrators(self):
         return (

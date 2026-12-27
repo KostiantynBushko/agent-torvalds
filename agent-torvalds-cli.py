@@ -1,57 +1,46 @@
 """
-Torvalds AI Agent - Multi-Window Console Orchestrator (agent-torvalds-mw.py)
+Torvalds AI Agent - Main Orchestrator
 
-This is the next-generation multi-window terminal interface for Torvalds AI Agent.
-It combines all orchestrator capabilities from agent-torvalds.py with a persistent,
-responsive Multi-Window Terminal User Interface (TUI):
-  - Persistent Markdown Document Viewer with syntax highlighting & buffer pagination (PgUp/PgDn)
-  - Dedicated Background Worker & Tool Progress monitor with iteration progress bar
-  - Real-time Agent Telemetry & State inspector (token usage, cache hits, model info)
-  - Non-blocking Interactive Command Bar with integrated Human-in-the-Loop (HITL) dialogs
-  - Seamless fallback to classic linear REPL mode via --no-tui or in headless/piped environments
+This is the actual agent that coordinates all toolkits. It provides a unified
+interface to all capabilities with support for three startup modes:
+  1. Default: on-demand tool retrieval (top-8 tools per query)
+  2. Full: --full loads all tools upfront
+  3. Select: --select lets the user interactively choose which tools to load
 
-Feature parity with agent-torvalds.py:
-  - Startup tool selection (--select) with interactive category picker
+Features:
+  - Real-time event streaming from workflow
+  - Spinner pause/resume during interactive tools
+  - Agent state tracking and management
+  - Whiptail password dialog integration
+  - Dynamic logging level control via --log-level CLI argument
+  - Graceful signal handling (SIGINT/SIGTERM) for clean shutdown
+  - Human-in-the-Loop (HITL) support with runtime toggle
   - Project Management: auto-scan, workspace config, project context injection
-  - Chat History Manager: multi-user, multi-session chat history
-  - Runtime Prompt Injection: dynamic system prompt based on the active project
-  - Callback manager propagation for LLM-level event tracking
+  - Interactive startup tool selection with --select
+  - Runtime Prompt Injection: dynamic system prompt generation based on active project
+  - Optional context guard: trims the prompt to the model's context window
+    (--context-guard-on)
 
 Usage:
-    python agent-torvalds-mw.py                # Multi-Window TUI mode (default)
-    python agent-torvalds-mw.py --no-tui       # Classic linear REPL mode
-    python agent-torvalds-mw.py --full         # Load all tools upfront
-    python agent-torvalds-mw.py --select       # Interactively select tools before starting
-    python agent-torvalds-mw.py --top-k 10     # Adjust retrieval count
-    python agent-torvalds-mw.py --log-level DEBUG  # Enable debug logging
-    python agent-torvalds-mw.py --tui-fps 20   # Custom TUI render refresh rate
-    python agent-torvalds-mw.py --auto-scan   # Auto-scan and configure projects on startup
-    python agent-torvalds-mw.py --project-path /path/to/project  # Load a specific project
-    python agent-torvalds-mw.py --context-guard-on  # Trim the prompt to the context window
-
-TUI slash commands:
-    \\tools              Open the interactive tool category selection menu
-    \\tool-list          List every available tool
-    \\mcp                Ask the enabled MCP servers for their tools
-    \\projects           List registered projects in the workspace
-    \\project-info <n>   Show details for a registered project
-    \\project-status     Show the git status of the active project
-    \\project-summary    Show a full workspace summary
-    \\chat-sessions      List chat sessions
-    \\chat-select <id>   Switch the active chat session
-    \\chat-info          Show the active chat session and what it holds
-    \\chat-user          Show or change your own settings
+    python agent-torvalds-cli.py              # Default mode (retriever-based, INFO logging)
+    python agent-torvalds-cli.py --full       # Load all tools upfront
+    python agent-torvalds-cli.py --select     # Interactively select tools before starting
+    python agent-torvalds-cli.py --top-k 10   # Adjust retrieval count
+    python agent-torvalds-cli.py --no-stats   # Disable request statistics
+    python agent-torvalds-cli.py --log-level DEBUG  # Enable debug logging
+    python agent-torvalds-cli.py --auto-scan  # Auto-scan and configure projects on startup
+    python agent-torvalds-cli.py --project-type Python  # Override auto-detected project type
+    python agent-torvalds-cli.py --project-path /path/to/project  # Load and work on a specific project
+    python agent-torvalds-cli.py --no-prompt-injection  # Disable dynamic prompt injection
+    python agent-torvalds-cli.py --context-guard-on    # Trim the prompt to the context window
 
 Environment Variables:
-    TORVALDS_TUI_ENABLED        Enable/disable multi-window TUI (default: true)
-    TORVALDS_TUI_FPS            Render refresh rate for TUI (default: 15)
-    TORVALDS_TUI_PAGING         Enable scroll buffer pagination (default: true)
     TORVALDS_HITL_ENABLED       Enable/disable HITL (default: true)
     TORVALDS_HITL_METHOD        Input method: 'console' or 'whiptail' (default: console)
     TORVALDS_HITL_TIMEOUT       Timeout in seconds for HITL prompts; -1 = wait
                                 for the user forever, no timeout (default: -1)
     TORVALDS_HITL_DEFAULT_ANSWER Default answer on timeout (default: empty)
-    TORVALDS_HITL_RUNTIME_TOGGLE Enable/disable runtime toggle commands (default: true)
+    TORVALDS_HITL_RUNTIME_TOGGLE  Enable/disable runtime toggle commands (default: true)
     TORVALDS_PROMPT_INJECTION   Enable/disable runtime prompt injection (default: true)
     TORVALDS_PROMPT_TEMPLATE    Path to custom prompt template file
     TORVALDS_INCLUDE_RECOMMENDATIONS  Include tool recommendations in prompt (default: true)
@@ -59,7 +48,6 @@ Environment Variables:
 """
 import asyncio
 import argparse
-import io
 import json
 import logging
 import os
@@ -68,13 +56,14 @@ import sys
 import uuid
 import platform
 from pathlib import Path
-from typing import Callable, List, Optional, Tuple
+from typing import Optional, List
 
 from llama_index.core.callbacks import CallbackManager
-from llama_index.core.agent.workflow import FunctionAgent
 from llama_index.core.base.llms.types import ChatMessage
+from llama_index.core.agent.workflow import FunctionAgent
 from llama_index.core.memory import ChatMemoryBuffer
 from llama_index.core.tools import FunctionTool
+from rich import status
 from rich.console import Console
 from rich.markdown import Markdown
 
@@ -239,11 +228,9 @@ except ImportError:  # pragma: no cover - the toolkit is optional
 from agent_cache_system import (
     get_all_tools as get_cache_tools,
     start_session,
-    end_session,
     increment_session_commands,
     save_request_stats,
     get_stats_summary,
-    log_error,
 )
 
 # ---------------------------------------------------------------------------
@@ -253,7 +240,7 @@ from chat_manager.startup import (
     initialize_chat_manager,
     get_chat_manager,
     get_memory_buffer,
-    count_memory_messages,
+    shutdown_chat_manager,
     select_startup_session,
 )
 from chat_manager.commands.handler import is_chat_command, handle_chat_command
@@ -266,22 +253,22 @@ from components.command_registry import (
     build_help_text,
     is_help_command,
 )
-
-# ---------------------------------------------------------------------------
-# Project Management (project detection, workspace config, git status)
-# ---------------------------------------------------------------------------
-from project_manager.agent_project_manager_toolkit import (
-    get_all_tools as get_project_manager_tools,
-    load_project,
-    build_project_context,
-    initialize_project_management,
-    ensure_project_skills_folder,
+from components.tui.project_manager_view import (
+    handle_project_command_markdown,
+    is_project_command,
 )
-
-# ---------------------------------------------------------------------------
-# Runtime Prompt Injection
-# ---------------------------------------------------------------------------
-from project_manager.prompt_engine import PromptTemplateEngine
+from components.mikrotik_commands import (
+    handle_mikrotik_command,
+    is_mikrotik_command,
+)
+from components.web_commands import (
+    handle_web_command,
+    is_web_command,
+)
+from components.hitl_question_command import (
+    is_question_command,
+    run_question_command,
+)
 
 # ---------------------------------------------------------------------------
 # Stats handler
@@ -297,14 +284,13 @@ from components.stats_handler import (
 )
 
 # ---------------------------------------------------------------------------
-# Core Components
+# Components
 # ---------------------------------------------------------------------------
 from components.chat_message import NO_ANSWER, to_answer_string
 from components.ollama_config import apply_context_window, get_ollama_base_url
 from components.system_prompt import SYSTEM_PROMPT_TEMPLATE
 from components.config import config
 from components.config_view import handle_config
-from components.state import State
 from components.console_output import print_verbatim
 from components.skills_tools import build_skills
 from components.file_logging import (
@@ -322,7 +308,7 @@ from components.event_consumer import EventConsumer
 from components.llm_retry import RetryingOllama
 
 # ---------------------------------------------------------------------------
-# HITL Components
+# HITL Components (Step 8: Agent Integration)
 # ---------------------------------------------------------------------------
 from components.human_loop_handler import HumanLoopHandler
 from components.hitl_agent import HITLFunctionAgent
@@ -333,35 +319,23 @@ from components.console_input_module import ConsoleInputModule
 from components.whiptail_input_module import WhiptailInputModule
 
 # ---------------------------------------------------------------------------
-# Multi-Window TUI Components
+# Project Management (Step 05) - imported from agent_project_manager
 # ---------------------------------------------------------------------------
-from components.tui import (
-    TuiState,
-    TuiEventAdapter,
-    TuiInputModule,
-    TuiApp,
-    is_project_command,
-    handle_project_command_markdown,
-)
-from components.tui.project_context import (
-    project_context as tui_project_context,
-)
-from components.tui.terminal_size import build_console
-from components.mikrotik_commands import (
-    handle_mikrotik_command,
-    is_mikrotik_command,
-)
-from components.web_commands import (
-    handle_web_command,
-    is_web_command,
-)
-from components.hitl_question_command import (
-    is_question_command,
-    run_question_command,
+from project_manager.agent_project_manager_toolkit import (
+    get_all_tools as get_project_manager_tools,
+    load_project,
+    build_project_context,
+    initialize_project_management,
+    ensure_project_skills_folder,
 )
 
 # ---------------------------------------------------------------------------
-# Configuration & Defaults
+# Runtime Prompt Injection (Step 06)
+# ---------------------------------------------------------------------------
+from project_manager.prompt_engine import PromptTemplateEngine
+
+# ---------------------------------------------------------------------------
+# Configuration
 #
 # Every value is resolved through components/config.py, which reads the
 # configuration file (``~/.config/torvalds/config.toml``) and the
@@ -374,17 +348,21 @@ REQUEST_TIMEOUT = config.get("llm.request_timeout")
 # agent waits before it sends it again.
 MAX_RETRIES = config.get("llm.max_retries")
 RETRY_DELAY = config.get("llm.retry_delay")
-MAX_ITERATIONS = config.get("llm.max_iterations", default=500)
+MAX_ITERATIONS = config.get("llm.max_iterations", default=50)
 MODEL = config.get("llm.model")
 # Endpoint of the Ollama server that hosts the chat model.
 OLLAMA_BASE_URL = get_ollama_base_url()
 SIMILARITY_TOP_K = config.get("agent.top_k")
 
+# Feature flags for event streaming
 ENABLE_EVENT_STREAMING = config.get("agent.event_streaming")
-ENABLE_VERBOSE_EVENTS = config.get("agent.verbose_events", default=True)
+ENABLE_VERBOSE_EVENTS = config.get("agent.verbose_events", default=False)
 
+# ---------------------------------------------------------------------------
+# HITL Configuration via Environment Variables and the Configuration File
+# ---------------------------------------------------------------------------
 HITL_ENABLED = config.get("hitl.enabled")
-HITL_METHOD = config.get("hitl.method")
+HITL_METHOD = config.get("hitl.method")  # "console" or "whiptail"
 # ``-1`` means *no timeout*: the agent waits for the user's answer
 # constantly, for as long as it takes.  See components/hitl_timeout.py.
 HITL_TIMEOUT = config.get("hitl.timeout")
@@ -417,11 +395,13 @@ SKILLS_DIRS = config.get("skills.dirs") or ""
 SKILLS_CATALOG_IN_PROMPT = config.get("skills.catalog_in_prompt")
 SKILLS_BODY_TOKEN_LIMIT = config.get("skills.body_token_limit")
 
+
 # ---------------------------------------------------------------------------
 # Active HITL configuration (mutated by the CLI flags in main())
 # ---------------------------------------------------------------------------
-# Module-level so the agent factory and the runtime loop see the effective
-# configuration.  The CLI flags override the environment variables.
+# These are module-level so both the agent factory and the runtime loop see
+# the effective configuration.  The CLI flags override the environment
+# variables in main().
 hitl_enabled: bool = HITL_ENABLED
 hitl_method: str = HITL_METHOD
 hitl_timeout: int = HITL_TIMEOUT
@@ -431,7 +411,7 @@ hitl_default_answer: str = HITL_DEFAULT_ANSWER
 # Active context guard configuration (mutated by the CLI flag in main())
 # ---------------------------------------------------------------------------
 # Module-level so the agent factory and the runtime loop see the effective
-# configuration.  The CLI flag overrides the environment variable.
+# configuration.  The CLI flag overrides the environment variable in main().
 context_guard_enabled: bool = CONTEXT_GUARD_ENABLED
 
 # ---------------------------------------------------------------------------
@@ -440,16 +420,16 @@ context_guard_enabled: bool = CONTEXT_GUARD_ENABLED
 # Module-level so the agent factory sees the effective configuration.
 context_logging_enabled: bool = CONTEXT_SIZE_LOGGING_ENABLED
 
-# TUI Configuration
-TUI_ENABLED_DEFAULT = os.environ.get("TORVALDS_TUI_ENABLED", "true").lower() in ("true", "1", "yes")
-TUI_DEFAULT_FPS = int(os.environ.get("TORVALDS_TUI_FPS", "15"))
-
 # ---------------------------------------------------------------------------
 # Runtime Prompt Injection Configuration
 # ---------------------------------------------------------------------------
 PROMPT_INJECTION_ENABLED = config.get("agent.prompt_injection")
 PROMPT_TEMPLATE_PATH = config.get("agent.prompt_template")
 INCLUDE_TOOL_RECOMMENDATIONS = config.get("agent.tool_recommendations")
+
+# ---------------------------------------------------------------------------
+# System Prompt Configuration
+# ---------------------------------------------------------------------------
 
 logger = logging.getLogger(__name__)
 
@@ -459,10 +439,6 @@ logger = logging.getLogger(__name__)
 prompt_engine: Optional[PromptTemplateEngine] = None
 
 
-# ---------------------------------------------------------------------------
-# Prompt template helpers
-# ---------------------------------------------------------------------------
-
 def _load_custom_template(template_path: str) -> Optional[str]:
     """
     Load a custom prompt template from file.
@@ -471,7 +447,7 @@ def _load_custom_template(template_path: str) -> Optional[str]:
         template_path: Path to the template file.
 
     Returns:
-        Template string if the file exists and is readable, None otherwise.
+        Template string if file exists and is readable, None otherwise.
     """
     if not template_path:
         return None
@@ -490,33 +466,28 @@ def _load_custom_template(template_path: str) -> Optional[str]:
         return None
 
 
-def _initialize_prompt_engine(
-    workspace_path: str = ".",
-    include_recommendations: bool = True,
-) -> None:
-    """
-    Initialize the global prompt template engine.
-
-    Args:
-        workspace_path: Root path of the workspace to scan for projects.
-        include_recommendations: Whether to include tool recommendations.
-    """
+def _initialize_prompt_engine() -> None:
+    """Initialize the global prompt template engine."""
     global prompt_engine
 
     custom_template = _load_custom_template(PROMPT_TEMPLATE_PATH)
 
     prompt_engine = PromptTemplateEngine(
-        workspace_path=workspace_path,
+        workspace_path=".",
         system_prompt_template=custom_template,
-        include_tool_recommendations=include_recommendations,
+        include_tool_recommendations=INCLUDE_TOOL_RECOMMENDATIONS,
         include_custom_instructions=True,
     )
 
     logger.info(
         f"Prompt injection: {'enabled' if PROMPT_INJECTION_ENABLED else 'disabled'}, "
         f"template: {'custom' if custom_template else 'default'}, "
-        f"recommendations: {'enabled' if include_recommendations else 'disabled'}"
+        f"recommendations: {'enabled' if INCLUDE_TOOL_RECOMMENDATIONS else 'disabled'}"
     )
+
+
+# Initialize prompt engine at module level
+_initialize_prompt_engine()
 
 
 def build_system_prompt(
@@ -550,13 +521,12 @@ def build_system_prompt(
     return SYSTEM_PROMPT_TEMPLATE.format(project_context=project_context)
 
 
-# Initialize the prompt engine at module level
-_initialize_prompt_engine()
-
-
-# Default system prompt (without project context - populated at runtime)
-# Kept for backwards compatibility with tooling that imports this constant.
+# Default system prompt (without project context — populated at runtime)
 SYSTEM_PROMPT = build_system_prompt()
+
+# ---------------------------------------------------------------------------
+# Logging Configuration
+# ---------------------------------------------------------------------------
 
 VALID_LOG_LEVELS = ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 DEFAULT_LOG_LEVEL = "INFO"
@@ -567,16 +537,16 @@ def configure_logging(
     file_config: Optional[LogFileConfig] = None,
     timestamp: str = DEFAULT_TIMESTAMP,
 ) -> None:
-    """Configure logging format and destination.
+    """
+    Centralized logging configuration.
 
-    The file logging is a **tee**: the stderr handler stays, so the
-    operator still sees the output in the terminal, and the rotating log
-    file carries the history.
+    Sets up the root logger with the specified level, a consistent format
+    including timestamps and module names, and outputs to stderr (best
+    practice — keeps logs separate from stdout).
 
-    The dead ``to_file`` parameter that used to sit here wrote to a plain
-    ``logging.FileHandler`` — a handler that never rotates, so the file
-    grew until the disk was full.  It is replaced by the resolved
-    configuration of ``components.file_logging``, which rotates.
+    The file logging is a **tee**: when ``file_config`` is given, the
+    records go to the rotating log file *as well as* to stderr, and the
+    operator still sees them in the terminal.
 
     The function is called **twice**: once at module level, and once
     after the command line is parsed.  The second call uses
@@ -585,11 +555,12 @@ def configure_logging(
     the flags, and the module-level call stays stderr-only.
 
     Args:
-        level_name: The level of the root logger.
+        level_name: Logging level name (DEBUG, INFO, WARNING, ERROR, CRITICAL).
+                    Defaults to INFO.
         file_config: The resolved file-logging configuration, or ``None``
-            for stderr only (the default).
+                     for stderr only (the default).
         timestamp: How the date and the time are written in the log:
-            ``local``, ``utc``, ``epoch`` or ``none``.
+                   ``local``, ``utc``, ``epoch`` or ``none``.
     """
     level = getattr(logging, level_name.upper(), logging.INFO)
 
@@ -610,7 +581,7 @@ def configure_logging(
     logging.basicConfig(
         level=level,
         handlers=handlers,
-        force=True,
+        force=True,  # Reconfigure even if basicConfig was already called
     )
 
     # The third-party libraries write a line for every rule they try and
@@ -622,26 +593,32 @@ def configure_logging(
     quiet_third_party_loggers()
 
 
-# Apply default logging configuration
+# Apply default logging configuration at module level
 configure_logging(DEFAULT_LOG_LEVEL)
 
-# The console asks the terminal for its size.  Rich reads COLUMNS and
-# LINES from the environment before it asks the terminal, and the shell
-# exports them as a snapshot of the size the terminal had when the
-# shell started.  A console that believes them draws the multi-window
-# layout for a terminal that is not there: the frame is folded, the
-# panes leave their columns, and the screen scrolls on every frame.
-# See components/tui/terminal_size.py and
-# investigate/tui-selection-and-flicker/.
-console = build_console()
+console = Console()
 stats_renderer = StatsRenderer(console)
+
+
+# ---------------------------------------------------------------------------
+# Global spinner controller instance (accessed by toolkit modules)
+# ---------------------------------------------------------------------------
 spinner_controller = SpinnerController(console)
 
+
+# ---------------------------------------------------------------------------
+# HITL Runtime Toggle (global instance)
+# ---------------------------------------------------------------------------
 hitl_toggle = HITLRuntimeToggle(
     initial_state=HITL_ENABLED,
     console=console,
 )
 
+
+# ---------------------------------------------------------------------------
+# HITL Handler (global instance — wired into callback manager)
+# ---------------------------------------------------------------------------
+# Note: event_consumer is set later after it's created
 human_loop_handler = HumanLoopHandler(
     input_method=HITL_METHOD,
     default_timeout=HITL_TIMEOUT,
@@ -650,6 +627,7 @@ human_loop_handler = HumanLoopHandler(
     enable_hitl=HITL_ENABLED,
     runtime_toggle=hitl_toggle,
 )
+
 
 # ---------------------------------------------------------------------------
 # Chat History Manager shutdown helper
@@ -669,35 +647,51 @@ def _shutdown_chat_manager() -> None:
         pass
 
 
-# Signal handling state
+# ---------------------------------------------------------------------------
+# Signal handling for graceful shutdown
+# ---------------------------------------------------------------------------
+
 _shutdown_requested = False
-_active_tui_app: Optional[TuiApp] = None
 
 
 def _signal_handler(signum, frame):
-    """Graceful SIGINT/SIGTERM handler."""
-    global _shutdown_requested, _active_tui_app
+    """
+    Handle SIGINT (Ctrl+C) and SIGTERM for graceful shutdown.
+
+    Stops the spinner, ends the session, and exits cleanly.
+    If called a second time, force-exits immediately.
+    """
+    global _shutdown_requested
 
     if _shutdown_requested:
+        # Second signal — force exit without further cleanup
+        console.print("\n[yellow]Force quitting...[/yellow]")
+        spinner_controller.stop()
+        try:
+            from agent_cache_system import end_session
+            end_session()
+        except Exception:
+            pass
         sys.exit(130 if signum == signal.SIGINT else 143)
 
     _shutdown_requested = True
-    if _active_tui_app and hasattr(_active_tui_app, "state"):
-        _active_tui_app.state.exit_requested = True
-
     spinner_controller.stop()
+    console.print("\n[yellow]Signal received, shutting down gracefully...[/yellow]")
+
     try:
+        from agent_cache_system import end_session
         end_session()
     except Exception:
         pass
 
     _shutdown_chat_manager()
 
-    sys.exit(0)
+    console.print("[yellow]Goodbye![/yellow]")
+    sys.exit(0 if signum == signal.SIGTERM else 0)
 
 
 def _setup_signal_handlers():
-    """Register signal handlers."""
+    """Register signal handlers for graceful shutdown."""
     signal.signal(signal.SIGINT, _signal_handler)
     signal.signal(signal.SIGTERM, _signal_handler)
 
@@ -742,121 +736,24 @@ def _collect_all_tools() -> List[FunctionTool]:
 
 
 # ---------------------------------------------------------------------------
-# The tools the agent will really have
-# ---------------------------------------------------------------------------
-
-def _agent_tool_inventory(
-    use_retriever: bool,
-    selected_tools: Optional[List[FunctionTool]] = None,
-) -> List[FunctionTool]:
-    """
-    The tools the agent will really have.
-
-    One place decides it, so that the telemetry panel cannot disagree
-    with the agent: the retriever indexes these tools, the agent is
-    given these tools, and the panel names them.
-
-    The three modes are the three answers:
-
-    * the retriever reaches every tool of every toolkit - it picks the
-      ones it needs for a query out of them;
-    * ``--select`` gives the agent the tools the operator picked;
-    * ``--full`` gives the agent every tool of every toolkit.
-
-    Args:
-        use_retriever: True when the agent retrieves its tools on demand.
-        selected_tools: The tools the operator selected with ``--select``.
-
-    Returns:
-        The tools the agent will have.
-    """
-    if use_retriever:
-        from agent_tool_retriever import collect_tools
-
-        return collect_tools()
-
-    if selected_tools is None:
-        return _collect_all_tools()
-
-    return list(selected_tools)
-
-
-def _selected_tool_groups(tools: List[FunctionTool]) -> List[str]:
-    """
-    The categories the operator picked.
-
-    The picker of ``--select`` asks for categories - "Operating
-    System", "System", "Security" - and the telemetry panel names the
-    categories: the operator picked a category, and the name of one
-    tool out of the eleven of a category says nothing about the other
-    ten.
-
-    The order is the order of the menu: the tools carry their category
-    in their description, and the tools arrive in the order of the
-    discovery, so the groups come out in the order the operator saw
-    them in.
-
-    Args:
-        tools: The tools the operator selected.
-
-    Returns:
-        The names of the categories they belong to.
-    """
-    if not tools:
-        return []
-
-    from agent_tool_selection import group_tools_by_category
-
-    return list(group_tools_by_category(tools).keys())
-
-
-# ---------------------------------------------------------------------------
 # Agent factory
 # ---------------------------------------------------------------------------
-
-def _the_tools_the_agent_holds(
-    skill_tools: List[FunctionTool],
-    retrieved: List[FunctionTool],
-) -> List[str]:
-    """
-    The names of the tools the agent holds right now.
-
-    The skill tools are always there - the model cannot ask for a skill
-    it cannot see - and the tools the retriever handed out for the
-    question that runs now are held as well.
-
-    Args:
-        skill_tools: The tools of the skills.
-        retrieved: The tools the retriever handed out.
-
-    Returns:
-        The names of the tools.
-    """
-    names = [tool.metadata.name for tool in skill_tools]
-    names.extend(tool.metadata.name for tool in retrieved)
-    return names
-
 
 def create_agent(
     use_retriever: bool = True,
     top_k: int = SIMILARITY_TOP_K,
-    is_tui: bool = False,
     tools: Optional[List[FunctionTool]] = None,
     system_prompt: Optional[str] = None,
     callback_manager: Optional[CallbackManager] = None,
-    indexed_tools: Optional[List[FunctionTool]] = None,
-    on_loaded_tools: Optional[Callable[[List[str]], None]] = None,
     project_root: Optional[Path] = None,
 ):
     """
-    Create and configure the Torvalds FunctionAgent.
+    Create and configure the Torvalds agent.
 
     Args:
         use_retriever: If True, use on-demand tool retrieval.
                        If False, load tools upfront.
-        top_k: Number of tools to retrieve per query (retriever mode only).
-        is_tui: True when running inside the multi-window TUI (suppresses
-                console output that would corrupt the Live display).
+        top_k: Number of tools to retrieve per query (only used with retriever mode).
         tools: Pre-selected list of tools (used when --select is active).
                If None and use_retriever is False, all tools are loaded.
         system_prompt: Optional custom system prompt (includes project context).
@@ -868,20 +765,13 @@ def create_agent(
                          with no ``callback_manager`` field — so it must be
                          bound to the LLM (see
                          ``components.stats_handler.bind_callback_manager``).
-        indexed_tools: The tools the retriever indexes. ``None`` collects
-                       them from the toolkits. A caller that has already
-                       collected them hands the list over, so that the
-                       indexed tools are the very tools the caller knows
-                       about - the multi-window console, which names them
-                       in its telemetry panel.
-        on_loaded_tools: Called with the names of the tools the agent can
-                       call right now.  The tools the operator picked at
-                       startup are held from the first second, and in the
-                       mode of the retriever the tools it hands out for a
-                       question are held as well.
+        project_root: The path of the project the agent works in.  Its
+                      ``.torvalds/skills`` folder holds the local skills
+                      of the project, and they win over the ones of the
+                      operator.
 
     Returns:
-        FunctionAgent instance.
+        FunctionAgent instance
     """
     # The LLM asks again when the server fails for a reason that passes -
     # a model that died, a server that is busy, a connection that was cut.
@@ -892,7 +782,6 @@ def create_agent(
         base_url=OLLAMA_BASE_URL,
         request_timeout=REQUEST_TIMEOUT,
         temperature=0.0,
-        top_p=0.1,
         callback_manager=callback_manager,
         max_retries=MAX_RETRIES,
         retry_delay=RETRY_DELAY,
@@ -908,7 +797,7 @@ def create_agent(
 
     chat_memory = get_memory_buffer()
 
-    # Use the provided system prompt or build one with project context
+    # Use provided system prompt or build one with project context
     prompt = system_prompt or build_system_prompt()
 
     # The skills are the procedures the agent loads on demand.  They cost
@@ -920,12 +809,11 @@ def create_agent(
         body_token_limit=SKILLS_BODY_TOKEN_LIMIT,
         project_root=project_root,
     )
-    if skills and not is_tui:
+    if skills:
         console.print(
             f"[dim]Skills: {len(skills)} available (the catalog is loaded "
             f"on demand): {', '.join(skill.name for skill in skills)}[/dim]"
         )
-    if skills:
         prompt = f"{prompt}\n\n{skill_section}"
 
     # The escape hatch of the MCP servers that hide their catalog behind
@@ -936,17 +824,10 @@ def create_agent(
     mcp_always_on_tools = get_mcp_always_on_tools()
 
     if use_retriever:
+        # ---- On-demand tool retrieval mode ----
         from agent_tool_retriever import create_agent_with_retriever
-        if not is_tui:
-            console.print(f"[dim]Using on-demand tool retrieval (top_k={top_k})[/dim]")
 
-        # The tools the agent holds for the question that runs now: the
-        # skill tools and the ones the retriever handed out.
-        on_retrieve = None
-        if on_loaded_tools is not None:
-            on_retrieve = lambda retrieved: on_loaded_tools(
-                _the_tools_the_agent_holds(skill_tools, retrieved)
-            )
+        console.print(f"[dim]Using on-demand tool retrieval (top_k={top_k})[/dim]")
 
         agent = create_agent_with_retriever(
             llm=llm,
@@ -957,23 +838,14 @@ def create_agent(
             callback_manager=callback_manager,
             agent_class=HITLFunctionAgent,
             tools=list(skill_tools) + mcp_always_on_tools,
-            indexed_tools=indexed_tools,
-            on_retrieve=on_retrieve,
         )
-
-        if on_loaded_tools is not None:
-            # The skill tools are there before the first question is
-            # asked: the screen of the tools must not say that the
-            # agent holds nothing.
-            on_loaded_tools([tool.metadata.name for tool in skill_tools])
     else:
+        # ---- Full / selected tool loading mode ----
         if tools is None:
-            if not is_tui:
-                console.print("[dim]Loading ALL tools upfront (legacy mode)[/dim]")
+            console.print("[dim]Loading ALL tools upfront (legacy mode)[/dim]")
             tools = _collect_all_tools()
         else:
-            if not is_tui:
-                console.print(f"[dim]Loading {len(tools)} user-selected tools[/dim]")
+            console.print(f"[dim]Loading {len(tools)} user-selected tools[/dim]")
 
         # The skill tools are always there: a skill is loaded on demand,
         # and the model cannot ask for one it cannot see.  The escape
@@ -989,15 +861,10 @@ def create_agent(
             callback_manager=callback_manager,
         )
 
-        if on_loaded_tools is not None:
-            # Every tool of the inventory is held by the agent, and the
-            # skill tools are held as well.
-            on_loaded_tools([tool.metadata.name for tool in tools])
-
     # The agent needs to know the HITL and the context guard configuration.
-    # It is applied here (and re-applied per request) so the agent asks the
-    # human and waits for the answer, and so the guard trims the prompt
-    # only when it was asked for.
+    # It is applied here (and re-applied in main() when the CLI flags are
+    # parsed) so the agent asks the human and waits for the answer, and so
+    # the guard trims the prompt only when it was asked for.
     _apply_agent_config(agent)
 
     return agent
@@ -1022,11 +889,11 @@ def _apply_agent_config(agent) -> None:
 
 
 # ---------------------------------------------------------------------------
-# CLI Argument Parser
+# CLI
 # ---------------------------------------------------------------------------
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Torvalds AI Agent - Multi-Window Console")
+    parser = argparse.ArgumentParser(description="Torvalds AI Agent")
 
     # Mutually exclusive group for startup mode selection
     mode = parser.add_mutually_exclusive_group()
@@ -1055,7 +922,7 @@ def parse_args():
     parser.add_argument(
         "--no-events",
         action="store_true",
-        help="Disable event streaming",
+        help="Disable event streaming (legacy behavior)",
     )
     parser.add_argument(
         "--verbose-events",
@@ -1067,7 +934,8 @@ def parse_args():
         type=str,
         choices=VALID_LOG_LEVELS,
         default=config.get("logging.level", default=DEFAULT_LOG_LEVEL),
-        help="Set logging verbosity level (default: %(default)s)",
+        help="Set logging verbosity level (default: %(default)s). "
+             "Options: DEBUG, INFO, WARNING, ERROR, CRITICAL",
     )
 
     # --log-file, --log-dir, --log-max-size, --log-max-files, --log-symlink
@@ -1112,7 +980,7 @@ def parse_args():
     parser.add_argument(
         "--hitl-no-runtime-toggle",
         action="store_true",
-        help="Disable runtime HITL toggle commands",
+        help="Disable runtime HITL toggle commands (\\toggle-hitl, \\hitl-status, etc.)",
     )
     parser.add_argument(
         "--context-guard-on",
@@ -1131,7 +999,7 @@ def parse_args():
         ),
     )
     # ------------------------------------------------------------------
-    # Project Management CLI flags
+    # Project Management CLI flags (Step 05)
     # ------------------------------------------------------------------
     parser.add_argument(
         "--auto-scan",
@@ -1152,7 +1020,7 @@ def parse_args():
              "The agent will cd into this directory, auto-scan it, and register it.",
     )
     # ------------------------------------------------------------------
-    # Runtime Prompt Injection CLI flags
+    # Runtime Prompt Injection CLI flags (Step 06)
     # ------------------------------------------------------------------
     parser.add_argument(
         "--no-prompt-injection",
@@ -1177,7 +1045,7 @@ def parse_args():
         help="Force a specific project name for prompt context",
     )
     # ------------------------------------------------------------------
-    # Chat History Manager CLI flags
+    # Chat History Manager CLI flags (Step 10)
     # ------------------------------------------------------------------
     parser.add_argument(
         "--no-chat-history",
@@ -1188,25 +1056,6 @@ def parse_args():
         "--no-session-select",
         action="store_true",
         help="Skip the interactive startup session selection",
-    )
-    # TUI Specific Arguments
-    parser.add_argument(
-        "--tui",
-        action="store_true",
-        default=TUI_ENABLED_DEFAULT,
-        help="Launch interactive multi-window TUI workspace (default: True)",
-    )
-    parser.add_argument(
-        "--no-tui",
-        action="store_false",
-        dest="tui",
-        help="Disable multi-window TUI and use classic linear REPL loop",
-    )
-    parser.add_argument(
-        "--tui-fps",
-        type=int,
-        default=TUI_DEFAULT_FPS,
-        help="Target frames per second for TUI refresh loop (default: %(default)s)",
     )
     parser.add_argument(
         "--write-default-config",
@@ -1222,29 +1071,46 @@ def parse_args():
 # ---------------------------------------------------------------------------
 
 async def handle_hitl_command(cmd: str) -> Optional[str]:
-    """Handle HITL interactive slash commands."""
+    """
+    Handle HITL interactive commands.
+
+    Args:
+        cmd: The command string to process.
+
+    Returns:
+        Response message if it was a HITL command, None otherwise.
+    """
     if hitl_toggle.is_hitl_command(cmd):
         result = await hitl_toggle.process_command(cmd)
         if result:
+            # Also update the human_loop_handler's enable_hitl flag
             human_loop_handler.enable_hitl = hitl_toggle.is_enabled
             return result
     return None
 
 
 # ---------------------------------------------------------------------------
-# Core Prompt Handler
+# Runtime
 # ---------------------------------------------------------------------------
 
-async def prompt_handler(
-    cmd: str,
-    agent: FunctionAgent,
-    enable_stats: bool = True,
-    event_consumer: Optional[EventConsumer] = None,
-) -> Tuple[str, Optional[any]]:
+async def prompt_handler(cmd: str, agent: FunctionAgent, enable_stats: bool = True, event_consumer: Optional[EventConsumer] = None):
     """
-    Process a single command through the agent workflow.
+    Process a single command through the agent.
+
+    Uses event streaming to provide real-time feedback and spinner control.
+
+    Args:
+        cmd: User input string
+        agent: FunctionAgent instance
+        enable_stats: Whether to collect and return statistics
+        event_consumer: Optional pre-configured EventConsumer (for HITL integration)
+
+    Returns:
+        tuple: (response_text, stats) if enable_stats else (response_text, None)
     """
     stats_handler = None
+
+    # Build callback manager with HITL handler
     callback_handlers = []
 
     if enable_stats:
@@ -1252,7 +1118,9 @@ async def prompt_handler(
         stats_handler = RequestStatsHandler(request_id=request_id, user_query=cmd)
         callback_handlers.append(stats_handler)
 
+    # Add HITL handler to callback manager
     callback_handlers.append(human_loop_handler)
+
     callback_manager = CallbackManager(callback_handlers)
 
     # The LLM's own callback_manager is the one LlamaIndex actually uses
@@ -1267,7 +1135,7 @@ async def prompt_handler(
         event_consumer.set_stats_handler(stats_handler)
         event_consumer.set_human_loop_handler(human_loop_handler)
 
-    # Keep the agent's HITL configuration in sync with the runtime toggle so
+    # Keep the agent's configuration in sync with the runtime toggle so
     # the agent only asks when HITL is enabled.
     _apply_agent_config(agent)
     agent.hitl_enabled = human_loop_handler._is_hitl_enabled()
@@ -1276,11 +1144,12 @@ async def prompt_handler(
         chat_memory = get_memory_buffer()
         increment_session_commands()
 
-        # Inject project context into agent memory before each query
+        # Inject project context into agent memory before each query (Step 05)
         project_context = build_project_context()
         if project_context:
             chat_memory.put(ChatMessage(content=f"CONTEXT: {project_context}"))
 
+        # Create workflow handler
         workflow_handler = agent.run(
             cmd,
             memory=chat_memory,
@@ -1288,6 +1157,7 @@ async def prompt_handler(
             callback_manager=callback_manager,
         )
 
+        # Use event consumer for real-time feedback
         if event_consumer is None:
             state_handler = StateHandler()
             event_consumer = EventConsumer(
@@ -1303,7 +1173,9 @@ async def prompt_handler(
             # points at the handler for *this* request.
             event_consumer.set_stats_handler(stats_handler)
 
+        # Wire event consumer into human loop handler
         human_loop_handler.event_consumer = event_consumer
+
         result = await event_consumer.consume_events(workflow_handler, cmd)
 
         # The answer is rendered for the operator: the text of the model,
@@ -1322,6 +1194,7 @@ async def prompt_handler(
         return response_text, None
 
     except Exception as e:
+        from agent_cache_system import log_error
         from components.llm_errors import (
             describe,
             log_failure,
@@ -1343,41 +1216,6 @@ async def prompt_handler(
 
         return message, None
 
-
-def render_stats_summary(summary: dict) -> None:
-    """Render the stats summary table for classic linear mode."""
-    if "message" in summary:
-        console.print(f"[dim]{summary['message']}[/dim]")
-        return
-
-    from rich.table import Table
-    from rich.panel import Panel
-
-    table = Table(show_header=False, box=None, padding=(0, 1))
-    table.add_column("Metric", style="dim cyan")
-    table.add_column("Value", style="bold white")
-
-    table.add_row("📊 Total Requests", str(summary.get("total_requests", 0)))
-    table.add_row("🔢 Total Tokens", f"{summary.get('total_tokens', 0):,}")
-    table.add_row("🔁 Total LLM Calls", f"{summary.get('total_llm_calls', 0):,}")
-    table.add_row("🛠️ Total Tool Calls", f"{summary.get('total_tool_calls', 0):,}")
-    table.add_row("📈 Avg Tokens/Request", f"{summary.get('avg_tokens_per_request', 0):,.1f}")
-    table.add_row("⏱️ Avg Duration", f"{summary.get('avg_duration_ms', 0):,.1f}ms")
-    table.add_row("🔁 Avg LLM Calls/Request", f"{summary.get('avg_llm_calls_per_request', 0):,.1f}")
-    table.add_row("⚠️ Total Errors", str(summary.get("total_errors", 0)))
-
-    panel = Panel(
-        table,
-        title="[bold yellow]📊 Request Statistics Summary[/bold yellow]",
-        border_style="yellow",
-        padding=(1, 1),
-    )
-    console.print(panel)
-
-
-# ---------------------------------------------------------------------------
-# Help Screen
-# ---------------------------------------------------------------------------
 
 def render_help_text(
     chat_history_enabled: bool = True,
@@ -1408,72 +1246,171 @@ def render_help_text(
     return text
 
 
-# ---------------------------------------------------------------------------
-# Context Size
-# ---------------------------------------------------------------------------
+def render_stats_summary(summary: dict) -> None:
+    """Render the stats summary table."""
+    if "message" in summary:
+        console.print(f"[dim]{summary['message']}[/dim]")
+        return
 
-def _put_context_size(state, size, window: int) -> None:
-    """Put the size of the prompt into the state of the TUI.
+    from rich.table import Table
+    from rich.panel import Panel
 
-    The agent measures the prompt before every request to the model.
-    That measurement is what the telemetry panel shows, so the numbers
-    on the screen and the numbers in the log are the same numbers.
+    table = Table(show_header=False, box=None, padding=(0, 1))
+    table.add_column("Metric", style="dim cyan")
+    table.add_column("Value", style="bold white")
 
-    Args:
-        state: The state of the TUI the measurement belongs to.
-        size: The measured size of the prompt.
-        window: The context window of the model, in tokens.
-    """
-    state.update_context_size(
-        tokens=size.total_tokens,
-        messages=size.messages,
-        total_bytes=size.total_bytes,
-        window=window,
-        estimated=size.estimated,
+    table.add_row("📊 Total Requests", str(summary.get("total_requests", 0)))
+    table.add_row("🔢 Total Tokens", f"{summary.get('total_tokens', 0):,}")
+    table.add_row("🔁 Total LLM Calls", f"{summary.get('total_llm_calls', 0):,}")
+    table.add_row("🛠️ Total Tool Calls", f"{summary.get('total_tool_calls', 0):,}")
+    table.add_row(
+        "📈 Avg Tokens/Request",
+        f"{summary.get('avg_tokens_per_request', 0):,.1f}",
+    )
+    table.add_row(
+        "⏱️ Avg Duration",
+        f"{summary.get('avg_duration_ms', 0):,.1f}ms",
+    )
+    table.add_row(
+        "🔁 Avg LLM Calls/Request",
+        f"{summary.get('avg_llm_calls_per_request', 0):,.1f}",
+    )
+    table.add_row("⚠️ Total Errors", str(summary.get("total_errors", 0)))
+
+    panel = Panel(
+        table,
+        title="[bold yellow]📊 Request Statistics Summary[/bold yellow]",
+        border_style="yellow",
+        padding=(1, 1),
+    )
+    console.print(panel)
+
+
+async def main():
+    # Set up signal handlers before anything else
+    _setup_signal_handlers()
+
+    args = parse_args()
+
+    if args.write_default_config:
+        # The operator asked for a template.  Nothing else happens: this
+        # is not a run of the agent.
+        try:
+            written = config.write_default()
+        except FileExistsError as exc:
+            # The file is there, and it holds the operator's own
+            # settings.  It is not thrown away.
+            console.print(f"[yellow]{exc}[/yellow]")
+            sys.exit(2)
+        console.print(
+            f"[green]The configuration template was written to {written}[/green]"
+        )
+        console.print(
+            "[dim]Uncomment a line and change the value to make it yours.[/dim]"
+        )
+        return
+
+    # The file-logging configuration is resolved **once**, after the
+    # arguments are parsed: the flags win over the environment, and the
+    # environment wins over the defaults.  Without --log-file (and without
+    # TORVALDS_LOG_FILE) the resolution returns None and the agent logs
+    # to stderr exactly as it does today.
+    # The flag wins over the environment variable, and the environment
+    # variable wins over the configuration file.
+    log_file = config.flag("logging.file", args.log_file) if args.log_file else config.get("logging.file")
+    log_dir = config.flag("logging.dir", args.log_dir) if args.log_dir else config.get("logging.dir")
+    log_symlink = config.flag("logging.symlink", args.log_symlink) if args.log_symlink else config.get("logging.symlink")
+
+    file_config = resolve_config(
+        log_file=log_file,
+        log_dir=log_dir,
+        max_size=args.log_max_size,
+        max_files=args.log_max_files,
+        symlink=log_symlink,
     )
 
+    # Apply logging configuration from CLI argument (reconfigures if different from default)
+    configure_logging(args.log_level, file_config, args.log_timestamp)
 
-# ---------------------------------------------------------------------------
-# Chat Memory Count
-# ---------------------------------------------------------------------------
+    # Determine if stats are enabled (CLI flag overrides env var)
+    stats_enabled = STATS_ENABLED and not args.no_stats
 
-async def _count_memory_messages(state) -> None:
-    """
-    Count the messages of the chat memory - in the background.
+    # Determine if event streaming is enabled
+    events_enabled = ENABLE_EVENT_STREAMING and not args.no_events
+    verbose_events = ENABLE_VERBOSE_EVENTS or args.verbose_events
 
-    The history of the session is read and tokenized to be counted, and
-    a session with a long history takes seconds.  The work is done in a
-    thread, so the terminal is not held up by it, and the count reaches
-    the header when it is there.
+    # HITL configuration (CLI overrides env vars)
+    global hitl_enabled, hitl_method, hitl_timeout, hitl_default_answer
 
-    Args:
-        state: The state of the TUI the count belongs to.
-    """
-    try:
-        state.memory_msg_count = await asyncio.to_thread(count_memory_messages)
-    except Exception:
-        pass
+    hitl_enabled = HITL_ENABLED and not args.no_hitl
+    hitl_method = args.hitl_method
+    hitl_timeout = args.hitl_timeout
+    hitl_default_answer = args.hitl_default_answer
+    runtime_toggle_enabled = HITL_RUNTIME_TOGGLE and not args.hitl_no_runtime_toggle
 
+    # Context guard configuration (the CLI flag enables it, the environment
+    # variable can do the same).  The guard is off by default.
+    global context_guard_enabled
 
-# ---------------------------------------------------------------------------
-# Classic Linear REPL Mode
-# ---------------------------------------------------------------------------
+    context_guard_enabled = CONTEXT_GUARD_ENABLED or args.context_guard_on
 
-async def run_classic_repl(
-    args,
-    stats_enabled: bool,
-    events_enabled: bool,
-    verbose_events: bool,
-    hitl_method: str,
-    hitl_timeout: int,
-    runtime_toggle_enabled: bool,
-    chat_history_enabled: bool = True,
-    selected_tools: Optional[List[FunctionTool]] = None,
-    file_config: Optional[LogFileConfig] = None,
-    project_root: Optional[Path] = None,
-):
-    """Run classic linear REPL loop matching agent-torvalds.py."""
-    console.print("[cyan]Torvalds AI Agent (Classic Linear REPL)[/cyan]")
+    # The size of the prompt is logged with every request to the model.
+    global context_logging_enabled
+
+    context_logging_enabled = CONTEXT_SIZE_LOGGING_ENABLED and not args.no_context_log
+
+    # Chat History Manager enabled (Step 10)
+    chat_history_enabled = not args.no_chat_history
+    if not chat_history_enabled:
+        console.print(
+            "[yellow]--no-chat-history is deprecated: the chat history is no longer "
+            "the legacy single-session buffer. The flag now means 'persist nothing' "
+            "and the conversation runs in memory only.[/yellow]"
+        )
+
+    # Update global HITL components with CLI values
+    hitl_toggle._enabled = hitl_enabled
+    human_loop_handler.enable_hitl = hitl_enabled
+    human_loop_handler.input_method = hitl_method
+    human_loop_handler.default_timeout = hitl_timeout
+    # The CLI default answer must reach the handler as well, otherwise the
+    # timeout fallback ignores --hitl-default-answer (defect #6).
+    human_loop_handler.default_answer = hitl_default_answer
+
+    # Re-initialize input modules based on method
+    if hitl_method == "whiptail":
+        human_loop_handler.whiptail_input = WhiptailInputModule()
+    else:
+        human_loop_handler.console_input = ConsoleInputModule(console)
+
+    # ------------------------------------------------------------------
+    # Runtime Prompt Injection configuration (Step 06)
+    # ------------------------------------------------------------------
+    global PROMPT_INJECTION_ENABLED, INCLUDE_TOOL_RECOMMENDATIONS, prompt_engine, PROMPT_TEMPLATE_PATH
+
+    prompt_injection_enabled = PROMPT_INJECTION_ENABLED and not args.no_prompt_injection
+    include_recommendations = INCLUDE_TOOL_RECOMMENDATIONS and not args.no_tool_recommendations
+
+    # Re-initialize prompt engine with CLI overrides
+    if args.prompt_template:
+        PROMPT_TEMPLATE_PATH = args.prompt_template
+
+    custom_template = _load_custom_template(PROMPT_TEMPLATE_PATH)
+    prompt_engine = PromptTemplateEngine(
+        workspace_path=".",
+        system_prompt_template=custom_template,
+        include_tool_recommendations=include_recommendations,
+        include_custom_instructions=True,
+    )
+
+    # The configuration file is created when it is not there: the agent
+    # writes the template, every setting of it is a comment, and the
+    # operator gets a starting point to edit.  Nothing is overwritten,
+    # and a home directory that cannot be written to is not a reason to
+    # stop.
+    config.ensure_default()
+
+    console.print("[cyan]Torvalds AI Agent[/cyan]")
     console.print(f"[dim]Model: {MODEL} | Max iterations: {MAX_ITERATIONS}[/dim]")
     console.print(f"[dim]Logging: {args.log_level}[/dim]")
     if config.present:
@@ -1493,20 +1430,129 @@ async def run_classic_repl(
             f"(rotated at {file_config.max_bytes} bytes, "
             f"{file_config.backup_count} generations kept)[/dim]"
         )
-    console.print(f"[dim]Stats: {'enabled' if stats_enabled else 'disabled'}[/dim]")
-    console.print(f"[dim]Event streaming: {'enabled' if events_enabled else 'disabled'}[/dim]")
+    if stats_enabled:
+        console.print(
+            f"[dim]Stats: enabled (format={STATS_FORMAT}, verbose={'on' if STATS_VERBOSE else 'off'})[/dim]"
+        )
+    else:
+        console.print("[dim]Stats: disabled[/dim]")
     console.print(
-        f"[dim]HITL: {'enabled' if human_loop_handler.enable_hitl else 'disabled'} "
+        f"[dim]Event streaming: {'enabled' if events_enabled else 'disabled'}[/dim]"
+    )
+    console.print(
+        f"[dim]HITL: {'enabled' if hitl_enabled else 'disabled'} "
         f"(method={hitl_method}, timeout={describe_timeout(hitl_timeout)})[/dim]"
     )
+    console.print(
+        f"[dim]Prompt injection: {'enabled' if prompt_injection_enabled else 'disabled'}"
+        f" (recommendations={'on' if include_recommendations else 'off'})[/dim]"
+    )
+    console.print(
+        f"[dim]Context guard: {'enabled' if context_guard_enabled else 'disabled'}[/dim]"
+    )
+
+    # ------------------------------------------------------------------
+    # Project Path handling (Step 07) - Load a specific project
+    # ------------------------------------------------------------------
+    # The path of the project the agent works in.  The skills of the
+    # project are the ones under the ``.torvalds/skills`` folder of that
+    # path, and they win over the skills of the operator — the rule is
+    # the same for a third-party repository, and it does not depend on
+    # what the repository is.  A repository that carries a ``skills``
+    # folder of its own is read as well, and the folder of the agent
+    # does not stand in its way.
+    project_root = (
+        Path(args.project_path).resolve() if args.project_path else Path.cwd()
+    )
+
+    if args.project_path:
+        project_path = project_root
+
+        if not project_path.exists():
+            console.print(f"[red]Error: Project path does not exist: {project_path}[/red]")
+            from agent_cache_system import end_session
+            end_session()
+            sys.exit(1)
+
+        if not project_path.is_dir():
+            console.print(f"[red]Error: Project path is not a directory: {project_path}[/red]")
+            from agent_cache_system import end_session
+            end_session()
+            sys.exit(1)
+
+        # Change working directory to the project path
+        os.chdir(str(project_path))
+        console.print(f"[green]Working directory changed to: {project_path}[/green]")
+
+        # Re-initialize prompt engine with the new workspace path
+        custom_template = _load_custom_template(PROMPT_TEMPLATE_PATH)
+        prompt_engine = PromptTemplateEngine(
+            workspace_path=str(project_path),
+            system_prompt_template=custom_template,
+            include_tool_recommendations=include_recommendations,
+            include_custom_instructions=True,
+        )
+
+        # Auto-scan and register the project using load_project()
+        console.print("[dim]Scanning and registering project...[/dim]")
+        import json
+        load_result_str = load_project(
+            path=str(project_path),
+            force=True,
+        )
+        load_result = json.loads(load_result_str)
+
+        if load_result.get("status") == "loaded" and "project" in load_result:
+            proj = load_result["project"]
+            console.print(f"[green]Project loaded: {proj.get('name', 'unknown')} ({proj.get('type', 'Unknown')})[/green]")
+            console.print(f"[dim]Path: {proj.get('path', 'N/A')}[/dim]")
+            if proj.get("git_repo"):
+                console.print(f"[dim]Git branch: {proj.get('git_branch', 'N/A')}[/dim]")
+        else:
+            console.print("[yellow]Warning: Could not detect project type[/yellow]")
+
+        # Show project context status
+        ctx = build_project_context(str(project_path))
+        if ctx:
+            console.print(f"[dim]Project context: {ctx.strip()}[/dim]")
+        else:
+            console.print("[dim]No projects configured in workspace[/dim]")
+
+    elif args.auto_scan:
+        # ------------------------------------------------------------------
+        # Project Management initialization (Step 05)
+        # ------------------------------------------------------------------
+        console.print("[dim]Auto-scanning for projects...[/dim]")
+        initialize_project_management(
+            auto_scan=True,
+            override_project_type=args.project_type,
+        )
+        # Show project context status
+        ctx = build_project_context()
+        if ctx:
+            console.print(f"[dim]Project context: {ctx.strip()}[/dim]")
+        else:
+            console.print("[dim]No projects configured in workspace[/dim]")
+
+    # The folder of the local skills of the project is created here, and
+    # it is kept out of git: the procedures of a project are local, and
+    # the folder has to be there when a skill is copied into it.  The
+    # project manager does it.
+    console.print(f"[dim]{ensure_project_skills_folder(str(project_root))}[/dim]")
+
+    # Show active project if prompt injection is enabled
+    if prompt_injection_enabled and prompt_engine:
+        active_project = prompt_engine.config.get_all_projects()
+        if active_project:
+            console.print(f"[dim]Active projects: {len(active_project)} registered[/dim]")
+
     console.print("[dim]Type '\\help' to list all available commands.[/dim]")
+    console.print("[dim]Type '\\projects' to list registered projects.[/dim]")
     console.print("[dim]Type '\\exit' or '\\quit' to terminate.[/dim]")
     console.print("[dim]Type '\\stats' to view statistics summary.[/dim]")
-    console.print("[dim]Type '\\projects' to list registered projects.[/dim]")
-    console.print("[dim]Type '\\project-status' to check the git status.[/dim]")
     if chat_history_enabled:
         console.print("[dim]Type '\\chat-sessions' to list chat sessions.[/dim]")
-        console.print("[dim]Type '\\chat-select' to list them, '\\chat-select <n>' to switch to the n-th one.[/dim]")
+        console.print("[dim]Type '\\chat-select <id>' to switch sessions.[/dim]")
         console.print("[dim]Type '\\chat-info' to show the active session.[/dim]")
         console.print("[dim]Type '\\chat-user' to show or change your own settings.[/dim]")
     if runtime_toggle_enabled:
@@ -1514,15 +1560,77 @@ async def run_classic_repl(
         console.print("[dim]Type '\\toggle-hitl' to enable/disable HITL at runtime.[/dim]")
     console.print("[dim]Press Ctrl+C to exit gracefully.[/dim]\n")
 
+    # ------------------------------------------------------------------
+    # Chat History Manager initialization (Step 10)
+    # ------------------------------------------------------------------
+    if chat_history_enabled:
+        try:
+            console.print("[dim]Initializing chat history manager...[/dim]")
+            manager = initialize_chat_manager()
+            if manager.is_degraded:
+                console.print(
+                    "[yellow]The chat database is unreachable - running in local "
+                    "fallback mode. The history is not shared with other machines."
+                    "[/yellow]"
+                )
+            active = manager.get_active_session()
+            if active:
+                console.print(
+                    f"[dim]Chat session: {active.session_name} "
+                    f"({active.session_type.value})[/dim]"
+                )
+
+            if not args.no_session_select:
+                console.print("[cyan]Session selection:[/cyan]")
+                select_startup_session(
+                    input_func=lambda prompt="": console.input(prompt),
+                    output_func=lambda text: console.print(text),
+                )
+                selected = manager.get_active_session()
+                if selected:
+                    console.print(f"[green]Active chat session: {selected.session_name}[/green]")
+        except Exception as e:
+            console.print(f"[yellow]Chat history manager unavailable: {e}[/yellow]")
+            console.print("[dim]Falling back to the legacy single-session chat memory.[/dim]")
+
+    # Start a cache session
     start_session()
+
+    # Build system prompt with project context
+    system_prompt = build_system_prompt(force_project=args.force_project)
+
+    # -----------------------------------------------------------------------
+    # Startup mode decision: default (retriever) | --full | --select
+    # -----------------------------------------------------------------------
+    selected_tools: Optional[List[FunctionTool]] = None
+
+    if args.select:
+        # ---- Interactive tool selection mode ----
+        from agent_tool_selection import select_tools_interactively
+
+        selected_tools = select_tools_interactively()
+
+        if not selected_tools:
+            console.print("[yellow]No tools selected. Exiting.[/yellow]")
+            from agent_cache_system import end_session
+            end_session()
+            console.print("[yellow]Goodbye![/yellow]")
+            return
+
+        console.print(
+            f"[green]Starting agent with {len(selected_tools)} selected tool(s)...[/green]"
+        )
+
+    # Create agent
     agent = create_agent(
         use_retriever=not args.full and not args.select,
         top_k=args.top_k,
-        is_tui=False,
+        system_prompt=system_prompt,
         tools=selected_tools,
         project_root=project_root,
     )
 
+    # Create shared EventConsumer instance
     state_handler = StateHandler()
     event_consumer = EventConsumer(
         spinner_controller=spinner_controller,
@@ -1530,27 +1638,40 @@ async def run_classic_repl(
         console=console,
         verbose=verbose_events,
         hitl_timeout=hitl_timeout,
-        hitl_default_answer=args.hitl_default_answer,
-        hitl_enabled=human_loop_handler.enable_hitl,
+        hitl_default_answer=hitl_default_answer,
+        hitl_enabled=hitl_enabled,
         human_loop_handler=human_loop_handler,
     )
 
     while True:
         try:
             cmd = console.input("[green]>>> [/green]").strip()
-        except (EOFError, KeyboardInterrupt):
-            console.print("\n[yellow]Shutting down... Goodbye![/yellow]")
+        except EOFError:
+            # Handle EOF (e.g., piped input ends)
+            console.print("\n[yellow]EOF received, shutting down...[/yellow]")
+            from agent_cache_system import end_session
             end_session()
             _shutdown_chat_manager()
+            console.print("[yellow]Goodbye![/yellow]")
+            break
+        except KeyboardInterrupt:
+            # Handle Ctrl+C during input
+            console.print("\n[yellow]Interrupted, shutting down...[/yellow]")
+            from agent_cache_system import end_session
+            end_session()
+            _shutdown_chat_manager()
+            console.print("[yellow]Goodbye![/yellow]")
             break
 
         if cmd.lower() in ("\\exit", "\\quit"):
+            from agent_cache_system import end_session
             end_session()
             _shutdown_chat_manager()
             console.print("[yellow]Goodbye![/yellow]")
             break
 
         if is_help_command(cmd):
+            # Show the help screen with every available command
             render_help_text(
                 chat_history_enabled=chat_history_enabled,
                 runtime_toggle_enabled=runtime_toggle_enabled,
@@ -1558,6 +1679,7 @@ async def run_classic_repl(
             continue
 
         if cmd.lower() == "\\stats":
+            # Show statistics summary
             summary = get_stats_summary()
             render_stats_summary(summary)
             continue
@@ -1571,6 +1693,7 @@ async def run_classic_repl(
             continue
 
         if cmd.lower() == "\\hitl-status" and runtime_toggle_enabled:
+            # Show HITL status
             status_info = hitl_toggle.status_sync()
             hitl_stats = event_consumer.get_hitl_stats()
             console.print(f"\n[cyan]HITL Status:[/cyan]")
@@ -1599,7 +1722,7 @@ async def run_classic_repl(
         if not cmd:
             continue
 
-        # Project management commands
+        # Check for project management commands
         if is_project_command(cmd):
             try:
                 project_response = handle_project_command_markdown(cmd)
@@ -1609,7 +1732,7 @@ async def run_classic_repl(
                 console.print(Markdown(project_response))
             continue
 
-        # MikroTik RouterOS commands
+        # Check for MikroTik RouterOS commands
         if is_mikrotik_command(cmd):
             try:
                 mikrotik_response = await handle_mikrotik_command(cmd)
@@ -1619,7 +1742,7 @@ async def run_classic_repl(
                 console.print(Markdown(mikrotik_response))
             continue
 
-        # The web commands - the search and the session, without the model
+        # Check for the web commands - the search and the session, without the model
         if is_web_command(cmd):
             try:
                 web_response = await handle_web_command(cmd)
@@ -1629,7 +1752,7 @@ async def run_classic_repl(
                 console.print(Markdown(web_response))
             continue
 
-        # Chat history commands
+        # Check for chat session commands (Step 10)
         if chat_history_enabled and is_chat_command(cmd):
             try:
                 chat_response = handle_chat_command(cmd)
@@ -1642,12 +1765,15 @@ async def run_classic_repl(
                 print_verbatim(console, chat_response)
             continue
 
+        # Check for HITL commands (only if runtime toggle is enabled)
+        hitl_response = None
         if runtime_toggle_enabled:
             hitl_response = await handle_hitl_command(cmd)
-            if hitl_response:
-                console.print(f"[cyan]{hitl_response}[/cyan]")
-                continue
+        if hitl_response:
+            console.print(f"[cyan]{hitl_response}[/cyan]")
+            continue
 
+        # Use the global spinner controller
         spinner_controller.start()
         try:
             response, stats = await prompt_handler(
@@ -1663,540 +1789,13 @@ async def run_classic_repl(
         console.print(Markdown(response))
         console.rule()
 
+        # Render stats if enabled and available
         if stats_enabled and stats:
             stats_renderer.render(stats)
+
+            # Persist stats to cache if configured
             if STATS_PERSIST:
                 save_request_stats(stats.to_dict())
-
-
-# ---------------------------------------------------------------------------
-# Main Orchestrator
-# ---------------------------------------------------------------------------
-
-async def main():
-    global _active_tui_app, prompt_engine, PROMPT_INJECTION_ENABLED
-    global INCLUDE_TOOL_RECOMMENDATIONS, PROMPT_TEMPLATE_PATH
-
-    _setup_signal_handlers()
-
-    args = parse_args()
-
-    if args.write_default_config:
-        # The operator asked for a template.  Nothing else happens: this
-        # is not a run of the agent.
-        try:
-            written = config.write_default()
-        except FileExistsError as exc:
-            # The file is there, and it holds the operator's own
-            # settings.  It is not thrown away.
-            console.print(f"[yellow]{exc}[/yellow]")
-            sys.exit(2)
-        console.print(
-            f"[green]The configuration template was written to {written}[/green]"
-        )
-        console.print(
-            "[dim]Uncomment a line and change the value to make it yours.[/dim]"
-        )
-        return
-
-    # The configuration file is created when it is not there: the agent
-    # writes the template, every setting of it is a comment, and the
-    # operator gets a starting point to edit.  Nothing is overwritten,
-    # and a home directory that cannot be written to is not a reason to
-    # stop.
-    config.ensure_default()
-
-    # The file-logging configuration is resolved **once**, after the
-    # arguments are parsed: the flags win over the environment, and the
-    # environment wins over the defaults.  Without --log-file (and without
-    # TORVALDS_LOG_FILE) the resolution returns None and the agent logs
-    # to stderr exactly as it does today.
-    # The flag wins over the environment variable, and the environment
-    # variable wins over the configuration file.
-    log_file = config.flag("logging.file", args.log_file) if args.log_file else config.get("logging.file")
-    log_dir = config.flag("logging.dir", args.log_dir) if args.log_dir else config.get("logging.dir")
-    log_symlink = config.flag("logging.symlink", args.log_symlink) if args.log_symlink else config.get("logging.symlink")
-
-    file_config = resolve_config(
-        log_file=log_file,
-        log_dir=log_dir,
-        max_size=args.log_max_size,
-        max_files=args.log_max_files,
-        symlink=log_symlink,
-    )
-
-    configure_logging(args.log_level, file_config, args.log_timestamp)
-
-    stats_enabled = STATS_ENABLED and not args.no_stats
-    events_enabled = ENABLE_EVENT_STREAMING and not args.no_events
-    verbose_events = ENABLE_VERBOSE_EVENTS or args.verbose_events
-
-    global hitl_enabled, hitl_method, hitl_timeout, hitl_default_answer
-
-    hitl_enabled = HITL_ENABLED and not args.no_hitl
-    hitl_method = args.hitl_method
-    hitl_timeout = args.hitl_timeout
-    hitl_default_answer = args.hitl_default_answer
-    runtime_toggle_enabled = HITL_RUNTIME_TOGGLE and not args.hitl_no_runtime_toggle
-
-    # Context guard configuration (the CLI flag enables it, the environment
-    # variable can do the same).  The guard is off by default.
-    global context_guard_enabled
-
-    context_guard_enabled = CONTEXT_GUARD_ENABLED or args.context_guard_on
-
-    # The size of the prompt is logged with every request to the model.
-    global context_logging_enabled
-
-    context_logging_enabled = CONTEXT_SIZE_LOGGING_ENABLED and not args.no_context_log
-
-    # Chat History Manager enabled
-    chat_history_enabled = not args.no_chat_history
-    if not chat_history_enabled:
-        console.print(
-            "[yellow]--no-chat-history is deprecated: the chat history is no longer "
-            "the legacy single-session buffer. The flag now means 'persist nothing' "
-            "and the conversation runs in memory only.[/yellow]"
-        )
-
-    # Runtime Prompt Injection configuration
-    prompt_injection_enabled = PROMPT_INJECTION_ENABLED and not args.no_prompt_injection
-    include_recommendations = INCLUDE_TOOL_RECOMMENDATIONS and not args.no_tool_recommendations
-
-    # Keep the module-level state in sync so build_system_prompt() honours
-    # the CLI overrides at runtime.
-    PROMPT_INJECTION_ENABLED = prompt_injection_enabled
-    INCLUDE_TOOL_RECOMMENDATIONS = include_recommendations
-
-    if args.prompt_template:
-        PROMPT_TEMPLATE_PATH = args.prompt_template
-
-    # Initialize the prompt engine with CLI overrides
-    _initialize_prompt_engine(
-        workspace_path=".",
-        include_recommendations=include_recommendations,
-    )
-
-    hitl_toggle._enabled = hitl_enabled
-    human_loop_handler.enable_hitl = hitl_enabled
-    human_loop_handler.input_method = hitl_method
-    human_loop_handler.default_timeout = hitl_timeout
-    # The CLI default answer must reach the handler as well, otherwise the
-    # timeout fallback ignores --hitl-default-answer (defect #6).
-    human_loop_handler.default_answer = hitl_default_answer
-
-    # Check whether TUI mode should be launched
-    is_interactive_tty = sys.stdin.isatty() if hasattr(sys.stdin, "isatty") else False
-    use_tui = args.tui and is_interactive_tty
-
-    # ------------------------------------------------------------------
-    # Project Path handling - Load a specific project
-    # ------------------------------------------------------------------
-    # The path of the project the agent works in.  The skills of the
-    # project are the ones under the ``.torvalds/skills`` folder of that
-    # path, and they win over the skills of the operator — the rule is
-    # the same for a third-party repository, and it does not depend on
-    # what the repository is.  A repository that carries a ``skills``
-    # folder of its own is read as well, and the folder of the agent
-    # does not stand in its way.
-    project_root = (
-        Path(args.project_path).resolve() if args.project_path else Path.cwd()
-    )
-
-    if args.project_path:
-        project_path = project_root
-
-        if not project_path.exists():
-            console.print(f"[red]Error: Project path does not exist: {project_path}[/red]")
-            end_session()
-            sys.exit(1)
-
-        if not project_path.is_dir():
-            console.print(f"[red]Error: Project path is not a directory: {project_path}[/red]")
-            end_session()
-            sys.exit(1)
-
-        # Change working directory to the project path
-        os.chdir(str(project_path))
-        console.print(f"[green]Working directory changed to: {project_path}[/green]")
-
-        # Re-initialize prompt engine with the new workspace path
-        _initialize_prompt_engine(
-            workspace_path=str(project_path),
-            include_recommendations=include_recommendations,
-        )
-
-        # Auto-scan and register the project using load_project()
-        console.print("[dim]Scanning and registering project...[/dim]")
-        load_result_str = load_project(path=str(project_path), force=True)
-        load_result = json.loads(load_result_str)
-
-        if load_result.get("status") == "loaded" and "project" in load_result:
-            proj = load_result["project"]
-            console.print(
-                f"[green]Project loaded: {proj.get('name', 'unknown')} "
-                f"({proj.get('type', 'Unknown')})[/green]"
-            )
-            console.print(f"[dim]Path: {proj.get('path', 'N/A')}[/dim]")
-            if proj.get("git_repo"):
-                console.print(f"[dim]Git branch: {proj.get('git_branch', 'N/A')}[/dim]")
-        else:
-            console.print("[yellow]Warning: Could not detect project type[/yellow]")
-
-        # Show project context status
-        ctx = build_project_context(str(project_path))
-        if ctx:
-            console.print(f"[dim]Project context: {ctx.strip()}[/dim]")
-        else:
-            console.print("[dim]No projects configured in workspace[/dim]")
-
-    elif args.auto_scan:
-        # ------------------------------------------------------------------
-        # Project Management initialization
-        # ------------------------------------------------------------------
-        console.print("[dim]Auto-scanning for projects...[/dim]")
-        initialize_project_management(
-            auto_scan=True,
-            override_project_type=args.project_type,
-        )
-        ctx = build_project_context()
-        if ctx:
-            console.print(f"[dim]Project context: {ctx.strip()}[/dim]")
-        else:
-            console.print("[dim]No projects configured in workspace[/dim]")
-
-    # The folder of the local skills of the project is created here, and
-    # it is kept out of git: the procedures of a project are local, and
-    # the folder has to be there when a skill is copied into it.  The
-    # project manager does it.
-    console.print(f"[dim]{ensure_project_skills_folder(str(project_root))}[/dim]")
-
-    # Show active projects if prompt injection is enabled
-    if prompt_injection_enabled and prompt_engine:
-        active_projects = prompt_engine.config.get_all_projects()
-        if active_projects:
-            console.print(f"[dim]Active projects: {len(active_projects)} registered[/dim]")
-
-    console.print(
-        f"[dim]Prompt injection: {'enabled' if prompt_injection_enabled else 'disabled'}"
-        f" (recommendations={'on' if include_recommendations else 'off'})[/dim]"
-    )
-
-    # ------------------------------------------------------------------
-    # Startup tool selection (--select)
-    # ------------------------------------------------------------------
-    selected_tools: Optional[List[FunctionTool]] = None
-
-    if args.select:
-        from agent_tool_selection import select_tools_interactively
-
-        selected_tools = select_tools_interactively()
-
-        if not selected_tools:
-            console.print("[yellow]No tools selected. Exiting.[/yellow]")
-            end_session()
-            console.print("[yellow]Goodbye![/yellow]")
-            return
-
-        console.print(
-            f"[green]Starting agent with {len(selected_tools)} selected tool(s)...[/green]"
-        )
-
-    # ------------------------------------------------------------------
-    # Chat History Manager initialization
-    # ------------------------------------------------------------------
-    chat_manager = None
-    if chat_history_enabled:
-        try:
-            console.print("[dim]Initializing chat history manager...[/dim]")
-            chat_manager = initialize_chat_manager()
-            if chat_manager.is_degraded:
-                console.print(
-                    "[yellow]The chat database is unreachable - running in local "
-                    "fallback mode. The history is not shared with other machines."
-                    "[/yellow]"
-                )
-            active = chat_manager.get_active_session()
-            if active:
-                console.print(
-                    f"[dim]Chat session: {active.session_name} "
-                    f"({active.session_type.value})[/dim]"
-                )
-
-        except Exception as e:
-            console.print(f"[yellow]Chat history manager unavailable: {e}[/yellow]")
-            console.print("[dim]Falling back to the legacy single-session chat memory.[/dim]")
-
-    if not use_tui:
-        # The classic console asks the operator which session to work in,
-        # in the terminal, before the REPL starts.
-        #
-        # The multi-window TUI asks the same question inside its own
-        # layout: the picker of the sessions is in the document pane, and
-        # the agent waits for the answer (see TuiApp and
-        # select_session_at_startup below).  Both front-ends use the same
-        # rules and the same numbering - see
-        # chat_manager.session_selector.apply_session_answer.
-        if chat_history_enabled and not args.no_session_select and chat_manager is not None:
-            console.print("[cyan]Session selection:[/cyan]")
-            select_startup_session(
-                input_func=lambda prompt="": console.input(prompt),
-                output_func=lambda text: console.print(text),
-            )
-            selected = chat_manager.get_active_session()
-            if selected:
-                console.print(f"[green]Active chat session: {selected.session_name}[/green]")
-
-        # Re-initialize input modules for classic console
-        if hitl_method == "whiptail":
-            human_loop_handler.whiptail_input = WhiptailInputModule()
-        else:
-            human_loop_handler.console_input = ConsoleInputModule(console)
-
-        await run_classic_repl(
-            args=args,
-            stats_enabled=stats_enabled,
-            events_enabled=events_enabled,
-            verbose_events=verbose_events,
-            hitl_method=hitl_method,
-            hitl_timeout=hitl_timeout,
-            runtime_toggle_enabled=runtime_toggle_enabled,
-            chat_history_enabled=chat_history_enabled,
-            selected_tools=selected_tools,
-            file_config=file_config,
-            project_root=project_root,
-        )
-        return
-
-    # ---- Launch Multi-Window TUI Mode ----
-    start_session()
-
-    # Create thread-safe TUI state
-    tui_state = TuiState()
-
-    # The panes of the last run are restored: the operator hid the
-    # processes of the agent, and the next start shows them again.
-    #
-    # The state is a file of its own -- the configuration file is the
-    # operator's -- and the file of the project wins over the global
-    # one when it is there.
-    state_store = State(project_root=project_root)
-
-    # A value the state carries and the panes cannot use is a warning
-    # and not a failure: the default stands, and the operator is told
-    # at the start of the session.
-    for problem in tui_state.restore_panes(state_store):
-        state_store.problems.append(problem)
-
-    tui_state.model_name = MODEL
-    if args.select:
-        # The count of the tools is on the row of the tools; the mode
-        # only says which mode it is.
-        tui_state.mode = "Selected tools"
-    elif args.full:
-        tui_state.mode = "Full upfront"
-    else:
-        tui_state.mode = f"Retriever (top_k={args.top_k})"
-    tui_state.hitl_enabled = hitl_enabled
-    tui_state.hitl_timeout = hitl_timeout
-    tui_state.hitl_default_answer = hitl_default_answer
-
-    # Populate the project context in the TUI state.
-    #
-    # The **path** is the root the agent runs in, and it does not come
-    # from the registry: ``list_projects`` carries no path in its payload,
-    # and the first entry of a registry is not the project the operator is
-    # in.  Without a path, ``Ctrl+A`` wrote the artifact into the home
-    # directory of the machine while the agent worked in a project -- the
-    # operator reported it on 2026-12-23 (#159).
-    # The project the agent runs in is under version control (#164).
-    #
-    # The telemetry pane names the branch of the project it runs, and a
-    # project with no repository has no branch to name.  The repository
-    # is started here - where the operator asked for the project, and
-    # before the branch is read - and never by the pane, which is a
-    # readout and does not write.  It stops at ``init``: the first
-    # commit needs the operator's approval for that action.
-    #
-    # A project inside a parent repository is left alone: git's
-    # discovery already finds that one, and a nested repository is not
-    # made inside a monorepo.
-    if project_root:
-        try:
-            from project_manager.git_status import ensure_repository
-
-            ensure_repository(str(project_root))
-        except Exception as error:
-            logger.warning(f"The repository of {project_root} was not started: {error}")
-
-    try:
-        from project_manager.agent_project_manager_toolkit import list_projects
-
-        projects_payload = json.loads(list_projects("."))
-    except Exception:
-        projects_payload = {}
-
-    tui_state.update_project_context(
-        **tui_project_context(project_root, projects_payload)
-    )
-
-    # Populate the active chat session in the TUI state
-    try:
-        manager = get_chat_manager()
-        if manager is not None and manager.is_initialized:
-            session = manager.get_active_session()
-            if session is not None:
-                tui_state.update_chat_session(
-                    session_name=session.session_name,
-                    session_type=session.session_type.value,
-                    session_id=session.session_id,
-                )
-    except Exception:
-        pass
-
-    # Provide silent console for background EventConsumer and SpinnerController
-    # to prevent terminal scroll tearing while Live is active
-    tui_silent_console = Console(file=io.StringIO())
-    tui_spinner_controller = SpinnerController(tui_silent_console)
-
-    # Wire TuiInputModule for non-blocking command bar HITL prompts
-    tui_input_module = TuiInputModule(tui_state)
-    human_loop_handler.console_input = tui_input_module
-
-    # Create EventConsumer with silent console and connect TuiEventAdapter
-    state_handler = StateHandler()
-    event_consumer = EventConsumer(
-        spinner_controller=tui_spinner_controller,
-        state_handler=state_handler,
-        console=tui_silent_console,
-        verbose=verbose_events,
-        hitl_timeout=hitl_timeout,
-        hitl_default_answer=hitl_default_answer,
-        hitl_enabled=hitl_enabled,
-        human_loop_handler=human_loop_handler,
-    )
-    event_consumer.console_input = tui_input_module
-
-    # Connect adapter callbacks
-    event_adapter = TuiEventAdapter(tui_state)
-    event_adapter.register_with_event_consumer(event_consumer)
-
-    # Build the system prompt with project context
-    system_prompt = build_system_prompt(force_project=args.force_project)
-
-    # The tools the agent will have.  The inventory is measured once, and
-    # the very same list is given to the agent - the retriever indexes
-    # it, the agent is handed it - so the panel and the agent cannot
-    # disagree about what the agent can do.
-    use_retriever = not args.full and not args.select
-    inventory = _agent_tool_inventory(use_retriever, selected_tools)
-
-    # Create Agent
-    agent = create_agent(
-        use_retriever=use_retriever,
-        top_k=args.top_k,
-        is_tui=True,
-        # The retriever indexes the inventory itself; the other modes are
-        # given the tools directly.
-        tools=None if use_retriever else inventory,
-        indexed_tools=inventory if use_retriever else None,
-        system_prompt=system_prompt,
-        # The tools the agent can call right now.  The screen of the
-        # tools shows them next to the tools that are available, and it
-        # must not guess which of the two it is showing.
-        on_loaded_tools=lambda names: tui_state.update_loaded_tools(names),
-        project_root=project_root,
-    )
-
-    # The tools the agent really has, for the telemetry panel.  The row
-    # used to name four toolkits that were written into the source; it
-    # names the tools now - the ones the operator picked with --select,
-    # every tool in --full, and every tool the retriever indexes.  When
-    # the operator picked the tools by hand, the row names the
-    # categories they came from: that is what the operator picked.
-    if args.select:
-        tool_scope = "selected"
-    elif args.full:
-        tool_scope = "loaded"
-    else:
-        tool_scope = "indexed"
-
-    tui_state.update_tools(
-        [tool.metadata.name for tool in inventory],
-        scope=tool_scope,
-        # The operator picked categories, and the panel names them.
-        groups=_selected_tool_groups(inventory) if tool_scope == "selected" else None,
-    )
-
-    # The size of the context reaches the telemetry panel: the agent
-    # measures the prompt before every request, and the observer puts
-    # that measurement into the state of the TUI.  The observer is
-    # installed here and not in the classic console — there is no panel
-    # there.
-    if isinstance(agent, HITLFunctionAgent):
-        agent.context_observer = lambda size, window: _put_context_size(
-            tui_state, size, window
-        )
-
-        # The iteration of the workflow reaches the progress panel: the
-        # agent counts the requests it makes to the model, and the
-        # observer puts the number into the state of the TUI.  The
-        # observer is installed here and not in the classic console —
-        # there is no panel there.
-        agent.iteration_observer = (
-            lambda iteration, budget: tui_state.update_workflow_iteration(
-                iteration, budget
-            )
-        )
-
-    # The budget of the run is known before the first request: the panel
-    # shows it from the start, instead of the number it used to carry
-    # when nobody had told it.
-    tui_state.update_workflow_iteration(0, MAX_ITERATIONS)
-
-    # Count chat memory messages.  The count is read in the background:
-    # the history of the session is read and tokenized for it, and that
-    # takes seconds when the session is long.
-    memory_count_task = asyncio.create_task(_count_memory_messages(tui_state))
-
-    # Create and run TUI App
-    app = TuiApp(
-        agent=agent,
-        prompt_handler_fn=prompt_handler,
-        state=tui_state,
-        console=console,
-        target_fps=args.tui_fps,
-        hitl_toggle=hitl_toggle,
-        event_consumer=event_consumer,
-        stats_enabled=stats_enabled,
-        chat_history_enabled=chat_history_enabled,
-        project_manager_enabled=True,
-        # The log of the agent goes into this file while the TUI is up -
-        # the terminal belongs to the layout.  When the operator did not
-        # ask for a log file, the default of the project is used.
-        log_config=file_config,
-        # The way the date and the time are written in the log of the
-        # TUI - the same line the stderr writes.
-        timestamp=args.log_timestamp,
-        # The operator is asked which session to work in, inside the
-        # layout: the picker is in the document pane, and the agent
-        # waits for the answer instead of working in the session that
-        # was active last.
-        select_session_at_startup=not args.no_session_select,
-        # The file that carries the panes of the last run, so that the
-        # next start shows the panes the operator left.
-        state_store=state_store,
-    )
-    _active_tui_app = app
-
-    try:
-        await app.run()
-    finally:
-        if not memory_count_task.done():
-            memory_count_task.cancel()
-        end_session()
-        _shutdown_chat_manager()
-        console.print("[yellow]Torvalds AI Agent session terminated. Goodbye![/yellow]")
 
 
 if __name__ == "__main__":

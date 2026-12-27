@@ -205,10 +205,10 @@ def test_the_guard_on_trims_the_prompt():
 
 
 def _load_orchestrator(monkeypatch, argv):
-    """Load ``agent-torvalds.py`` with *argv* as its command line."""
+    """Load ``agent-torvalds-cli.py`` with *argv* as its command line."""
     monkeypatch.setattr(sys, "argv", argv)
     spec = importlib.util.spec_from_file_location(
-        "agent_torvalds_cli", REPO_ROOT / "agent-torvalds.py"
+        "agent_torvalds_cli", REPO_ROOT / "agent-torvalds-cli.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -218,7 +218,7 @@ def _load_orchestrator(monkeypatch, argv):
 def test_the_flag_is_off_by_default(monkeypatch):
     """Without the flag, the guard stays off."""
     monkeypatch.delenv("TORVALDS_CONTEXT_GUARD", raising=False)
-    module = _load_orchestrator(monkeypatch, ["agent-torvalds.py"])
+    module = _load_orchestrator(monkeypatch, ["agent-torvalds-cli.py"])
 
     args = module.parse_args()
 
@@ -231,7 +231,7 @@ def test_the_flag_turns_the_guard_on(monkeypatch):
     """``--context-guard-on`` turns the guard on."""
     monkeypatch.delenv("TORVALDS_CONTEXT_GUARD", raising=False)
     module = _load_orchestrator(
-        monkeypatch, ["agent-torvalds.py", "--context-guard-on"]
+        monkeypatch, ["agent-torvalds-cli.py", "--context-guard-on"]
     )
 
     args = module.parse_args()
@@ -244,7 +244,7 @@ def test_the_flag_turns_the_guard_on(monkeypatch):
 def test_the_environment_variable_turns_the_guard_on(monkeypatch):
     """``TORVALDS_CONTEXT_GUARD=true`` turns the guard on as well."""
     monkeypatch.setenv("TORVALDS_CONTEXT_GUARD", "true")
-    module = _load_orchestrator(monkeypatch, ["agent-torvalds.py"])
+    module = _load_orchestrator(monkeypatch, ["agent-torvalds-cli.py"])
 
     args = module.parse_args()
 
@@ -255,7 +255,7 @@ def test_the_environment_variable_turns_the_guard_on(monkeypatch):
 def test_the_configuration_reaches_the_agent(monkeypatch):
     """The effective configuration is applied to the agent."""
     monkeypatch.delenv("TORVALDS_CONTEXT_GUARD", raising=False)
-    module = _load_orchestrator(monkeypatch, ["agent-torvalds.py"])
+    module = _load_orchestrator(monkeypatch, ["agent-torvalds-cli.py"])
 
     agent = HITLFunctionAgent(llm=FakeOllama(), tools=[])
 
@@ -272,15 +272,15 @@ def test_the_multi_window_orchestrator_has_the_same_flag(monkeypatch):
     """The multi-window console variant offers the same switch."""
     monkeypatch.delenv("TORVALDS_CONTEXT_GUARD", raising=False)
     spec = importlib.util.spec_from_file_location(
-        "agent_torvalds_mw_cli", REPO_ROOT / "agent-torvalds-mw.py"
+        "agent_torvalds_mw_cli", REPO_ROOT / "agent-torvalds.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
-    monkeypatch.setattr(sys, "argv", ["agent-torvalds-mw.py"])
+    monkeypatch.setattr(sys, "argv", ["agent-torvalds.py"])
     assert module.parse_args().context_guard_on is False
 
     monkeypatch.setattr(
-        sys, "argv", ["agent-torvalds-mw.py", "--context-guard-on"]
+        sys, "argv", ["agent-torvalds.py", "--context-guard-on"]
     )
     assert module.parse_args().context_guard_on is True

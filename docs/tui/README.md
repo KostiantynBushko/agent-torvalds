@@ -1,6 +1,6 @@
 # The Torvalds TUI — the documentation of the multi-window console
 
-`agent-torvalds-mw.py` is the multi-window console agent: a persistent
+`agent-torvalds.py` is the multi-window console agent: a persistent
 terminal interface with a document pane, a progress pane, a telemetry
 pane, a process pane and a command bar.
 
@@ -161,7 +161,7 @@ git not found on PATH: the branch is read from .git; initialising, status and co
 
 A run ends with the report of the request, in the document pane and under the
 answer: the duration, the number of the calls, the tokens, the tools and the
-number of their invocations.  The console of `agent-torvalds.py` prints the
+number of their invocations.  The console of `agent-torvalds-cli.py` prints the
 same report as a panel under the rule of its answer, and both windows read it
 from one list of rows — they cannot say different things about the same run.
 

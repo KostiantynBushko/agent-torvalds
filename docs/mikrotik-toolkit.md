@@ -35,7 +35,7 @@ toolkits/MikroTik-RouterOS/               the toolkit folder
 └── agent_mikrotik_toolkit.py             the LlamaIndex adapter - the eight tools
         │
         ▼
-agent-torvalds.py / -mw.py               the orchestrators
+agent-torvalds.py / -cli.py              the orchestrators
 ```
 
 The adapter is a submodule of the toolkit package, so it is reached through
@@ -243,8 +243,8 @@ The operator can drive the toolkit directly from the REPL, next to the
 | `\router-interfaces <target>` | List the interfaces of a router. |
 | `\router-backup <target>` | Export the configuration of a router. |
 
-They work in the classic REPL (`agent-torvalds.py`) and in the multi-window
-TUI (`agent-torvalds-mw.py`), and they are listed by `\help` under
+They work in the classic REPL (`agent-torvalds-cli.py`) and in the multi-window
+TUI (`agent-torvalds.py`), and they are listed by `\help` under
 **Network Devices (MikroTik RouterOS)**.
 
 ---

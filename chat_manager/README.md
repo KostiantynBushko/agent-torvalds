@@ -969,7 +969,7 @@ User settings:
 
 ## Agent Integration
 
-The integration lives in `agent-torvalds.py` and `agent-torvalds-mw.py`.
+The integration lives in `agent-torvalds.py` and `agent-torvalds-cli.py`.
 
 ### Wiring
 

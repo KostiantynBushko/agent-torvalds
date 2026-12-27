@@ -3,8 +3,8 @@ Central Registry of Interactive Slash Commands.
 
 Every interactive command supported by the Torvalds agent is declared here
 exactly once, together with a short human-readable description.  Both
-orchestrators — the classic ``agent-torvalds.py`` REPL and the multi-window
-``agent-torvalds-mw.py`` TUI — render their ``\\help`` output from this
+orchestrators — the classic ``agent-torvalds-cli.py`` REPL and the multi-window
+``agent-torvalds.py`` TUI — render their ``\\help`` output from this
 registry, so the help screen can never drift away from the real behaviour.
 
 The registry is pure data: it never executes anything.  Dispatch stays in the

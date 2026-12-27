@@ -2,7 +2,7 @@
 The system prompt of the agent — one text, one place.
 
 Two orchestrators read this file: the classic console agent
-(``agent-torvalds.py``) and the multi-window one (``agent-torvalds-mw.py``).
+(``agent-torvalds-cli.py``) and the multi-window one (``agent-torvalds.py``).
 The template used to live in each of them, and the two copies drifted:
 the rule about the user path of the machine was added to one of them
 and not to the other, so the multi-window agent told the model about it

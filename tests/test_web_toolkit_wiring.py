@@ -41,14 +41,14 @@ WEB_TOOL_NAMES = {
 
 
 def load_classic_agent():
-    """Load ``agent-torvalds.py`` as an importable module.
+    """Load ``agent-torvalds-cli.py`` as an importable module.
 
     Returns:
         The module.
     """
     if "agent_torvalds_classic_web" in sys.modules:
         return sys.modules["agent_torvalds_classic_web"]
-    path = ROOT / "agent-torvalds.py"
+    path = ROOT / "agent-torvalds-cli.py"
     spec = importlib.util.spec_from_file_location("agent_torvalds_classic_web", path)
     module = importlib.util.module_from_spec(spec)
     sys.modules["agent_torvalds_classic_web"] = module
@@ -57,14 +57,14 @@ def load_classic_agent():
 
 
 def load_mw_agent():
-    """Load ``agent-torvalds-mw.py`` as an importable module.
+    """Load ``agent-torvalds.py`` as an importable module.
 
     Returns:
         The module.
     """
     if "agent_torvalds_mw_web" in sys.modules:
         return sys.modules["agent_torvalds_mw_web"]
-    path = ROOT / "agent-torvalds-mw.py"
+    path = ROOT / "agent-torvalds.py"
     spec = importlib.util.spec_from_file_location("agent_torvalds_mw_web", path)
     module = importlib.util.module_from_spec(spec)
     sys.modules["agent_torvalds_mw_web"] = module
@@ -85,7 +85,7 @@ def names_of(tools) -> set:
 
 
 class TestTheClassicOrchestrator:
-    """``agent-torvalds.py`` - the console the operator starts."""
+    """``agent-torvalds-cli.py`` - the console the operator starts."""
 
     def test_it_imports_the_adapter(self):
         module = load_classic_agent()
@@ -101,7 +101,7 @@ class TestTheClassicOrchestrator:
 
 
 class TestTheMultiWindowOrchestrator:
-    """``agent-torvalds-mw.py`` - a copy, and therefore the one a patch misses."""
+    """``agent-torvalds.py`` - a copy, and therefore the one a patch misses."""
 
     def test_it_imports_the_adapter(self):
         module = load_mw_agent()

@@ -132,7 +132,7 @@ class TestConfigureLogging(unittest.TestCase):
         root.setLevel(logging.NOTSET)
 
     def _configure(self, level_name):
-        """Call configure_logging equivalent (matches agent-torvalds.py)."""
+        """Call configure_logging equivalent (matches agent-torvalds-cli.py)."""
         level = getattr(logging, level_name.upper(), logging.INFO)
         logging.basicConfig(
             level=level,
@@ -218,7 +218,7 @@ class TestNoDuplicateBasicConfig(unittest.TestCase):
     Verify that toolkit modules do NOT call logging.basicConfig().
 
     This is a static source inspection — we check that no duplicate
-    basicConfig calls exist outside of agent-torvalds.py.
+    basicConfig calls exist outside of agent-torvalds-cli.py.
     """
 
     TOOLKIT_MODULES = [

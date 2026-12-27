@@ -177,8 +177,8 @@ def _mcp_tool_names() -> set:
 
 
 def _load_mw_agent():
-    """Load agent-torvalds-mw.py as an importable module."""
-    path = ROOT / "agent-torvalds-mw.py"
+    """Load agent-torvalds.py as an importable module."""
+    path = ROOT / "agent-torvalds.py"
     spec = importlib.util.spec_from_file_location("agent_torvalds_mw", path)
     module = importlib.util.module_from_spec(spec)
     sys.modules["agent_torvalds_mw"] = module
@@ -187,8 +187,8 @@ def _load_mw_agent():
 
 
 def _load_classic_agent():
-    """Load agent-torvalds.py as an importable module."""
-    path = ROOT / "agent-torvalds.py"
+    """Load agent-torvalds-cli.py as an importable module."""
+    path = ROOT / "agent-torvalds-cli.py"
     spec = importlib.util.spec_from_file_location("agent_torvalds_classic", path)
     module = importlib.util.module_from_spec(spec)
     sys.modules["agent_torvalds_classic"] = module

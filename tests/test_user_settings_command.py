@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT))
 
 
 def _load_module(name: str, filename: str):
-    """Load a script-style module (e.g. ``agent-torvalds.py``) by path."""
+    """Load a script-style module (e.g. ``agent-torvalds-cli.py``) by path."""
     path = ROOT / filename
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
@@ -239,18 +239,18 @@ class TestOrchestratorsAdvertiseTheCommand(unittest.TestCase):
         return (ROOT / filename).read_text(encoding="utf-8")
 
     def test_the_classic_repl_mentions_the_command(self):
+        """agent-torvalds-cli.py advertises \\chat-user."""
+        source = self._read("agent-torvalds-cli.py")
+        self.assertIn("\\chat-user", source)
+
+    def test_the_multi_window_agent_mentions_the_command(self):
         """agent-torvalds.py advertises \\chat-user."""
         source = self._read("agent-torvalds.py")
         self.assertIn("\\chat-user", source)
 
-    def test_the_multi_window_agent_mentions_the_command(self):
-        """agent-torvalds-mw.py advertises \\chat-user."""
-        source = self._read("agent-torvalds-mw.py")
-        self.assertIn("\\chat-user", source)
-
     def test_both_orchestrators_dispatch_chat_commands(self):
         """Both orchestrators route \\chat-* through the chat handler."""
-        for filename in ("agent-torvalds.py", "agent-torvalds-mw.py"):
+        for filename in ("agent-torvalds-cli.py", "agent-torvalds.py"):
             source = self._read(filename)
             self.assertIn("is_chat_command", source, filename)
             self.assertIn("handle_chat_command", source, filename)

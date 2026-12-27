@@ -380,12 +380,12 @@ class TestOrchestratorDefaults(unittest.TestCase):
         return module
 
     def test_classic_orchestrator_default(self):
-        module = self._load("agent-torvalds.py")
+        module = self._load("agent-torvalds-cli.py")
         self.assertEqual(module.HITL_TIMEOUT, -1)
         self.assertEqual(module.hitl_timeout, -1)
 
     def test_multi_window_orchestrator_default(self):
-        module = self._load("agent-torvalds-mw.py")
+        module = self._load("agent-torvalds.py")
         self.assertEqual(module.HITL_TIMEOUT, -1)
         self.assertEqual(module.hitl_timeout, -1)
 
@@ -420,7 +420,7 @@ class TestOrchestratorDefaults(unittest.TestCase):
         return None
 
     def test_cli_flag_default_is_the_module_constant(self):
-        for filename in ("agent-torvalds.py", "agent-torvalds-mw.py"):
+        for filename in ("agent-torvalds-cli.py", "agent-torvalds.py"):
             self.assertEqual(
                 self._cli_flag_default(filename),
                 "HITL_TIMEOUT",
@@ -428,7 +428,7 @@ class TestOrchestratorDefaults(unittest.TestCase):
             )
 
     def test_cli_flag_default_resolves_to_no_timeout(self):
-        for filename in ("agent-torvalds.py", "agent-torvalds-mw.py"):
+        for filename in ("agent-torvalds-cli.py", "agent-torvalds.py"):
             module = self._load(filename)
             self.assertEqual(module.HITL_TIMEOUT, -1)
 

@@ -31,9 +31,9 @@ Complete reference for installing, configuring, and deploying the Torvalds AI ag
 ```
         ┌──────────────────────────────┐
         │  agent-torvalds.py           │
-        │  (classic REPL)              │
-        │  agent-torvalds-mw.py        │
         │  (multi-window TUI)          │
+        │  agent-torvalds-cli.py       │
+        │  (classic REPL)              │
         └───────────┬──────────────────┘
                     │  HTTP
                     ▼
@@ -255,7 +255,7 @@ The agent boots without optional dependencies and reports them as unavailable.
 All settings are environment variables. They can also be given inline:
 
 ```bash
-TORVALDS_MODEL=qwen2.5-coder:7b python agent-torvalds.py
+TORVALDS_MODEL=qwen2.5-coder:7b python agent-torvalds.py --no-tui
 ```
 
 | Variable | Default | Description |
@@ -273,7 +273,7 @@ TORVALDS_MODEL=qwen2.5-coder:7b python agent-torvalds.py
 
 ```bash
 export TORVALDS_MODEL="qwen2.5-coder:7b-instruct-q4_K_M"
-python agent-torvalds.py
+python agent-torvalds.py --no-tui
 ```
 
 **Pointing at a remote Ollama instance:**
@@ -325,10 +325,10 @@ A bare `host:port` is accepted — the `http://` scheme is added automatically. 
 source .venv/bin/activate
 
 # Classic linear REPL
-python agent-torvalds.py
+python agent-torvalds-cli.py
 
 # Multi-window TUI
-python agent-torvalds-mw.py
+python agent-torvalds.py
 ```
 
 ### Useful CLI Flags
@@ -342,7 +342,7 @@ python agent-torvalds.py --select              # interactive tool picker (no emb
 python agent-torvalds.py --top-k 12            # retrieve 12 tools per query instead of 8
 python agent-torvalds.py --no-chat-history     # disable ChatHistoryManager
 python agent-torvalds.py --no-session-select   # skip startup session selection
-python agent-torvalds.py --no-tui              # force classic REPL (multi-window variant)
+python agent-torvalds.py --no-tui              # the classic linear REPL, in the same program
 ```
 
 > **Note**: The **first** request is slow — Ollama loads the model into RAM/VRAM on the first call. A 16 GB model on CPU-only hardware can take a minute or more. Subsequent requests reuse the resident model.
@@ -730,7 +730,7 @@ Load it before starting the agent:
 
 ```bash
 set -a; . ./.env; set +a
-python agent-torvalds.py
+python agent-torvalds.py --no-tui
 ```
 
 > The embedding model is **not** configurable through the environment: the
@@ -748,6 +748,6 @@ python agent-torvalds.py
 [ ] Clone repo: git clone git@github.com:KostiantynBushko/agent-torvalds.git
 [ ] Create venv: python -m venv .venv && source .venv/bin/activate
 [ ] Install deps: pip install -r requirements.txt
-[ ] Run agent: python agent-torvalds.py
+[ ] Run agent: python agent-torvalds.py --no-tui
 [ ] First request is slow (model loading) — this is normal
 ```

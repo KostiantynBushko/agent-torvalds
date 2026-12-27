@@ -2,7 +2,7 @@
 
 **Status**: final — this is the documentation of the feature, not a proposal
 **Date**: 2026-11-21
-**Applies to**: `agent-torvalds-mw.py` (the multi-window console agent)
+**Applies to**: `agent-torvalds.py` (the multi-window console agent)
 
 **Audience**: **Part 1** is written for the operator — it says what the keys
 do and how to change them. **Part 2** is written for the developer — it
@@ -879,7 +879,7 @@ Windows              %APPDATA%\torvalds\config.toml
 
 And **both agents already create the file when it is not there**:
 `config.ensure_default()` runs at the start-up of `agent-torvalds.py`
-and of `agent-torvalds-mw.py`.  It writes the **template** — every line
+and of `agent-torvalds-cli.py`.  It writes the **template** — every line
 of it is a comment, so the file changes nothing about the way the agent
 runs — it creates the directory when it is missing, it writes the file
 with the mode `0600`, and it **never overwrites** a file that is there.
@@ -1141,7 +1141,7 @@ pane would therefore **silence every message the TUI gives the operator**
 | `components/tui/layout_manager.py` | the header carries the notice |
 | `components/command_registry.py` | the `\keys` command is registered; `KEYBOARD_SHORTCUTS` and the `keyboard_shortcuts` flag **leave** the registry — the keys belong to `hotkeys.py` |
 | `components/config.py` | the `[hotkeys]` settings join `SETTINGS` — the key names, the defaults, the descriptions (§11.9) |
-| `agent-torvalds.py`, `agent-torvalds-mw.py` | the `keyboard_shortcuts` flag leaves the calls of the help screen — the keys are not in it |
+| `agent-torvalds.py`, `agent-torvalds-cli.py` | the `keyboard_shortcuts` flag leaves the calls of the help screen — the keys are not in it |
 
 The TUI **says** that the configuration file was created (§11.9): the
 application reads `config.created` and shows it in the header, so the

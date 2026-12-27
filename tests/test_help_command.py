@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT))
 
 
 def _load_module(name: str, filename: str):
-    """Load a script-style module (e.g. ``agent-torvalds.py``) by path."""
+    """Load a script-style module (e.g. ``agent-torvalds-cli.py``) by path."""
     path = ROOT / filename
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
@@ -316,7 +316,7 @@ class TestClassicAgentHelpCommand(unittest.TestCase):
     """The classic orchestrator must expose the same \\help command."""
 
     def setUp(self):
-        self.classic = _load_module("agent_torvalds_classic_help", "agent-torvalds.py")
+        self.classic = _load_module("agent_torvalds_classic_help", "agent-torvalds-cli.py")
 
     def test_classic_agent_imports_the_registry(self):
         self.assertTrue(hasattr(self.classic, "is_help_command"))
@@ -352,7 +352,7 @@ class TestMultiWindowClassicHelpCommand(unittest.TestCase):
     """The MW classic linear fallback must expose \\help as well."""
 
     def setUp(self):
-        self.mw = _load_module("agent_torvalds_mw_help", "agent-torvalds-mw.py")
+        self.mw = _load_module("agent_torvalds_mw_help", "agent-torvalds.py")
 
     def test_mw_agent_imports_the_registry(self):
         self.assertTrue(hasattr(self.mw, "is_help_command"))
