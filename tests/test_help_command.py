@@ -453,6 +453,38 @@ class TestRegistryMatchesDispatchers(unittest.TestCase):
             self.assertTrue(is_tool_selection_command(command))
             self.assertIn(command, registered)
 
+    def test_skills_command_is_registered_in_the_tui_only(self):
+        """``\\skills`` is a command of the TUI, and not of the REPL."""
+        from components.command_registry import (
+            HelpOptions,
+            get_command_specs,
+        )
+
+        in_tui = {
+            spec.name for spec in get_command_specs(HelpOptions(tui=True))
+        }
+        self.assertIn("\\skills", in_tui)
+
+        in_repl = {
+            spec.name for spec in get_command_specs(HelpOptions(tui=False))
+        }
+        self.assertNotIn("\\skills", in_repl)
+
+    def test_skills_command_sits_in_the_tools_section(self):
+        from components.command_registry import (
+            FEATURE_TUI,
+            HelpOptions,
+            get_command_specs,
+        )
+
+        spec = next(
+            spec
+            for spec in get_command_specs(HelpOptions(tui=True))
+            if spec.name == "\\skills"
+        )
+        self.assertEqual(spec.category, "Tools")
+        self.assertEqual(spec.feature, FEATURE_TUI)
+
 
 if __name__ == "__main__":
     unittest.main()

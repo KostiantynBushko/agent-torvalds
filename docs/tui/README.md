@@ -223,6 +223,7 @@ console works in it, and it has commands of its own.
 | `\stats` | The request statistics — the tokens, the calls, the errors |
 | `\config` | The effective configuration, and where every value came from |
 | `\tools` / `\tool-list` / `\tool-select` | The tool selection — the tools the agent holds now, and the tools that are available |
+| `\skills` | The skills the agent can load, the root each one came from, and which copy wins when two roots carry the same name |
 | `\projects` / `\project-info` / `\project-status` / `\project-summary` | The projects of the workspace |
 | `\chat-sessions` / `\chat-select` / `\chat-info` / `\chat-export` | The chat history |
 | `\clear` | Clear the document pane |

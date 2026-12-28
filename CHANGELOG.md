@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- **`\skills` — the catalog in the pane** — every root the agent reads, in
+  priority order, with the copy a later root overrides; a bundled skill is read
+  in place (#171).
+
 - **The branch, in the telemetry pane** — the pane names the branch of the
   project, after `Project`.  A detached HEAD is `feaf0e3 (detached)`; no
   repository says `not under version control`; no project, no row.  It is

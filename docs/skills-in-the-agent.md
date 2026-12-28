@@ -123,5 +123,7 @@ has to be told again what the procedure was if it is asked again.
 * [`investigate/skills-in-function-agent/INVESTIGATION_REPORT.md`](../investigate/skills-in-function-agent/INVESTIGATION_REPORT.md) —
   the investigation, with the probe output
 * [`components/skills_tools.py`](../components/skills_tools.py) — the three tools
+* [`components/tui/skills_view.py`](../components/tui/skills_view.py) — the
+  `\skills` command: the same roots, read for the operator instead of the model
 * [`components/hitl_agent.py`](../components/hitl_agent.py) — the agent that
   assembles the prompt and trims the scratchpad

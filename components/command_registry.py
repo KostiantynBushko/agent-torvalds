@@ -241,6 +241,17 @@ COMMAND_SPECS: Tuple[CommandSpec, ...] = (
         feature=FEATURE_TUI,
     ),
     CommandSpec(
+        name="\\skills",
+        description=(
+            "List every skill the agent can load, the root each one was "
+            "read from, and which copy wins when two roots carry the same "
+            "name."
+        ),
+        usage="\\skills",
+        category="Tools",
+        feature=FEATURE_TUI,
+    ),
+    CommandSpec(
         name="\\tool-select",
         description="Select tool categories non-interactively (e.g. 1-3,7).",
         usage="\\tool-select <spec>",
