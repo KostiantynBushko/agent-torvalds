@@ -1175,6 +1175,16 @@ class TuiApp:
             self._handle_tool_select_command(cmd)
             return
 
+        # ---- The skills the agent carries ---------------------------
+        #
+        # The procedures are built at start-up and the model is the only
+        # one that saw them until now.  The pane reads the roots again on
+        # every invocation: a skill copied into the project during the
+        # session is shown by the command that follows the copy.
+        if cmd_lower == "\\skills":
+            self._render_skill_list()
+            return
+
         # ---- The MCP servers of the file ----------------------------
         #
         # "What do my servers actually offer?"  The command asks each
@@ -1435,6 +1445,29 @@ class TuiApp:
             render_tool_list_markdown(tools, loaded=loaded, scope=scope)
             + "\n"
             + render_loaded_tools_markdown(loaded, tools, scope=scope)
+        )
+
+    def _render_skill_list(self) -> None:
+        """Render the skills the agent carries, grouped by their root."""
+        from components.config import config
+        from components.tui.skills_view import (
+            collect_skill_groups,
+            render_skills_markdown,
+        )
+
+        try:
+            groups = collect_skill_groups()
+        except Exception as e:
+            self.state.set_markdown_content(
+                f"# 📜 Skills\n\n**Error:** {e}"
+            )
+            return
+
+        self.state.set_markdown_content(
+            render_skills_markdown(
+                groups,
+                enabled=bool(config.get("skills.enabled")),
+            )
         )
 
     def _handle_tool_select_command(self, cmd: str) -> None:

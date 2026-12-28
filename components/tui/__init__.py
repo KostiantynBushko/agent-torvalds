@@ -53,6 +53,8 @@ _MODULES = {
     "render_tool_list_markdown": "tool_selection_view",
     "select_tools_interactive_tui": "tool_selection_view",
     "is_tool_selection_command": "tool_selection_view",
+    "collect_skill_groups": "skills_view",
+    "render_skills_markdown": "skills_view",
     "render_chat_sessions_markdown": "chat_history_view",
     "render_session_picker_markdown": "chat_history_view",
     "render_chat_info_markdown": "chat_history_view",
