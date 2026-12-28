@@ -6,12 +6,6 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
-- **The shape of a change** — a skill for what a reviewer sends back, not for
-  what the gate catches: the request is the scope, one branch per subject, the
-  length of the prose, the name that outlives the provider, the scratch folder
-  that leaves with the merge.  It names no file of this repository, so it
-  travels (#170).
-
 - **The branch, in the telemetry pane** — the pane names the branch of the
   project, after `Project`.  A detached HEAD is `feaf0e3 (detached)`; no
   repository says `not under version control`; no project, no row.  It is
