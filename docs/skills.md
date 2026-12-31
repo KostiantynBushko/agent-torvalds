@@ -81,12 +81,20 @@ The three folders are **separate on purpose**:
 | `<project>/.torvalds/skills/` | the procedures of **this** project on **this** machine — what the operator wrote, what was copied into it | **no** — the folder is local |
 
 The folder of the agent is created at the start-up, by the **project
-manager**, and it is kept out of git: the procedures of a project are the
-work of the machine that works in it, and they are never published.  The
-rule is written into the `.gitignore` of the project — unless the repository
-**tracks** that folder, which is the case of a repository that ships
-procedures of its own under that name.  A repository that owns the folder
-keeps it.
+manager**, and it is kept out of git: what a project holds on this machine is
+the work of the machine, and it is never published.  The rule is written into
+the `.gitignore` of the project — unless the repository **tracks** a page of
+the folder, which is the case of a repository that ships procedures of its own
+under that name.  A repository that owns a page keeps it.
+
+The rule is the **folder** — `.torvalds/` — and not a page of it: the
+skills, the artifacts of a run and the index of the project are all inside it,
+and excluding a directory excludes its whole subtree, so one line covers the
+pages of today and whatever a later version writes there.  In the `.gitignore`
+of this repository the rule is `**/.torvalds/`, because a pattern with a slash
+in the middle is anchored to the level of the file that holds it: the leading
+`**/` matches the root of the repository *and* the project it carries as a
+subfolder (#175).
 
 The folder is named **after the agent** — `.torvalds/skills` — and not
 `skills`.  A third-party repository may carry a `skills` folder of its own,

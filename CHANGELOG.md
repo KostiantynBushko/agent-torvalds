@@ -103,6 +103,12 @@ All notable changes to this project are documented in this file.
   the chat ones in `chat_manager/README.md`; the `\question` and the timeout are
   in `docs/hitl.md`, and `## Running the agent` replaces the examples.
 
+### Fixed
+
+- **The folder of the agent is ignored whole** (#175) — `**/.torvalds/`
+  replaces the rules that named single pages, so project indexes stay out of
+  git, and every project is given the wider rule.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added
