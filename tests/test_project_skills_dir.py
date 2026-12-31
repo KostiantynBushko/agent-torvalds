@@ -3,11 +3,13 @@ Tests for the **skills folder of a project** — the folder the project
 manager creates at the start-up, and the rule that keeps it out of git.
 
 The rule
---------
+————
 The procedures of a project live in the ``.torvalds/skills`` folder under
-the root of the project, and that folder is **local**: it holds what the
-operator and the agent write on this machine, and it is never published.
-It is therefore kept out of git.
+the root of the project, and that folder sits inside ``.torvalds`` — the
+private working directory of the agent.  The whole of it is **local**: it
+holds what the operator and the agent write on this machine, and it is
+never published.  It is therefore kept out of git — by **one** rule for
+the folder, and not by a rule per page of it (#175).
 
 The folder is named after the agent, and not ``skills``: a project of its
 own may carry a ``skills`` folder — a third-party repository ships
@@ -46,11 +48,17 @@ from pathlib import Path
 from project_manager import ProjectManager
 from project_manager.skills_dir import (
     GITIGNORE_ENTRY,
+    GITIGNORE_FORMS,
+    agent_dir_is_tracked,
     ensure_project_skills_dir,
     gitignore_has_entry,
     migrate_legacy_skills_dir,
     skills_are_tracked,
 )
+
+#: The root of this repository — it is developed with itself, and its own
+#: ``.gitignore`` is one of the things the issue is about.
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def git(path: Path, *args: str) -> None:
@@ -61,6 +69,20 @@ def git(path: Path, *args: str) -> None:
         text=True,
         check=True,
     )
+
+
+def is_ignored(root: Path, relative: str) -> bool:
+    """Return whether git ignores *relative* in the repository at *root*.
+
+    The question is put to git itself: a rule that reads as if it reached a
+    page of the folder is not the same thing as a page git leaves alone.
+    """
+    result = subprocess.run(
+        ["git", "-C", str(root), "check-ignore", "-q", relative],
+        capture_output=True,
+        text=True,
+    )
+    return result.returncode == 0
 
 
 def write_skill(folder: Path, name: str) -> Path:
@@ -335,6 +357,150 @@ class TestTheProjectManager(unittest.TestCase):
 
         self.assertTrue((other / ".torvalds" / "skills").is_dir())
         self.assertEqual(result.path, other / ".torvalds" / "skills")
+
+
+class TestTheRuleIsTheFolder(unittest.TestCase):
+    """The rule the agent plants is the folder, and not a page of it.
+
+    A rule per page is a rule a later version outgrows: the pages the rule
+    does not name stay in the index of the repository that carries the
+    project, and the ``.torvalds/project/index`` of the agent is tens of
+    megabytes of material nobody meant to publish (#175).
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_the_rule_that_is_written_names_the_folder(self) -> None:
+        """One line, and it is the folder."""
+        self.assertEqual(GITIGNORE_ENTRY, ".torvalds/")
+
+        ensure_project_skills_dir(self.root)
+
+        self.assertIn(
+            GITIGNORE_ENTRY,
+            (self.root / ".gitignore").read_text(encoding="utf-8").splitlines(),
+        )
+
+    def test_git_leaves_every_page_of_the_folder_alone(self) -> None:
+        """The pages the rule does not name are ignored all the same."""
+        git(self.root, "init")
+
+        ensure_project_skills_dir(self.root)
+
+        pages = ("skills", "artifacts", "project", ".rag", "assets")
+        for page in pages:
+            folder = self.root / ".torvalds" / page
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "page.txt").write_text("x", encoding="utf-8")
+
+        self.assertTrue(is_ignored(self.root, ".torvalds"))
+        for page in pages:
+            self.assertTrue(
+                is_ignored(self.root, f".torvalds/{page}/page.txt"),
+                f".torvalds/{page}/page.txt is not ignored",
+            )
+
+    def test_every_spelling_that_reaches_the_folder_is_an_answer(self) -> None:
+        """A project is covered by any rule that reaches the whole folder."""
+        for rule in GITIGNORE_FORMS:
+            with self.subTest(rule=rule):
+                (self.root / ".gitignore").write_text(rule + "\n", encoding="utf-8")
+                self.assertTrue(gitignore_has_entry(self.root))
+
+    def test_a_rule_that_names_one_page_is_not_an_answer(self) -> None:
+        """A ``skills/`` rule leaves the other pages in the index — and it
+        does not stop the wider rule from being written (#175)."""
+        (self.root / ".gitignore").write_text(
+            "**/.torvalds/skills/\n", encoding="utf-8"
+        )
+
+        self.assertFalse(gitignore_has_entry(self.root))
+
+        result = ensure_project_skills_dir(self.root)
+
+        self.assertTrue(result.gitignore_updated)
+        text = (self.root / ".gitignore").read_text(encoding="utf-8")
+        self.assertIn(GITIGNORE_ENTRY, text)
+        # The rule the agent wrote before is kept: it is not the agent's to
+        # remove, and it is still true.
+        self.assertIn("**/.torvalds/skills/", text)
+
+    def test_a_repository_that_tracks_another_page_keeps_it(self) -> None:
+        """The tracked check is about the folder, not only about ``skills/``.
+
+        A repository that owns one page of the folder owns a page of the
+        folder: the rule would hide the pages it does not own from it.
+        """
+        git(self.root, "init")
+        run = self.root / ".torvalds" / "artifacts" / "run.md"
+        run.parent.mkdir(parents=True, exist_ok=True)
+        run.write_text("# the run\n", encoding="utf-8")
+        git(self.root, "add", ".torvalds/artifacts")
+
+        result = ensure_project_skills_dir(self.root)
+
+        self.assertTrue(result.tracked)
+        self.assertFalse(result.gitignore_updated)
+        self.assertFalse((self.root / ".gitignore").exists())
+        self.assertTrue(agent_dir_is_tracked(self.root))
+
+
+class TestTheGitignoreOfThisRepository(unittest.TestCase):
+    """This repository is developed with itself, and it carries the rule.
+
+    Its own folder of the agent is the root one, and a project inside the
+    repository is a folder of it: the rule that keeps the folder of the
+    agent out of git has to hold at both levels, or a project that is a
+    subfolder of this repository carries its own ``.torvalds`` into this
+    repository's history (#175).
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.addCleanup(self.tmp.cleanup)
+
+    def rules(self) -> list:
+        """The rules of the ``.gitignore`` of this repository."""
+        text = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
+        return [
+            line.strip()
+            for line in text.splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+
+    def test_one_rule_covers_the_folder(self) -> None:
+        """The folder is named once, at every depth."""
+        self.assertIn("**/.torvalds/", self.rules())
+
+    def test_no_rule_names_a_page_of_the_folder(self) -> None:
+        """A subfolder of the folder is not a line of its own."""
+        pages = ("skills", "artifacts", "project", ".rag", "assets")
+        for rule in self.rules():
+            for page in pages:
+                with self.subTest(rule=rule):
+                    self.assertNotIn(
+                        f".torvalds/{page}",
+                        rule,
+                        f"the rule {rule!r} names a page of the folder",
+                    )
+
+    def test_the_folder_of_a_project_inside_the_repository_is_ignored(self) -> None:
+        """A project that is a subfolder carries nothing into this history."""
+        git(self.root, "init")
+        (self.root / ".gitignore").write_text(
+            (REPO_ROOT / ".gitignore").read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+        page = self.root / "subproj" / ".torvalds" / "project" / "index.json"
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text("{}", encoding="utf-8")
+
+        self.assertTrue(is_ignored(self.root, "subproj/.torvalds"))
+        self.assertTrue(is_ignored(self.root, "subproj/.torvalds/project/index.json"))
 
 
 if __name__ == "__main__":  # pragma: no cover

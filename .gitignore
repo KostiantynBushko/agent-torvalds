@@ -89,58 +89,32 @@ pr-body-backup-2026-10-27/
 # home directory of the operator, and it is never published.
 .agentworkspace.json
 
-# The local folder of the agent — the folder the agent writes the
-# procedures of the project into.  It is **local**: the procedures of a
-# project are the work of the machine that works in it, and they are
-# never published.
+# The folder of the agent — `.torvalds/` — is the private working
+# directory of the agent on the machine that works in the project:
+# the skills of the project, the artifacts of a run, the index of the
+# project.  Nothing in it belongs to the repository, and it is never
+# published.
 #
-# The folder is named after the agent — `.torvalds/` — and not
-# `skills`: a third-party repository may carry a `skills` folder of its
-# own, and the agent must never take it for its own.
+# The rule is the **folder**, and not a page of it: every page is inside
+# the folder, and excluding a directory excludes its whole subtree — so
+# one rule covers the pages of today and whatever a later version adds.
+# No subfolder of it is named here.
 #
-# The **whole** folder is ignored, not only its `skills` subfolder: it
-# is the private working directory of the agent on this machine, and
-# nothing that lives in it belongs to the repository.
+# The leading `**/` is what makes the rule hold at every depth: a
+# pattern with a slash in the middle is anchored to the directory level
+# of the file that holds it, so a bare `/.torvalds/` reaches the root of
+# this repository and nothing else, and a project that is a subfolder of
+# it would carry its own folder of the agent into this repository.
+# `**/` matches the root as well, so this rule is the root rule *and*
+# the rule of every project inside the repository.
+#
+# The folder is named after the agent, and the name is a coincidence
+# where it appears somewhere else: a folder of the same name in a
+# documentation tree — `docs/.torvalds/` — is not the folder of the
+# agent.  The rule does not tell them apart, and it is not asked to: the
+# name belongs to the agent, and a documentation page that carries it is
+# a page about the agent.
 #
 # The skills that ship with the agent live under `assets/skills/` — they
-# are a part of the product, and they are tracked.  This rule is about
-# the folder of the *project*, and it holds for this repository as well:
-# the agent is developed with itself, and the folder of the project is
-# never in the way.
-#
-# The rule is anchored to the root of the repository: a folder of the
-# same name somewhere else — `docs/.torvalds/` — is not the folder of
-# the agent.
-/.torvalds/
-
-# The skills of the project — the procedures the agent loads on demand.
-# They are local to this machine, and they are never published.
-#
-# The rule is named separately from the one above, so the intent is
-# visible in one place: the procedures of a project are never part of
-# the repository — neither the folder of the agent nor the skills it
-# carries.
-#
-# Unlike the rule above it is **not** anchored to the root of the
-# repository: the agent writes the skills of a project into
-# `<project>/.torvalds/skills/`, and a project may be a subfolder of
-# this repository.  The leading `**/` matches the root as well, so one
-# rule covers the folder of this repository and the folder of every
-# project inside it.
-**/.torvalds/skills/
-
-# The artifacts of a run — the answer of the last run, which the operator
-# asked `Ctrl+A` to keep.  The place follows the work: a run in a project
-# writes into `<project>/.torvalds/artifacts/`, and a run on its own
-# writes into the folder of the machine.
-#
-# The rule is written the way the one above it is, and for the same
-# reason: an artifact is what the agent produced, and what the agent
-# produced never belongs to the repository.  Without it, a project that
-# is a subfolder of this one would carry the artifacts of every run into
-# its own history.
-**/.torvalds/artifacts/
-
-# The skills of the project — the procedures the agent loads on demand.
-# They are local to this machine, and they are never published.
-.torvalds/skills/
+# are part of the product, and they are tracked.
+**/.torvalds/
