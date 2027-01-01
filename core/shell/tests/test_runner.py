@@ -1,0 +1,217 @@
+"""
+The tests of the runner of the shell - the process behind a line.
+
+The runner is not the toolkit's ``execute_shell_command``, and the tests
+hold it to the shape of the operator's route: the output arrives while the
+command runs, the error stream stands where it was written, the directory
+the shell ended in comes back with the exit code, one command runs at a
+time, and ``Ctrl+C`` reaches the command and everything it started.
+
+The tests run a real ``bash``: what they check is the way a process is
+read, and a process that is not read is not read at all.
+"""
+
+import os
+import threading
+import time
+
+from ..runner import DEFAULT_SHELL, SENTINEL, ShellRunner, build_argv
+
+#: The seconds a test waits for a command to be over.
+PATIENCE = 15.0
+
+
+class Collected:
+    """What a command said, and how it ended."""
+
+    def __init__(self) -> None:
+        self.lines = []
+        self.done = threading.Event()
+        self.exit_code = None
+        self.cwd = ""
+        self.duration_ms = 0.0
+        self.interrupted = False
+
+    def on_line(self, text: str) -> None:
+        self.lines.append(text)
+
+    def on_done(self, exit_code, cwd, duration_ms, interrupted) -> None:
+        self.exit_code = exit_code
+        self.cwd = cwd
+        self.duration_ms = duration_ms
+        self.interrupted = interrupted
+        self.done.set()
+
+
+def run(runner: ShellRunner, command: str, cwd: str = ".") -> Collected:
+    """Run a line and wait for it to be over."""
+    collected = Collected()
+    started = runner.run(command, cwd, collected.on_line, collected.on_done)
+    assert started, f"the command was not started: {command}"
+    assert collected.done.wait(PATIENCE), f"the command never ended: {command}"
+    return collected
+
+
+def wait_until_busy(runner: ShellRunner) -> None:
+    """Wait for the command that was given to be running."""
+    end = time.monotonic() + PATIENCE
+    while not runner.busy and time.monotonic() < end:
+        time.sleep(0.01)
+    assert runner.busy, "the command never started"
+
+
+# ---------------------------------------------------------------------------
+# The argument vector
+# ---------------------------------------------------------------------------
+
+
+def test_the_vector_runs_the_line_and_asks_where_it_ended():
+    argv = build_argv("ls -la")
+
+    assert argv[0] == DEFAULT_SHELL
+    assert argv[1] == "-c"
+    assert argv[2].startswith("ls -la\n")
+    assert SENTINEL in argv[2] and "$PWD" in argv[2]
+
+
+def test_the_shell_of_the_line_can_be_chosen():
+    assert build_argv("ls", shell="/bin/sh")[0] == "/bin/sh"
+
+
+# ---------------------------------------------------------------------------
+# The output
+# ---------------------------------------------------------------------------
+
+
+def test_the_output_arrives_and_the_exit_code_comes_with_it():
+    collected = run(ShellRunner(), "echo one; echo two")
+
+    assert collected.lines == ["one", "two"]
+    assert collected.exit_code == 0
+    assert collected.interrupted is False
+
+
+def test_the_output_arrives_while_the_command_runs():
+    """A library that answered when the command was over would freeze the screen."""
+    runner = ShellRunner()
+    collected = Collected()
+
+    assert runner.run(
+        "printf 'first\\n'; sleep 1; printf 'second\\n'",
+        ".",
+        collected.on_line,
+        collected.on_done,
+    )
+
+    end = time.monotonic() + PATIENCE
+    while "first" not in collected.lines and time.monotonic() < end:
+        time.sleep(0.01)
+
+    assert "first" in collected.lines, "nothing arrived before the command was over"
+    assert not collected.done.is_set(), "the command was over before its second line"
+
+    assert collected.done.wait(PATIENCE)
+
+
+def test_the_error_stream_stands_where_it_was_written():
+    collected = run(ShellRunner(), "echo first; echo second >&2; echo third")
+
+    assert collected.lines == ["first", "second", "third"], (
+        "the error stream was collected at the end instead of where it was written"
+    )
+
+
+def test_the_last_line_without_a_line_break_is_reported():
+    collected = run(ShellRunner(), "printf tail")
+
+    assert collected.lines == ["tail"], "the line the command did not end was lost"
+
+
+def test_a_command_that_prints_nothing_prints_nothing():
+    collected = run(ShellRunner(), "true")
+
+    assert collected.lines == []
+    assert collected.exit_code == 0
+
+
+# ---------------------------------------------------------------------------
+# The directory
+# ---------------------------------------------------------------------------
+
+
+def test_the_directory_the_shell_ended_in_comes_back():
+    """A ``cd`` on one line is in force on the next one."""
+    collected = run(ShellRunner(), "cd /tmp")
+
+    assert collected.cwd == os.path.realpath("/tmp")
+
+
+def test_the_directory_that_was_given_is_where_the_command_ran():
+    collected = run(ShellRunner(), "pwd", cwd="/tmp")
+
+    assert collected.lines == [os.path.realpath("/tmp")]
+
+
+# ---------------------------------------------------------------------------
+# The interrupt, and one command at a time
+# ---------------------------------------------------------------------------
+
+
+def test_a_command_that_runs_holds_the_runner():
+    runner = ShellRunner()
+    collected = Collected()
+    try:
+        assert runner.run("sleep 30", ".", collected.on_line, collected.on_done)
+        wait_until_busy(runner)
+
+        assert runner.run(
+            "echo second", ".", collected.on_line, collected.on_done
+        ) is False, "a second command was started while the first one ran"
+    finally:
+        runner.interrupt()
+        collected.done.wait(PATIENCE)
+        runner.close()
+
+
+def test_the_interrupt_reaches_the_command():
+    runner = ShellRunner()
+    collected = Collected()
+    try:
+        assert runner.run("sleep 30", ".", collected.on_line, collected.on_done)
+        wait_until_busy(runner)
+
+        started = time.monotonic()
+        assert runner.interrupt() is True, "the interrupt was not taken"
+
+        assert collected.done.wait(5.0), "the command kept running after the interrupt"
+        assert time.monotonic() - started < 5.0
+        assert collected.interrupted is True, "the runner did not say it was stopped"
+    finally:
+        runner.close()
+
+
+def test_an_interrupt_with_nothing_running_is_not_taken():
+    assert ShellRunner().interrupt() is False
+
+
+def test_a_shell_that_is_not_on_the_machine_starts_nothing():
+    collected = Collected()
+
+    started = ShellRunner(shell="/nonexistent/shell").run(
+        "ls", ".", collected.on_line, collected.on_done
+    )
+
+    assert started is False
+
+
+def test_the_runner_that_is_busy_is_not_free():
+    runner = ShellRunner()
+    collected = Collected()
+    try:
+        assert runner.busy is False
+        assert runner.run("sleep 30", ".", collected.on_line, collected.on_done)
+        assert runner.busy is True
+    finally:
+        runner.interrupt()
+        collected.done.wait(PATIENCE)
+        runner.close()

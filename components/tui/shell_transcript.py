@@ -1,7 +1,7 @@
 """
-The transcript view of the shell mode (#177).
+The transcript view of the shell (#177).
 
-The view takes the place of the *Markdown Document Viewer* while the mode
+The view takes the place of the *Markdown Document Viewer* while the shell
 is on the screen: the pane is the shell's, and the answer of the agent is
 not in it (R2).  The document of the console is not edited to make room
 for it -- the pane simply shows another view, and the console's document
@@ -9,18 +9,23 @@ is the same one when the operator comes back (R4, R5).
 
 The transcript is a **log that grows downwards**, the way the document
 pane is: the line of a command, the output of the command under it, and
-the note of the mode -- the exit code of a command that did not end
+the note of the shell -- the exit code of a command that did not end
 well, the directory the command moved the shell to, the interrupt the
 operator gave.  The window follows the end of the log while the operator
 has not walked away from it, and `PgUp` / `PgDn` walk it.
 
-The lines are wrapped to the width of the pane **before** the window is
-taken: the scroll counts the lines the operator sees, and a line the
-pane wraps by itself would be a line the scroll does not know about --
-the window would stop short of the end of the output, or walk past it.
+**The window is this view's, and not the shell's.**  `core.shell` carries
+the lines of the transcript and asks for the end to be followed when the
+operator enters the shell or gives a command; the offset of the window,
+the number of lines it shows and the page the keys move by are the terms
+of a pane of the console, and they are kept here.  That is also why the
+lines are wrapped to the width of the pane **before** the window is taken:
+the scroll counts the lines the operator sees, and a line the pane wraps
+by itself would be a line the scroll does not know about -- the window
+would stop short of the end of the output, or walk past it.
 
 Category: TUI / Shell mode
-Retriever Keywords: shell, transcript, pane, panel, scroll, tui
+Retriever Keywords: shell, transcript, pane, panel, scroll, wrap, tui
 """
 
 from __future__ import annotations
@@ -32,27 +37,27 @@ from rich.panel import Panel
 from rich.text import Text
 
 from components.tui.hotkeys import FOCUS_GAP, FOCUS_MARKER
-from components.tui.shell_state import (
-    LINE_COMMAND,
-    LINE_OUTPUT,
-    ShellState,
-)
+from components.tui.pane_scroll import PaneScroll
+from core.shell import LINE_COMMAND, LINE_OUTPUT, ShellState
 
 #: The cells the panel of the pane spends on its border and on its
 #: padding: two for the border, two for the padding.  What is left is
 #: the width of the content.
 PANEL_OVERHEAD = 4
 
+#: The number of lines a page of the transcript is scrolled by.
+SCROLL_PAGE = 6
+
 #: The mark in front of the line of a command, and in front of a note of
-#: the mode.  The two are not the same mark: a note is the mode speaking,
-#: and a command is the operator.
+#: the shell.  The two are not the same mark: a note is the shell
+#: speaking, and a command is the operator.
 COMMAND_PREFIX = "❯ "
 NOTE_PREFIX = "· "
 
 #: The title of the pane.
 TITLE = "🐚 shell"
 
-#: What the pane says before the first line of the mode was given.
+#: What the pane says before the first line of the shell was given.
 WELCOME = """\
 The shell mode.  Every line typed here runs in the shell - no request to
 the model, no tool call, no tokens.
@@ -88,7 +93,35 @@ def _styled(text: str, style: str) -> str:
 
 
 class ShellTranscriptView:
-    """Draws the transcript of the shell mode in the place of the document."""
+    """Draws the transcript of the shell in the place of the document.
+
+    The scroll of the pane is the view's own: the shell asks for the end
+    of the transcript to be followed, and this view is what keeps the
+    window, the page the keys move by and the place the operator walked
+    to.
+    """
+
+    def __init__(self) -> None:
+        #: The window over the transcript: the offset, the height, and
+        #: whether it follows the end of the log.
+        self.scroll = PaneScroll()
+        self.scroll.follow_the_end()
+
+    # ------------------------------------------------------------------
+    # The window
+    # ------------------------------------------------------------------
+
+    def scroll_up(self) -> None:
+        """``PgUp``: walk the transcript back by a page."""
+        self.scroll.scroll_up(SCROLL_PAGE)
+
+    def scroll_down(self) -> None:
+        """``PgDn``: walk the transcript forward by a page."""
+        self.scroll.scroll_down(SCROLL_PAGE)
+
+    # ------------------------------------------------------------------
+    # The pane
+    # ------------------------------------------------------------------
 
     def render(
         self,
@@ -97,10 +130,10 @@ class ShellTranscriptView:
         max_height: int = 10,
         focused: bool = False,
     ) -> Panel:
-        """Render the pane of the mode.
+        """Render the pane of the shell.
 
         Args:
-            shell: The state of the shell mode.
+            shell: The state of the shell.
             width: The number of cells the pane has on the screen.
             max_height: The number of lines the pane shows.  The number
                 is the one the layout really uses.
@@ -116,7 +149,12 @@ class ShellTranscriptView:
         lines = self._the_lines_of(shell, content_width)
 
         height_limit = max(1, int(max_height))
-        scroll = shell.scroll
+        scroll = self.scroll
+        # The shell asked for the end -- it was entered, or a command was
+        # given -- and the request is taken once: a pane that followed the
+        # end on every frame would undo the PgUp the operator gave.
+        if shell.take_follow_request():
+            scroll.follow_the_end()
         scroll.set_frame(lines, height=height_limit, follow_end=True)
         window = scroll.window()
 
@@ -140,7 +178,7 @@ class ShellTranscriptView:
         """The whole transcript, wrapped to the width of the pane.
 
         Args:
-            shell: The state of the shell mode.
+            shell: The state of the shell.
             content_width: The width of the content of the pane.
 
         Returns:
@@ -236,11 +274,11 @@ class ShellTranscriptView:
     # The subtitle
     # ------------------------------------------------------------------
 
-    def _subtitle(self, shell: ShellState, scroll) -> str:
+    def _subtitle(self, shell: ShellState, scroll: PaneScroll) -> str:
         """What the pane says under it: where the shell stands, and how far.
 
         Args:
-            shell: The state of the shell mode.
+            shell: The state of the shell.
             scroll: The scroll of the pane.
 
         Returns:
@@ -259,4 +297,12 @@ class ShellTranscriptView:
         return " │ ".join(parts)
 
 
-__all__ = ["ShellTranscriptView", "PANEL_OVERHEAD", "TITLE", "WELCOME"]
+__all__ = [
+    "COMMAND_PREFIX",
+    "NOTE_PREFIX",
+    "PANEL_OVERHEAD",
+    "SCROLL_PAGE",
+    "ShellTranscriptView",
+    "TITLE",
+    "WELCOME",
+]

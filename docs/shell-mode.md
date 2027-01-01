@@ -1,7 +1,9 @@
-# The shell mode of the Torvalds TUI — `\$` in, `\exit` out
+# The shell — `\$` in, `\exit` out
 
 **Status**: final — this is the documentation of the feature, not a proposal
-**Applies to**: `agent-torvalds.py` (the multi-window console agent)
+**Applies to**: `agent-torvalds.py` (the multi-window console, which draws it)
+and `agent-torvalds-cli.py` (the classic console, which can carry the same
+library)
 **Opened by**: #177
 
 **Audience**: **Part 1** is written for the operator — it says what the mode
@@ -143,15 +145,53 @@ is stopped until it is answered.
 
 | the file | what it is |
 | :--- | :--- |
-| `components/tui/shell_state.py` | `ShellState` — the transcript, the line, the history, the directory, the scroll.  It is **the mode's own** state, and not the state of the console. |
-| `components/tui/shell_runner.py` | `ShellRunner` — one command at a time, on a thread, streamed line by line; the working directory is read back from the shell, `Ctrl+C` reaches the group of the process. |
-| `components/tui/shell_transcript.py` | `ShellTranscriptView` — the pane in the place of the document. |
+| `core/shell/state.py` | `ShellState` — the transcript, the line, the history, the directory, and the one thing the shell asks of whatever draws it: *follow the end of the transcript*.  It is **the shell's own** state, and not the state of the console. |
+| `core/shell/runner.py` | `ShellRunner` — one command at a time, on a thread, streamed line by line; the working directory is read back from the shell, `Ctrl+C` reaches the group of the process. |
+| `core/shell/mode.py` | `ShellMode` — the switch, the keys, and the line that becomes a command. |
+| `core/shell/__init__.py` | the library's interface — what an application imports. |
+| `components/tui/shell_transcript.py` | `ShellTranscriptView` — the pane in the place of the document, and the window over the transcript: the wrapping, the offset and the page of the page keys. |
 | `components/tui/shell_input.py` | `ShellInputView` — the line in the place of the command bar, and the sign of the word. |
-| `components/tui/shell_mode.py` | `ShellMode` — the switch, the keys, and the line that becomes a command. |
-| `components/tui/tui_app.py` | where the mode is given the two places of the layout, and the two words of the switch. |
-| `tests/test_tui_shell_mode.py` | the tests of all of it. |
+| `components/tui/tui_app.py` | where the two views are given the two places of the layout, where the two words of the switch are read, and where the keys and the pastes of the terminal are handed to the shell. |
+| `core/shell/tests/` | the tests of the shell itself — the state, the runner, the mode, and the boundary of the library. |
+| `tests/test_tui_shell_mode.py` | the tests of the console's side — the switch, the two panes, the keys, and the question that takes the bar back. |
 
-## 8. Why the console is not edited
+## 8. The shell is a library; the console is one of its interfaces
+
+The shell began as a feature of the console, and it is not one.  **`core.shell`
+draws nothing, imports nothing of the console and knows no terminal**: the
+agent has two interfaces — the multi-window console of `agent-torvalds.py` and
+the classic CLI of `agent-torvalds-cli.py` — and a shell the operator types a
+line into is wanted in both.  The views are the console's; the shell is not.
+
+| | the shell — `core/shell` | the console — `components/tui` |
+| :--- | :--- | :--- |
+| the transcript | the lines, their kinds, the cap on them | the wrapped lines, the window, the scroll |
+| the line | the text, the cursor, the history | the cells it takes, the cursor cell, the invitation |
+| the words | `\$` and `\exit`, and the rule of the whole line | the key that gives the word, and the sign of its second purpose |
+| the process | the runner, the streaming, the group, the directory | nothing |
+| a key | a **name** — `ENTER`, `CTRL_C` | the key of the terminal, mapped to the name |
+| a paste | the text, put into the line | the text, cleaned of the control characters |
+
+Three rules hold the seam:
+
+* **The window is the drawing side's.**  The lines are wrapped to the width of
+  whatever shows them, and a scroll that counted lines *before* the wrapping
+  would count lines nobody sees.  The shell asks for the end to be followed —
+  when it is entered, and when a command is given — and the drawing side keeps
+  the offset, the height and the page the keys move by.
+* **A paste is text, and not a key.**  The control characters of a clipboard
+  act on a terminal, and a library does not own a terminal: the interface
+  cleans the text and hands it over.
+* **The keys are names.**  `ENTER`, `BACKSPACE` and `CTRL_C` are what the reader
+  of the console calls a key, and an interface maps its own keys to them.  A key
+  the shell does not know is left to the caller, so the chords of the console
+  stay live in the shell.
+
+`core/shell/tests/test_boundary.py` holds the direction of the dependency: the
+library is imported in a process of its own, and the process must bring no
+`components` and no `rich` with it.
+
+## 9. Why the console is not edited
 
 **R4 of #177**: nothing is added to `MarkdownView`, to `render_footer()` or to
 the dispatch of the command registry.  The mode is a **second view in the same
@@ -167,7 +207,7 @@ reason: the document and the line being typed must be **the same two** when the
 operator comes back, and a mode that borrowed the buffers would give him his
 answer with a command of the shell written into it.
 
-## 9. Why a runner of its own
+## 10. Why a runner of its own
 
 `execute_shell_command` is the **model's** route to the shell, and it is the
 wrong shape for the operator's:
@@ -185,7 +225,7 @@ What it keeps is the shape of the answer: what the command printed, and what
 it returned.  The toolkit's function is untouched, and it stays the route the
 model takes.
 
-## 10. How a line becomes a command
+## 11. How a line becomes a command
 
 ```
 the line
@@ -208,7 +248,7 @@ without a shell that lives between the lines.
 The line is caught **before** the runner is called (R6): `\exit` is never a
 command, and `echo '\exit'` always is.
 
-## 11. The interrupt
+## 12. The interrupt
 
 `Ctrl+C` is read by the console's reader, and the console is the first thing
 that sees the key.  In the mode the key is the shell's:

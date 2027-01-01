@@ -1,7 +1,7 @@
 """
-The runner of the shell mode of the Torvalds console (#177).
+The runner of the shell (#177).
 
-The mode runs the line the operator gave **directly**: no request to the
+The shell runs the line the operator gave **directly**: no request to the
 model, no tool call, no timeout of the toolkit, no permission prompt of
 the toolkit (R3).
 
@@ -42,8 +42,14 @@ the state of the mode as it arrives.  ``Ctrl+C`` sends the interrupt to
 the **group** of the command -- the shell and everything it started --
 and not to the console.
 
-Category: TUI / Shell mode
-Retriever Keywords: shell, runner, subprocess, streaming, cwd, interrupt, tui
+**Nothing here knows a terminal, and nothing here draws.**  The runner is a
+plain Python library: it starts a process, reads what it wrote and reports
+what it returned.  Whether the lines it hands over end up in a pane of the
+console, in a pipe or in a file is the caller's business.
+
+Category: Core / Shell
+Retriever Keywords: shell, runner, subprocess, streaming, cwd, interrupt,
+    library
 """
 
 from __future__ import annotations

@@ -68,6 +68,7 @@ whole category can be loaded on its own.
 | **Tool retriever** | the semantic loading of tools, so the context window holds the tools a question needs and not the whole catalog | [`agent_tool_retriever.py`](agent_tool_retriever.py) |
 | **Cache** | the operational context kept between the runs — the directory, the databases, the repositories, the errors | [`agent_cache_system.py`](agent_cache_system.py) |
 | **`core/proc`** | the tree of the processes, the two samples and the machine, behind a reader seam | [README](core/proc/README.md) |
+| **`core/shell`** | the operator's own route to the shell: the line, the streamed output, the directory, and no terminal | [README](core/shell/README.md) |
 | **`core/web_search`** | the search engine, its providers, its cache and its settings | [README](core/web_search/README.md) |
 | **`core/web_browser`** | the fetcher and the reader: the egress policy, the parse, the session | [README](core/web_browser/README.md) |
 | **`RAG`** | the corpus, the chunker, the manifest and the index the Project RAG Toolkit puts in front of the model | [README](RAG/README.md) |

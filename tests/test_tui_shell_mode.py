@@ -1,5 +1,12 @@
 """
-The shell mode of the TUI: ``\\$`` in, ``\\exit`` out, the line in between.
+The console's side of the shell: ``\\$`` in, ``\\exit`` out, the two panes.
+
+The shell itself is a library of the core - ``core.shell`` - and its tests
+are ``core/shell/tests``.  What is tested here is the **console**: that the
+word turns the document pane and the command bar of the console into the
+shell's, that the console is untouched underneath, that the keys reach the
+shell and not the line of the console, and that a question of the agent
+takes the bar back.
 
 The operator asked for a shell command **without a request to the model**,
 and for the way out to be a word he types (#177):
@@ -24,11 +31,8 @@ What the tests hold together:
   typed and the registry are what they were (R4);
 * **the console comes back whole** -- the document and the line are the
   ones that were underneath (R5);
-* **``\\exit`` is the whole line** -- ``echo '\\exit'`` runs (R6), and the
-  second ``\\exit``, given at the console, ends the run as it always did;
-* **the line goes to the shell** -- the output arrives while the command
-  runs, the working directory is kept, and ``Ctrl+C`` stops the command
-  that runs;
+* **the keys of the shell are the shell's** -- a character, a page key and
+  a paste go to it, and not to the line the console keeps underneath;
 * **a question of the agent takes the bar back** -- a run that waits for
   an answer is not left waiting behind a shell nobody can type into.
 
@@ -40,10 +44,7 @@ from __future__ import annotations
 
 import asyncio
 import io
-import os
-import shlex
 import sys
-import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -55,17 +56,11 @@ from rich.live import Live
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from components.tui.input_reader import PastedText  # noqa: E402
 from components.tui.shell_input import EXIT_SIGN, SHELL_PROMPT  # noqa: E402
-from components.tui.shell_mode import ShellMode  # noqa: E402
-from components.tui.shell_state import (  # noqa: E402
-    ENTER_WORD,
-    EXIT_WORD,
-    LINE_COMMAND,
-    LINE_NOTE,
-    LINE_OUTPUT,
-)
 from components.tui.state_bridge import TuiState  # noqa: E402
 from components.tui.tui_app import TuiApp  # noqa: E402
+from core.shell import ENTER_WORD, EXIT_WORD, LINE_OUTPUT  # noqa: E402
 
 #: The size of the terminal the layout is drawn on.
 WIDTH = 120
@@ -111,27 +106,24 @@ def screen_of(app: TuiApp) -> str:
     return stream.getvalue()
 
 
-def a_mode(start_dir: str) -> ShellMode:
-    """A shell mode whose lines run in a directory of the test's own."""
-    return ShellMode(start_dir=start_dir)
-
-
-def wait_until_over(mode: ShellMode, patience: float = PATIENCE) -> None:
-    """Wait for the command of the mode to be over.
+def wait_until_over(app: TuiApp, patience: float = PATIENCE) -> None:
+    """Wait for the command of the shell to be over.
 
     Args:
-        mode: The shell mode.
+        app: The application.
         patience: The seconds to wait before the test gives up.
     """
     end = time.monotonic() + patience
-    while mode.state.running and time.monotonic() < end:
+    while app.shell_mode.state.running and time.monotonic() < end:
         time.sleep(0.01)
-    assert not mode.state.running, "the command of the shell never ended"
+    assert not app.shell_mode.state.running, "the command of the shell never ended"
 
 
-def the_lines(mode: ShellMode, kind: str = "") -> list:
+def the_lines(app: TuiApp, kind: str = "") -> list:
     """The text of the lines of the transcript, of one kind or of all."""
-    return [line.text for line in mode.state.lines if not kind or line.kind == kind]
+    return [
+        line.text for line in app.shell_mode.state.lines if not kind or line.kind == kind
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -163,7 +155,7 @@ class TestTheSwitch(unittest.TestCase):
         app = an_app()
         app.shell_mode.enter()
         app.shell_mode.submit("echo SHELL-IS-HERE")
-        wait_until_over(app.shell_mode)
+        wait_until_over(app)
 
         screen = screen_of(app)
 
@@ -200,7 +192,7 @@ class TestTheSwitch(unittest.TestCase):
 
         app._handle_enter_pressed()
         app.shell_mode.submit("echo a command of the shell")
-        wait_until_over(app.shell_mode)
+        wait_until_over(app)
         screen_of(app)
 
         self.assertEqual(
@@ -285,39 +277,6 @@ class TestTheWayOut(unittest.TestCase):
 
         self.assertFalse(app.shell_mode.active, "the console did not come back")
 
-    def test_the_word_is_the_whole_line_once_trimmed(self):
-        """"  \\exit  " is the way out; "\\exiting" is not."""
-        mode = a_mode(".")
-        mode.enter()
-        mode.state.insert("  " + EXIT_WORD + "  ")
-        mode.submit_typed_line()
-        self.assertFalse(mode.active, "the trimmed word was not the way out")
-
-        mode.enter()
-        mode.state.insert(EXIT_WORD + "ing")
-        mode.submit_typed_line()
-        wait_until_over(mode)
-        self.assertTrue(
-            mode.active,
-            "a line that merely begins with the word left the shell",
-        )
-
-    def test_a_line_that_carries_the_word_runs(self):
-        """``echo '\\exit'`` is a line the shell runs (R6)."""
-        mode = a_mode(".")
-        mode.enter()
-
-        mode.submit("echo '" + EXIT_WORD + "'")
-        wait_until_over(mode)
-
-        self.assertTrue(mode.active, "the shell was left by a line it ran")
-        self.assertIn(
-            EXIT_WORD,
-            the_lines(mode, LINE_OUTPUT),
-            "the line the operator gave did not run -- the mode caught the "
-            "word inside it, and a line of the shell was eaten (R6)",
-        )
-
     def test_the_second_word_ends_the_run(self):
         """One word, two purposes: the console keeps its own ``\\exit``."""
         app = an_app()
@@ -337,122 +296,7 @@ class TestTheWayOut(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# The command
-# ---------------------------------------------------------------------------
-
-
-class TestTheRunner(unittest.TestCase):
-    """The line the operator gave is the command that runs."""
-
-    def test_the_output_arrives_and_the_exit_code_is_kept(self):
-        mode = a_mode(".")
-        mode.enter()
-
-        mode.submit("echo one; echo two")
-        wait_until_over(mode)
-
-        self.assertEqual(
-            the_lines(mode, LINE_COMMAND), ["echo one; echo two"]
-        )
-        self.assertIn("one", the_lines(mode, LINE_OUTPUT))
-        self.assertIn("two", the_lines(mode, LINE_OUTPUT))
-
-        mode.submit("exit 7")
-        wait_until_over(mode)
-
-        self.assertTrue(
-            any("exit 7" in note for note in the_lines(mode, LINE_NOTE)),
-            "a command that ended badly ended in silence",
-        )
-
-    def test_the_error_stream_stands_where_it_was_written(self):
-        mode = a_mode(".")
-        mode.enter()
-
-        mode.submit("echo first; echo second >&2; echo third")
-        wait_until_over(mode)
-
-        output = [text for text in the_lines(mode, LINE_OUTPUT) if text]
-        self.assertEqual(
-            output,
-            ["first", "second", "third"],
-            "the output of the command is not in the order it wrote it",
-        )
-
-    def test_a_line_that_prints_nothing_is_still_a_line(self):
-        mode = a_mode(".")
-        mode.enter()
-
-        mode.submit("true")
-        wait_until_over(mode)
-
-        self.assertEqual(the_lines(mode, LINE_COMMAND), ["true"])
-
-    def test_the_working_directory_is_kept(self):
-        """A ``cd`` on one line is in force on the next one."""
-        with tempfile.TemporaryDirectory() as somewhere:
-            there = os.path.realpath(somewhere)
-            mode = a_mode(".")
-            mode.enter()
-
-            mode.submit("cd " + shlex.quote(there))
-            wait_until_over(mode)
-            mode.submit("pwd")
-            wait_until_over(mode)
-
-            self.assertEqual(mode.state.cwd, there)
-            self.assertIn(
-                there,
-                the_lines(mode, LINE_OUTPUT),
-                "the second line ran where the first one started",
-            )
-            self.assertTrue(
-                any("now in" in note for note in the_lines(mode, LINE_NOTE)),
-                "the shell moved, and the transcript did not say so",
-            )
-
-    def test_the_command_is_interrupted(self):
-        """``Ctrl+C`` reaches the command, and not the console."""
-        mode = a_mode(".")
-        mode.enter()
-
-        mode.submit("sleep 30")
-        end = time.monotonic() + 5.0
-        while not mode.state.running and time.monotonic() < end:
-            time.sleep(0.01)
-
-        started = time.monotonic()
-        self.assertTrue(mode.handle_key("CTRL_C"), "the interrupt was not taken")
-        wait_until_over(mode, patience=5.0)
-
-        self.assertLess(
-            time.monotonic() - started,
-            5.0,
-            "the command kept running after the interrupt",
-        )
-        self.assertTrue(
-            any("stopped" in note for note in the_lines(mode, LINE_NOTE)),
-            "the transcript did not say the command was stopped",
-        )
-
-    def test_a_second_line_waits_for_the_first_one(self):
-        mode = a_mode(".")
-        mode.enter()
-
-        mode.submit("sleep 30")
-        refused = mode.submit("echo second")
-
-        self.assertFalse(refused, "a second command was started")
-        self.assertTrue(
-            any("still runs" in note for note in the_lines(mode, LINE_NOTE)),
-            "the operator was not told why his line did not run",
-        )
-
-        mode.close()
-
-
-# ---------------------------------------------------------------------------
-# The keys of the mode
+# The keys reach the shell, and not the line of the console
 # ---------------------------------------------------------------------------
 
 
@@ -473,20 +317,6 @@ class TestTheKeys(unittest.TestCase):
             "a character typed in the shell went into the line of the console",
         )
 
-    def test_the_history_of_the_mode_is_its_own(self):
-        mode = a_mode(".")
-        mode.enter()
-        mode.submit("true")
-        wait_until_over(mode)
-        mode.submit("echo second")
-        wait_until_over(mode)
-
-        mode.handle_key("UP")
-
-        self.assertEqual(mode.state.input_buffer, "echo second")
-        mode.handle_key("UP")
-        self.assertEqual(mode.state.input_buffer, "true")
-
     def test_the_enter_of_the_shell_runs_the_line(self):
         app = an_app()
         app.shell_mode.enter()
@@ -494,14 +324,62 @@ class TestTheKeys(unittest.TestCase):
             app._handle_key(character)
 
         app._handle_key("ENTER")
-        wait_until_over(app.shell_mode)
+        wait_until_over(app)
 
         self.assertEqual(
             app.shell_mode.state.input_buffer,
             "",
             "the line stayed in the bar after it was run",
         )
-        self.assertIn("KEYED", the_lines(app.shell_mode, LINE_OUTPUT))
+        self.assertIn("KEYED", the_lines(app, LINE_OUTPUT))
+
+    def test_a_paste_is_text_in_the_line_of_the_shell(self):
+        """A paste is not a key: the console cleans it, and the shell takes the text."""
+        app = an_app()
+        app.shell_mode.enter()
+
+        app._handle_key(PastedText("echo pa\x1bsted\r\n"))
+
+        self.assertEqual(
+            app.shell_mode.state.input_buffer,
+            "echo pasted\n",
+            "the paste did not reach the line of the shell cleaned -- the "
+            "control characters of a clipboard are the terminal's",
+        )
+        self.assertEqual(app.state.input_buffer, "", "the paste went into the console")
+
+    def test_the_page_keys_walk_the_transcript(self):
+        """The window over the transcript is the view's, and the page keys reach it."""
+        app = an_app()
+        app.shell_mode.enter()
+        app.shell_mode.submit("for number in $(seq 1 40); do echo line-$number; done")
+        wait_until_over(app)
+        screen_of(app)
+
+        self.assertEqual(
+            app.shell_transcript_view.scroll.offset,
+            app.shell_transcript_view.scroll.maximum_offset,
+            "the transcript did not follow the end of the command that was given",
+        )
+
+        app._handle_key("PGUP")
+
+        self.assertGreater(
+            app.shell_transcript_view.scroll.offset,
+            -1,
+            "the page key was not taken",
+        )
+        screen = screen_of(app)
+        self.assertNotEqual(
+            app.shell_transcript_view.scroll.offset,
+            app.shell_transcript_view.scroll.maximum_offset,
+            "PgUp did not walk the transcript back",
+        )
+        self.assertIn(
+            "▲",
+            screen,
+            "the pane does not say that the window has left the end",
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -534,7 +412,7 @@ class TestTheViews(unittest.TestCase):
         app.shell_mode.enter()
         long_word = "x" * 400
         app.shell_mode.submit(f"echo {long_word}")
-        wait_until_over(app.shell_mode)
+        wait_until_over(app)
 
         screen = screen_of(app)
 

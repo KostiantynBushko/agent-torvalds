@@ -72,11 +72,11 @@ from components.tui.markdown_view import MarkdownView
 from components.tui.progress_view import ProgressView
 from components.tui.process_view import PANEL_TITLE, ProcessView
 from components.tui.shell_input import ShellInputView, shell_input_width
-from components.tui.shell_mode import ENTER_WORD, ShellMode
 from components.tui.shell_transcript import ShellTranscriptView
 from components.tui.telemetry_view import TelemetryView
 from components.tui.terminal_size import build_console
 from core.proc import ProcessMonitor, SystemMonitor
+from core.shell import ENTER_WORD, ShellMode
 
 logger = logging.getLogger(__name__)
 
@@ -426,7 +426,23 @@ class TuiApp:
             and not self.state.hitl_active
             and not self._chord_is_global(key)
         ):
-            self.shell_mode.handle_key(key)
+            # A paste is text and not a key: the text of the clipboard is
+            # cleaned here, because the control characters are the
+            # terminal's, and the shell - a library of the core - does not
+            # own a terminal.
+            if isinstance(key, PastedText):
+                self.shell_mode.insert_text(normalize_paste(key))
+            # The page keys walk the pane of the transcript: the window is
+            # the view's, since the lines are wrapped to the width of the
+            # pane, and a page of a transcript nobody wrapped is a page of
+            # the wrong size.
+            elif key in ("PGUP", "PGDN"):
+                if key == "PGUP":
+                    self.shell_transcript_view.scroll_up()
+                else:
+                    self.shell_transcript_view.scroll_down()
+            else:
+                self.shell_mode.handle_key(key)
             return
 
         with self.state._lock:

@@ -1,0 +1,394 @@
+"""
+The tests of the shell itself - the switch, the line and the command.
+
+The shell is a library of the core: the tests here give it a runner of
+their own and no console at all.  A line becomes a command, the word that
+gives the console back is the word and nothing else, and the keys of the
+line edit the line -- while the window over the transcript, the page the
+page keys move and everything that is drawn are left to the interface
+that carries the shell.
+
+What is proved here:
+
+* ``\\$`` opens the shell and ``\\exit`` closes it, as the **whole line**;
+* a line that merely carries the word is a line the shell runs;
+* a command goes to the runner with the directory of the shell, and its
+  end comes back into the transcript;
+* a second line waits for the first one, and says so;
+* the keys of the line are the shell's, and the page keys are not.
+"""
+
+from ..mode import ShellMode
+from ..state import ENTER_WORD, EXIT_WORD, LINE_COMMAND, LINE_NOTE
+
+
+class RecordingRunner:
+    """A runner that records the lines and starts no process.
+
+    Args:
+        started: What :meth:`run` answers -- False is a command that could
+            not be started at all.
+        interrupt: What :meth:`interrupt` answers -- True is a command that
+            was running and was stopped.
+    """
+
+    def __init__(self, started: bool = True, interrupt: bool = False) -> None:
+        self.started = started
+        self.will_interrupt = interrupt
+        self.lines = []
+        self.directories = []
+        self.interrupts = 0
+        self.closed = False
+        self._on_done = None
+
+    def run(self, command, cwd, on_line, on_done):
+        self.lines.append(command)
+        self.directories.append(cwd)
+        self._on_done = on_done
+        return self.started
+
+    def finish(self, exit_code=0, cwd="", duration_ms=0.0, interrupted=False):
+        """The command is over, the way the real runner reports it."""
+        self._on_done(exit_code, cwd, duration_ms, interrupted)
+
+    def interrupt(self):
+        self.interrupts += 1
+        return self.will_interrupt
+
+    def close(self):
+        self.closed = True
+
+
+def a_shell(start_dir: str = "/tmp", **runner) -> ShellMode:
+    """A shell whose lines go to a runner that starts no process."""
+    return ShellMode(start_dir=start_dir, runner=RecordingRunner(**runner))
+
+
+def the_lines(shell: ShellMode, kind: str = "") -> list:
+    """The text of the lines of the transcript, of one kind or of all."""
+    return [line.text for line in shell.state.lines if not kind or line.kind == kind]
+
+
+# ---------------------------------------------------------------------------
+# The switch
+# ---------------------------------------------------------------------------
+
+
+def test_the_word_opens_the_shell():
+    shell = a_shell()
+    shell.state.insert("a line the operator was writing")
+
+    shell.enter()
+
+    assert shell.active
+    assert shell.state.input_buffer == "", (
+        "the line of the console came into the shell: the word that opened "
+        "it would begin the first command"
+    )
+    assert shell.state.take_follow_request(), (
+        "the shell was entered and nothing asked for the end of the transcript"
+    )
+
+
+def test_the_word_gives_the_console_back():
+    shell = a_shell()
+    shell.enter()
+    shell.state.insert(EXIT_WORD)
+
+    taken = shell.submit_typed_line()
+
+    assert taken, "the word was refused"
+    assert not shell.active, "the console did not come back"
+    assert shell.state.input_buffer == ""
+    assert shell.runner.lines == [], "the word was given to the shell to run"
+
+
+def test_the_word_is_the_whole_line_once_trimmed():
+    shell = a_shell()
+    shell.enter()
+    shell.state.insert("  " + EXIT_WORD + "  ")
+
+    shell.submit_typed_line()
+
+    assert not shell.active, "the trimmed word was not the way out"
+
+
+def test_a_line_that_begins_with_the_word_runs():
+    """``\\exiting`` is not the word: it is a command."""
+    shell = a_shell()
+    shell.enter()
+
+    taken = shell.submit(EXIT_WORD + "ing")
+
+    assert taken
+    assert shell.active, "a line that merely begins with the word left the shell"
+    assert shell.runner.lines == [EXIT_WORD + "ing"]
+
+
+def test_a_line_that_carries_the_word_runs():
+    """``echo '\\exit'`` is a line the shell runs (R6)."""
+    shell = a_shell()
+    shell.enter()
+
+    shell.submit("echo '" + EXIT_WORD + "'")
+
+    assert shell.active, "the shell was left by a line it ran"
+    assert shell.runner.lines == ["echo '" + EXIT_WORD + "'"], (
+        "the word was caught inside the line"
+    )
+    assert the_lines(shell, LINE_COMMAND) == ["echo '" + EXIT_WORD + "'"]
+
+
+def test_the_word_of_the_console_is_not_a_command_of_the_shell():
+    """The shell is entered by the console, and it knows the word only as a way out."""
+    assert ENTER_WORD == "\\$"
+    shell = a_shell()
+    shell.enter()
+
+    shell.submit(ENTER_WORD)
+
+    assert shell.runner.lines == [ENTER_WORD], (
+        "the word that enters the shell was taken inside it"
+    )
+
+
+# ---------------------------------------------------------------------------
+# The command
+# ---------------------------------------------------------------------------
+
+
+def test_the_line_goes_to_the_runner_with_the_directory_of_the_shell():
+    shell = a_shell(start_dir="/tmp")
+    shell.enter()
+
+    taken = shell.submit("ls -la")
+
+    assert taken
+    assert shell.runner.lines == ["ls -la"]
+    assert shell.runner.directories == ["/tmp"]
+    assert shell.state.running, "the shell does not know a command runs"
+    assert the_lines(shell, LINE_COMMAND) == ["ls -la"]
+
+
+def test_the_end_of_a_command_goes_into_the_transcript():
+    shell = a_shell(start_dir="/tmp")
+    shell.enter()
+    shell.submit("cd /var")
+
+    shell.runner.finish(exit_code=0, cwd="/var", duration_ms=5.0)
+
+    assert not shell.state.running
+    assert shell.state.cwd == "/var"
+    assert the_lines(shell, LINE_NOTE) == ["now in /var"]
+
+
+def test_an_empty_line_is_not_a_command():
+    shell = a_shell()
+    shell.enter()
+
+    assert shell.submit("") is False
+    assert shell.submit("   ") is False
+    assert shell.runner.lines == []
+
+
+def test_a_second_line_waits_for_the_first_one():
+    shell = a_shell()
+    shell.enter()
+    shell.submit("sleep 30")
+
+    refused = shell.submit("echo second")
+    typed_refused = shell.submit_typed_line()
+
+    assert refused is False, "a second command was started"
+    assert typed_refused is False
+    assert shell.runner.lines == ["sleep 30"]
+    why = "a command still runs - Ctrl+C stops it"
+    assert the_lines(shell, LINE_NOTE).count(why) == 2, (
+        "the operator was not told why his line did not run, both times"
+    )
+
+
+def test_a_line_that_is_refused_stays_in_the_bar():
+    """A line that was taken and refused would have to be typed again."""
+    shell = a_shell()
+    shell.enter()
+    shell.submit("sleep 30")
+    shell.state.insert("echo second")
+
+    shell.submit_typed_line()
+
+    assert shell.state.input_buffer == "echo second", (
+        "the line the operator typed was lost when it was refused"
+    )
+
+
+def test_a_command_that_was_not_started_says_so():
+    shell = a_shell(started=False)
+    shell.enter()
+
+    shell.submit("ls")
+
+    assert not shell.state.running
+    assert "not started" in shell.state.problem
+    assert any("not started" in note for note in the_lines(shell, LINE_NOTE))
+
+
+def test_the_interrupt_stops_the_command_that_runs():
+    shell = a_shell(interrupt=True)
+    shell.enter()
+    shell.submit("sleep 30")
+
+    assert shell.handle_key("CTRL_C") is True
+    assert shell.runner.interrupts == 1
+
+
+def test_the_interrupt_clears_the_line_when_nothing_runs():
+    shell = a_shell(interrupt=False)
+    shell.enter()
+    shell.state.insert("echo half a line")
+
+    assert shell.interrupt() is True
+    assert shell.state.input_buffer == ""
+    assert shell.interrupt() is False, "an empty shell swallowed the key"
+
+
+def test_the_close_lets_go_of_what_still_runs():
+    shell = a_shell()
+
+    shell.close()
+
+    assert shell.runner.closed
+
+
+# ---------------------------------------------------------------------------
+# The keys
+# ---------------------------------------------------------------------------
+
+
+def test_a_character_goes_into_the_line():
+    shell = a_shell()
+    shell.enter()
+
+    shell.handle_key("l")
+    shell.handle_key("s")
+
+    assert shell.state.input_buffer == "ls"
+
+
+def test_the_enter_runs_the_line():
+    shell = a_shell()
+    shell.enter()
+    for character in "echo KEYED":
+        shell.handle_key(character)
+
+    assert shell.handle_key("ENTER") is True
+
+    assert shell.state.input_buffer == "", "the line stayed in the bar after it ran"
+    assert shell.runner.lines == ["echo KEYED"]
+
+
+def test_the_history_is_walked_with_the_arrows():
+    shell = a_shell()
+    shell.enter()
+    shell.submit("first")
+    shell.runner.finish()
+    shell.submit("second")
+    shell.runner.finish()
+
+    shell.handle_key("UP")
+    assert shell.state.input_buffer == "second"
+    shell.handle_key("UP")
+    assert shell.state.input_buffer == "first"
+    shell.handle_key("DOWN")
+    assert shell.state.input_buffer == "second"
+
+
+def test_the_keys_of_the_line_are_the_shells():
+    shell = a_shell()
+    shell.enter()
+    shell.state.insert("abc")
+
+    assert shell.handle_key("BACKSPACE") is True
+    assert shell.state.input_buffer == "ab"
+
+    assert shell.handle_key("LEFT") is True
+    assert shell.state.cursor_pos == 1
+
+    assert shell.handle_key("HOME") is True
+    assert shell.state.cursor_pos == 0
+
+    assert shell.handle_key("END") is True
+    assert shell.state.cursor_pos == 2
+
+    assert shell.handle_key("HOME") is True
+    assert shell.handle_key("DELETE") is True
+    assert shell.state.input_buffer == "b"
+
+
+def test_an_alt_chord_is_a_character():
+    shell = a_shell()
+    shell.enter()
+
+    assert shell.handle_key("ALT_SPACE") is True
+    assert shell.handle_key("ALT_x") is True
+
+    assert shell.state.input_buffer == " x"
+
+
+def test_ctrl_d_does_not_leave_the_shell():
+    shell = a_shell()
+    shell.enter()
+
+    assert shell.handle_key("CTRL_D") is True
+
+    assert shell.active, "Ctrl+D left the shell: the way out is a word, not a key"
+    assert any("Ctrl+D" in note for note in the_lines(shell, LINE_NOTE))
+
+
+def test_a_key_that_is_not_the_shells_is_left_to_the_caller():
+    shell = a_shell()
+    shell.enter()
+
+    assert shell.handle_key("F1") is False
+    assert shell.handle_key("CTRL_T") is False, "a chord of the console was eaten"
+
+
+def test_the_page_keys_are_not_the_shells():
+    """The window over the transcript belongs to whatever draws it."""
+    shell = a_shell()
+    shell.enter()
+
+    assert shell.handle_key("PGUP") is False
+    assert shell.handle_key("PGDN") is False
+
+
+def test_a_paste_is_text_and_not_a_key():
+    """The interface hands the text over cleaned; the shell only puts it in."""
+    shell = a_shell()
+    shell.enter()
+    shell.state.insert("echo ")
+
+    shell.insert_text("one two")
+
+    assert shell.state.input_buffer == "echo one two"
+    assert shell.state.input_buffer.endswith("two")
+
+
+# ---------------------------------------------------------------------------
+# The switch again: the shell is left with the line empty
+# ---------------------------------------------------------------------------
+
+
+def test_the_line_and_the_history_are_forgotten_when_the_shell_is_left():
+    shell = a_shell()
+    shell.enter()
+    shell.submit("ls")
+    shell.runner.finish()
+    shell.handle_key("UP")
+    assert shell.state.input_buffer == "ls"
+
+    shell.leave()
+
+    assert shell.state.input_buffer == ""
+    assert shell.state.history_index == -1
+    assert shell.state.history == ["ls"], "the history of the shell was thrown away"

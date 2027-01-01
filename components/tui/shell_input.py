@@ -15,8 +15,12 @@ him is the sign, so that the shortcut is a shortcut and not a trap
 (R5).  The sign stands in the subtitle of the panel, where a command
 bar that is being typed in cannot take it away.
 
+The shell the view draws is :mod:`core.shell` -- the transcript, the line,
+the history and the runner are a library of their own, and nothing of them
+knows this pane.  The view is the line as the operator sees it.
+
 Category: TUI / Shell mode
-Retriever Keywords: shell, input, command bar, prompt, cursor, tui
+Retriever Keywords: shell, input, command bar, prompt, cursor, view, tui
 """
 
 from __future__ import annotations
@@ -33,8 +37,8 @@ from components.tui.input_text import (
     MAX_INPUT_LINES,
     visible_window,
 )
-from components.tui.shell_state import ShellState
 from components.tui.shell_transcript import PANEL_OVERHEAD
+from core.shell import ShellState
 
 #: The prompt of the line of the shell.
 SHELL_PROMPT = "$ "

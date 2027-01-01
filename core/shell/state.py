@@ -1,24 +1,31 @@
 """
-The state of the shell mode of the Torvalds console (#177).
+The state of the shell (#177).
 
-The mode the operator enters with ``\\$`` and leaves with ``\\exit`` carries
-a state of its **own**: the lines of its transcript, the line being
-typed, the history of that line, the working directory the commands run
-in, and the scroll of its pane.
+The shell the operator types into carries a state of its **own**: the lines
+of its transcript, the line being typed, the history of that line, and the
+working directory the commands run in.
 
-It is **not** the state of the console.  The document pane keeps the
-answer of the agent, and the command bar keeps the request the operator
-was writing: the two are not on the screen while the shell is, and they
-are the same two when he comes back.  A mode that borrowed the buffers
-of the console would give the operator his document back with a command
-of the shell written into it.
+It is **not** the state of the console.  The document pane of the TUI keeps
+the answer of the agent, and the command bar keeps the request the operator
+was writing: the two are not on the screen while the shell is, and they are
+the same two when he comes back.  A mode that borrowed the buffers of the
+console would give the operator his document back with a command of the
+shell written into it.
 
-Every method takes the lock of the state: the output of a command
-arrives on the thread that reads the process, and the pane is painted
-from the loop that draws the frame.
+**Nothing here is drawn, and nothing here knows a terminal.**  The module is
+a plain Python library: it carries the transcript and the line as data, and
+it asks the thing that draws them -- a pane of the TUI, a loop of the classic
+CLI -- to follow the end of the transcript when the operator gave a command.
+The **window** of the transcript is the drawing side's: the lines are wrapped
+to a width that only the drawing side knows, and a scroll that counts lines
+nobody wrapped would count lines nobody sees.
 
-Category: TUI / Shell mode
-Retriever Keywords: shell, mode, transcript, state, input, scroll, tui
+Every method takes the lock of the state: the output of a command arrives on
+the thread that reads the process, and the transcript is read from the loop
+that draws the frame.
+
+Category: Core / Shell
+Retriever Keywords: shell, mode, transcript, state, input, history, library
 """
 
 from __future__ import annotations
@@ -26,8 +33,6 @@ from __future__ import annotations
 import threading
 from dataclasses import dataclass
 from typing import List
-
-from components.tui.pane_scroll import PaneScroll
 
 #: The word that gives the console back.  It is caught in the mode,
 #: before the runner is called, and it is matched as the **whole line**
@@ -58,11 +63,11 @@ LINE_NOTE = "note"
 
 @dataclass
 class ShellLine:
-    """One line of the transcript of the mode.
+    """One line of the transcript of the shell.
 
     Attributes:
         kind: What the line is — a command the operator gave, the output
-            of a command, or a note of the mode itself.
+            of a command, or a note of the shell itself.
         text: The text of the line.
     """
 
@@ -71,12 +76,12 @@ class ShellLine:
 
 
 class ShellState:
-    """The state of the shell mode — the transcript and the line being typed.
+    """The state of the shell — the transcript and the line being typed.
 
-    The state outlives one visit to the mode: the operator leaves the
-    shell for the console and comes back to it, and the commands he ran
-    are still there, in the order they ran.  The working directory of the
-    last command is kept with them.
+    The state outlives one visit to the shell: the operator leaves it for
+    the console and comes back to it, and the commands he ran are still
+    there, in the order they ran.  The working directory of the last
+    command is kept with them.
 
     Args:
         cwd: The directory the first command runs in.
@@ -104,8 +109,8 @@ class ShellState:
         self._saved_input: str = ""
 
         #: Whether a command runs right now.  A command that runs holds
-        #: the mode: a second line given while it runs is refused, and the
-        #: pane says why.
+        #: the shell: a second line given while it runs is refused, and
+        #: the pane says why.
         self.running: bool = False
 
         #: What went wrong with the command that could not be started --
@@ -116,22 +121,24 @@ class ShellState:
         #: the command they were left out of.
         self.lines_left_out: int = 0
 
-        #: The scroll of the pane of the mode.  The transcript is a log
-        #: that grows downwards, and the window follows its end while the
-        #: operator has not walked away from it.
-        self.scroll: PaneScroll = PaneScroll()
-        self.scroll.follow_the_end()
+        #: Whether the thing that draws the transcript should go to its
+        #: end.  The shell asks for it when the operator enters the mode
+        #: and when he gives a command -- the answer is at the end of the
+        #: transcript, and he asked for it -- and the drawing side takes
+        #: the request away with :meth:`take_follow_request`.  The window
+        #: itself, its offset and its height, is the drawing side's.
+        self._follow_end: bool = True
 
     # ------------------------------------------------------------------
     # The transcript
     # ------------------------------------------------------------------
 
     def note(self, text: str) -> None:
-        """Write a line of the mode itself.
+        """Write a line of the shell itself.
 
-        The line says what the mode is doing, or what it could not do:
-        the shell is ready, the command was interrupted, the output was
-        cut.  It is never the output of a command.
+        The line says what the shell is doing, or what it could not do:
+        the command was interrupted, the output was cut.  It is never the
+        output of a command.
 
         Args:
             text: The line.
@@ -164,7 +171,7 @@ class ShellState:
             # The window follows the output of the command that was just
             # given: the operator asked for it, and the answer is at the
             # end of the transcript.
-            self.scroll.follow_the_end()
+            self._follow_end = True
 
     def output(self, text: str) -> None:
         """A line of the output of the running command.
@@ -238,8 +245,35 @@ class ShellState:
             self.lines.clear()
             self.lines_left_out = 0
             self.problem = ""
-            self.scroll.offset = 0
-            self.scroll.follow_the_end()
+            self._follow_end = True
+
+    # ------------------------------------------------------------------
+    # The window of the transcript
+    # ------------------------------------------------------------------
+
+    def follow_the_end(self) -> None:
+        """Ask the drawing side to go to the end of the transcript.
+
+        The shell asks for it when it is entered and when a command is
+        given.  The request is taken once, with
+        :meth:`take_follow_request`: a pane that was asked to follow the
+        end would undo the ``PgUp`` the operator gave after it.
+        """
+        with self._lock:
+            self._follow_end = True
+
+    def take_follow_request(self) -> bool:
+        """Take the request to follow the end, and forget it.
+
+        Returns:
+            True when the drawing side should go to the end of the
+            transcript; False when nobody asked for it since the last
+            time it was taken.
+        """
+        with self._lock:
+            wanted = self._follow_end
+            self._follow_end = False
+            return wanted
 
     # ------------------------------------------------------------------
     # The line being typed
@@ -295,7 +329,7 @@ class ShellState:
                 self.cursor_pos = length
 
     def history_up(self) -> None:
-        """Walk back into the commands of this mode."""
+        """Walk back into the commands of this shell."""
         with self._lock:
             if not self.history:
                 return
@@ -336,9 +370,9 @@ class ShellState:
             return text
 
     def remember(self, line: str) -> None:
-        """Put a line into the history of the mode.
+        """Put a line into the history of the shell.
 
-        The history is the mode's own, the way the history of the
+        The history is the shell's own, the way the history of the
         console is the console's: ``Up`` in the shell walks the commands
         of the shell, and ``Up`` at the console walks the requests.
 
@@ -374,6 +408,9 @@ class ShellState:
 
 def _duration(milliseconds: float) -> str:
     """The time a command took, the way the transcript says it.
+
+    The text is made here, and not by the thing that draws it, so that
+    every interface of the shell says a duration the same way.
 
     Args:
         milliseconds: The time, in milliseconds.

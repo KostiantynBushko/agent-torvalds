@@ -1,5 +1,5 @@
 """
-The shell mode of the Torvalds console (#177).
+The shell (#177) - the operator's own route to the command line.
 
 The operator asked for a way to run a shell command **without a request
 to the model**:
@@ -14,34 +14,40 @@ and for the way back:
     to enter the shell mode the operator types ``$``, and to exit the
     shell mode the operator types ``\\exit``.
 
-The word that opens the mode here is ``\\$``.  The quotes above are
+The word that opens the shell here is ``\\$``.  The quotes above are
 the words of the request that opened the issue; the words of the console
 carry the backslash (``\\exit``, ``\\clear``), and a line that begins
 with a bare ``$`` is a request to the model, as it always was -- the key
 to a shell is not a character to be typed by accident.
 
-This module is the mode itself: what ``\\$`` and ``\\exit`` do, what the
-keys of the shell do, and how a line becomes a command.  The two views
-it draws with are :mod:`components.tui.shell_transcript` and
-:mod:`components.tui.shell_input`; the state it keeps is
-:mod:`components.tui.shell_state`; the process it starts is
-:mod:`components.tui.shell_runner`.
+This module is the shell itself: what ``\\$`` and ``\\exit`` do, what a key
+of the line does, and how a line becomes a command.  The state it keeps is
+:mod:`core.shell.state`; the process it starts is :mod:`core.shell.runner`.
 
-**The console is not edited to carry the mode.**  The document view, the
-command bar and the registry of the commands are exactly what they were
-(R4): the mode is a second view in the same two places of the layout, it
-has its own state, and the document the operator was reading is not
-touched while the shell is on the screen -- it is not on the screen, and
-it is the same document when he comes back (R2, R5).
+**Nothing of the console is here.**  The document pane, the command bar and
+the registry of the commands of the TUI are exactly what they were (R4): the
+shell is a state and a line of its own, the document the operator was reading
+is not touched while the shell is on the screen -- it is not on the screen,
+and it is the same document when he comes back (R2, R5).
 
-**One word, two purposes.**  ``\\exit`` at the console ends the run; in
-the mode it gives the console back, and the second ``\\exit`` -- given at
-the console, after the first one has done its work -- does what it always
-did.  The operator accepted the share of the word, and the input view
-says which of the two purposes is in front of him (R5).
+**Nothing of a terminal is here either.**  The shell is a plain Python
+library: it does not import ``rich``, it does not import a view, and it does
+not know that anything is drawn.  The multi-window console draws it with the
+two views of :mod:`components.tui.shell_transcript` and
+:mod:`components.tui.shell_input`; the classic CLI of the agent can give it a
+line of its own and print what it says, and the shell would not know the
+difference.  What an interface owes this module is a **key name** -- the
+strings below, the way an input reader names a key -- and the text of a paste,
+which is text and not a key.
 
-Category: TUI / Shell mode
-Retriever Keywords: shell, mode, switch, exit, keys, command, bypass, tui
+**One word, two purposes.**  ``\\exit`` at the console ends the run; in the
+shell it gives the console back, and the second ``\\exit`` -- given at the
+console, after the first one has done its work -- does what it always did.
+The operator accepted the share of the word, and the interface says which of
+the two purposes is in front of him (R5).
+
+Category: Core / Shell
+Retriever Keywords: shell, mode, switch, exit, keys, command, bypass, library
 """
 
 from __future__ import annotations
@@ -49,22 +55,17 @@ from __future__ import annotations
 import os
 from typing import Optional
 
-from components.tui.input_reader import PastedText
-from components.tui.input_text import normalize_paste
-from components.tui.shell_runner import ShellRunner
-from components.tui.shell_state import ENTER_WORD, EXIT_WORD, ShellState
-
-#: The number of lines a page of the transcript is scrolled by.
-SCROLL_PAGE = 6
+from .runner import ShellRunner
+from .state import ENTER_WORD, EXIT_WORD, ShellState
 
 
 class ShellMode:
-    """The shell mode: its state, its runner, and its keys.
+    """The shell: its state, its runner, and its keys.
 
     Args:
-        start_dir: The directory the first command of the mode runs in.
+        start_dir: The directory the first command of the shell runs in.
         runner: The runner of the commands.  None means a runner of the
-            mode's own -- the tests pass one that does not start a
+            shell's own -- the tests pass one that does not start a
             process.
     """
 
@@ -73,14 +74,14 @@ class ShellMode:
         start_dir: str = "",
         runner: Optional[ShellRunner] = None,
     ) -> None:
-        # The directory is settled when the mode is built: a relative
+        # The directory is settled when the shell is built: a relative
         # one would be a different directory after the first ``cd``, and
         # the transcript would say the shell moved when it did not.
         self.state = ShellState(
             cwd=os.path.abspath(start_dir) if start_dir else ""
         )
         self.runner = runner if runner is not None else ShellRunner()
-        #: Whether the mode is on the screen.  The application reads it
+        #: Whether the shell is on the screen.  The application reads it
         #: for every frame, and for every key.
         self.active = False
 
@@ -93,22 +94,22 @@ class ShellMode:
 
         The document of the console and the line the operator was
         writing are not touched: they are underneath, and they are what
-        he gets back.  The line of the mode starts empty -- the ``\\$``
+        he gets back.  The line of the shell starts empty -- the ``\\$``
         that opened it is not a part of the command that follows it.
         """
         self.active = True
         self.state.input_buffer = ""
         self.state.cursor_pos = 0
-        self.state.scroll.follow_the_end()
+        self.state.follow_the_end()
 
     def leave(self) -> None:
         """``\\exit`` + Enter: the console comes back.
 
         A command that still runs is **not** stopped: its output goes
-        into the transcript, and the mode is the same transcript when
+        into the transcript, and the shell is the same transcript when
         the operator comes back to it.  The console returns whole -- its
         document and its line are the ones that were underneath, because
-        nothing of the mode was ever written into them.
+        nothing of the shell was ever written into them.
         """
         self.active = False
         self.state.input_buffer = ""
@@ -221,25 +222,42 @@ class ShellMode:
     # The keys
     # ------------------------------------------------------------------
 
-    def handle_key(self, key: str) -> bool:
-        """Handle a key of the mode.
+    def insert_text(self, text: str) -> None:
+        """Put text into the line, as text and not as a key.
 
-        The keys of the mode are the keys of a line -- the same ones the
-        command bar carries -- and the keys of the pane of the mode.  A
-        key that is not one of them is left to the application, so that
-        the chords of the console stay live in the shell as well.
+        A paste arrives in one piece and it is not a keypress: the
+        interface that read it hands it over here.  What the text has to
+        be cleaned of -- the control characters of a clipboard, the line
+        endings of the system it was copied on -- is the interface's
+        business, because the terminal those characters act on is the
+        interface's and not this library's.
+
+        Args:
+            text: The text to put into the line, at the cursor.
+        """
+        self.state.insert(text)
+
+    def handle_key(self, key: str) -> bool:
+        """Handle a key of the shell.
+
+        The keys of the shell are the keys of a line: the same names the
+        command bar of the console uses, and the names an interface maps
+        its own keys to.  A key that is not one of them is left to the
+        caller, so that the chords of the console stay live in the shell
+        as well.
+
+        The **scroll** of the transcript is not here: the lines are
+        wrapped to the width of whatever draws them, and a page of a
+        transcript nobody has wrapped is a page of the wrong size.  The
+        interface keeps the window, and it gives the page keys to it.
 
         Args:
             key: The name of the key, the way the reader names it.
 
         Returns:
-            True when the key was the mode's, and the application must
-            not handle it again.
+            True when the key was the shell's, and the caller must not
+            handle it again.
         """
-        if isinstance(key, PastedText):
-            self.state.insert(normalize_paste(key))
-            return True
-
         if key == "ENTER":
             self.submit_typed_line()
             return True
@@ -261,18 +279,11 @@ class ShellMode:
             self.state.history_down()
             return True
 
-        if key == "PGUP":
-            self.state.scroll.scroll_up(SCROLL_PAGE)
-            return True
-        if key == "PGDN":
-            self.state.scroll.scroll_down(SCROLL_PAGE)
-            return True
-
         if key == "CTRL_C":
             self.interrupt()
             return True
 
-        # ``Ctrl+D`` is not the way out of the mode, the way the shell's
+        # ``Ctrl+D`` is not the way out of the shell, the way the shell's
         # own ``exit`` is not: the way out is a word the operator types,
         # and it is ``\exit`` (R5).  The key does nothing here, and the
         # transcript says so the first time it is given.
@@ -294,4 +305,4 @@ class ShellMode:
         return False
 
 
-__all__ = ["ENTER_WORD", "EXIT_WORD", "SCROLL_PAGE", "ShellMode"]
+__all__ = ["ENTER_WORD", "EXIT_WORD", "ShellMode"]

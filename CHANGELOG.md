@@ -24,7 +24,7 @@ All notable changes to this project are documented in this file.
   carried to the next line, and `Ctrl+C` interrupts the group of the process.
   A command that wants input, a full-screen program and a `sudo` are not
   supported, and the pane says so before the operator finds it out
-  (`docs/tui/shell-mode.md`).  The word of the entrance carries the backslash
+  (`docs/shell-mode.md`).  The word of the entrance carries the backslash
   of the other words of the console (`\exit`, `\clear`): a bare `$` is what a
   request to the model often begins with, and the key to a shell is not a
   character to be typed by accident.
@@ -93,6 +93,32 @@ All notable changes to this project are documented in this file.
   write nothing; two presses, two files.
 
 ### Changed
+
+- **The shell leaves the console and becomes a library of the core** — the
+  shell was written under `components/tui`, where a feature that the operator
+  types a line into does not belong: the agent has two interfaces, the
+  multi-window console of `agent-torvalds.py` and the classic CLI of
+  `agent-torvalds-cli.py`, and a shell is wanted in both.  `ShellMode`,
+  `ShellState`, `ShellLine`, `ShellRunner`, the two words and every line of
+  their documentation are now **`core/shell`** — a plain Python library with
+  no `rich`, no view and no terminal in it — and the console keeps only what
+  draws: `ShellTranscriptView` and `ShellInputView` stay in `components/tui`,
+  and `tui_app` is what gives them the two places of the layout.  Two couplings
+  went with the move.  The **window** over the transcript is the view's, since
+  the lines are wrapped to the width of the pane and a scroll that counted
+  lines before the wrapping would count lines nobody sees: the state carries a
+  request to follow the end — asked when the shell is entered and when a
+  command is given, taken once by the drawing side — and the page keys go to
+  the view.  A **paste** is text and not a key: the console cleans the control
+  characters of the clipboard, which act on a terminal, and the library only
+  puts the text into the line.  Nothing of the behaviour moved: the words, the
+  whole-line rule, the streaming output, the directory, the exit code and the
+  group that `Ctrl+C` reaches are the same, and `tests/test_tui_shell_mode.py`
+  plus the new `core/shell/tests/` (state, runner, mode, and a boundary test
+  that imports the library in a process of its own and fails if a `components`
+  or a `rich` module comes with it) pass.  The documentation moved to
+  `docs/shell-mode.md`, and its Part 2 now opens with the seam between the two
+  layers.
 
 - **The two entry points swap names** — `agent-torvalds-mw.py` is now
   `agent-torvalds.py`, and the classic console is `agent-torvalds-cli.py`, so a

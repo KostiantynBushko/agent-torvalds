@@ -24,7 +24,14 @@ targets out.  It begins where the search ends, at the pointer the search
 returns, and it is the module whose fetch layer a rendering backend is
 expected to replace without the reading of the page moving.
 
+The fourth is :mod:`core.shell`: the operator's own route to the shell - a
+line typed by a person, run as it is typed, with its output streamed as it
+is written, its working directory carried from one line to the next and no
+terminal of its own.  It is the module the two interfaces of the agent share:
+the multi-window console draws it, and the classic CLI can carry it, because
+the module knows nothing of a pane.
+
 Category: Core
 Retriever Keywords: core, runtime, library, process, telemetry, search,
-    browser, page
+    browser, page, shell, command line
 """
