@@ -1,5 +1,5 @@
 """
-The shell mode of the TUI: ``$`` in, ``\\exit`` out, the line in between.
+The shell mode of the TUI: ``\\$`` in, ``\\exit`` out, the line in between.
 
 The operator asked for a shell command **without a request to the model**,
 and for the way out to be a word he types (#177):
@@ -10,6 +10,10 @@ and for the way out to be a word he types (#177):
 
 > to enter the shell mode the operator types ``$``, and to exit the shell
 > mode the operator types ``\\exit``.
+
+The word that opens the mode here is ``\\$`` -- the words of the console
+carry the backslash, and a bare ``$`` is what a request to the model begins
+with.
 
 What the tests hold together:
 
@@ -136,7 +140,7 @@ def the_lines(mode: ShellMode, kind: str = "") -> list:
 
 
 class TestTheSwitch(unittest.TestCase):
-    """``$`` + Enter turns the two places of the console into the shell's."""
+    """``\\$`` + Enter turns the two places of the console into the shell's."""
 
     def test_the_word_enters_the_mode(self):
         app = an_app()
@@ -150,7 +154,8 @@ class TestTheSwitch(unittest.TestCase):
             app.state.input_buffer,
             "",
             "the bar of the console still carries the word that opened the "
-            "shell -- the first command would begin with a dollar sign",
+            "shell -- the first command would begin with the word of the "
+            "switch",
         )
 
     def test_both_places_switch(self):
@@ -215,12 +220,12 @@ class TestTheSwitch(unittest.TestCase):
         )
 
     def test_a_line_with_the_word_on_it_is_not_the_switch(self):
-        """``$ ls`` is what it always was: a request to the model."""
+        """``\\$ ls`` is what it always was: a request to the model."""
         app = an_app()
 
         async def press() -> None:
-            app.state.input_buffer = "$ ls -la"
-            app.state.cursor_pos = 7
+            app.state.input_buffer = "\\$ ls -la"
+            app.state.cursor_pos = 8
             app._handle_enter_pressed()
             # A request is a task of the loop, and it is given its turn.
             await asyncio.sleep(0.05)
@@ -229,13 +234,37 @@ class TestTheSwitch(unittest.TestCase):
 
         self.assertFalse(
             app.shell_mode.active,
-            "'$ ls -la' opened the shell: the word is the line, and "
+            "'\\$ ls -la' opened the shell: the word is the line, and "
             "nothing else on it (R1)",
         )
         self.assertTrue(
             app.state.transcript.has_turns(),
             "the line did not become a run: a request that begins with a "
             "dollar sign was taken from the model",
+        )
+
+    def test_the_bare_dollar_is_a_request_again(self):
+        """``$`` alone is the model's: the word of the shell is a backslash word."""
+        app = an_app()
+
+        async def press() -> None:
+            app.state.input_buffer = "$"
+            app.state.cursor_pos = 1
+            app._handle_enter_pressed()
+            # A request is a task of the loop, and it is given its turn.
+            await asyncio.sleep(0.05)
+
+        asyncio.run(press())
+
+        self.assertFalse(
+            app.shell_mode.active,
+            "'$' alone opened the shell: the word of the mode is a backslash "
+            "word, and a dollar sign is a character of a request to the model",
+        )
+        self.assertTrue(
+            app.state.transcript.has_turns(),
+            "the line went nowhere: a bare dollar sign is a request to the "
+            "model, as it always was",
         )
 
 
@@ -556,7 +585,7 @@ class TestTheQuestionWins(unittest.TestCase):
         )
 
     def test_the_shell_does_not_register_a_command(self):
-        """``$`` and ``\\exit`` are switches, not ``\\commands`` (R4)."""
+        """``\\$`` and ``\\exit`` are switches, not ``\\commands`` (R4)."""
         from components.command_registry import HelpOptions, build_help_markdown
 
         help_text = build_help_markdown(HelpOptions(hitl=True, tui=True))

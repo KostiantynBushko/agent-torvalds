@@ -6,8 +6,8 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
-- **The shell mode — `$` in, `\exit` out** — the console's second route to
-  the shell, and the operator's: `$` + Enter turns the *Markdown Document
+- **The shell mode — `\$` in, `\exit` out** — the console's second route to
+  the shell, and the operator's: `\$` + Enter turns the *Markdown Document
   Viewer* and the command bar into a transcript and a line of their own, and
   every line typed there runs in the shell — no request to the model, no tool
   call, no tool timeout, no permission prompt, no tokens.  `\exit` + Enter
@@ -24,7 +24,10 @@ All notable changes to this project are documented in this file.
   carried to the next line, and `Ctrl+C` interrupts the group of the process.
   A command that wants input, a full-screen program and a `sudo` are not
   supported, and the pane says so before the operator finds it out
-  (`docs/tui/shell-mode.md`).
+  (`docs/tui/shell-mode.md`).  The word of the entrance carries the backslash
+  of the other words of the console (`\exit`, `\clear`): a bare `$` is what a
+  request to the model often begins with, and the key to a shell is not a
+  character to be typed by accident.
 
 - **`\skills` — the catalog in the pane** — every root the agent reads, in
   priority order, with the copy a later root overrides; a bundled skill is read

@@ -1,7 +1,7 @@
 """
 The state of the shell mode of the Torvalds console (#177).
 
-The mode the operator enters with ``$`` and leaves with ``\\exit`` carries
+The mode the operator enters with ``\\$`` and leaves with ``\\exit`` carries
 a state of its **own**: the lines of its transcript, the line being
 typed, the history of that line, the working directory the commands run
 in, and the scroll of its pane.
@@ -36,7 +36,13 @@ EXIT_WORD = "\\exit"
 
 #: The word that enters the mode, given on the command bar of the
 #: console: the line is the word, and nothing else on it (R1).
-ENTER_WORD = "$"
+#:
+#: The word is a word of the console, and the words of the console carry
+#: the backslash -- ``\exit``, ``\clear``, ``\keys``.  It is
+#: not a bare ``$``: a dollar sign is what a request to the model often
+#: begins with, and the key to a shell is not a character to be typed by
+#: accident.
+ENTER_WORD = "\\$"
 
 #: The lines the transcript keeps of one command.  A command that prints
 #: more than this is a command whose output nobody reads on a screen, and

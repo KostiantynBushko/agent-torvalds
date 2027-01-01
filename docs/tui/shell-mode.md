@@ -1,4 +1,4 @@
-# The shell mode of the Torvalds TUI — `$` in, `\exit` out
+# The shell mode of the Torvalds TUI — `\$` in, `\exit` out
 
 **Status**: final — this is the documentation of the feature, not a proposal
 **Applies to**: `agent-torvalds.py` (the multi-window console agent)
@@ -26,6 +26,12 @@ own:
 >
 > — the operator
 
+**The word that opens the mode is `\$`, and not the bare `$` of the
+words above.**  The quote is the request that opened the issue; the words of
+the console carry the backslash — `\exit`, `\clear`, `\keys` — and the
+key to a shell is not a character to be typed by accident.  A line that
+begins with a dollar sign is a request to the model, as it always was.
+
 Nothing of the model takes part in it: no request, no tool call, no timeout of
 the toolkit, no permission prompt, no tokens.
 
@@ -33,11 +39,11 @@ the toolkit, no permission prompt, no tokens.
 
 | the line | what happens |
 | :--- | :--- |
-| `$` + Enter, at the console | the **document pane** and the **command bar** become the shell's |
+| `\$` + Enter, at the console | the **document pane** and the **command bar** become the shell's |
 | `\exit` + Enter, in the shell | the console comes back, whole: the document it was showing, at the place it was showing it |
 | `\exit` + Enter, at the console | ends the run — what it always did |
 
-**The word is the whole line.**  `$` alone opens the shell; `$ ls -la` is a
+**The word is the whole line.**  `\$` alone opens the shell; `\$ ls -la` is a
 request to the model, as it always was.  `\exit` alone leaves the shell;
 `echo '\exit'` is a line the shell **runs**, and the word is printed on the
 screen instead of being taken.

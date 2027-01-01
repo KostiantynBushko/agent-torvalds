@@ -1144,9 +1144,13 @@ class TuiApp:
         self.state.input_buffer = ""
         self.state.cursor_pos = 0
 
-        # "$" + Enter is the way into the shell mode (#177).  The line is
-        # the word, and nothing else on it: "$ ls" is not a command of the
-        # shell, it is what it always was -- a request to the model.
+        # "\$" + Enter is the way into the shell mode (#177).  The word
+        # is a word of the console, and it carries the backslash that the
+        # other words carry: a bare "$" is what a request to the model often
+        # begins with, and the key to a shell is not a character to be typed
+        # by accident.  The line is the word, and nothing else on it:
+        # "\$ ls" is not a command of the shell, it is what it always
+        # was -- a request to the model.
         if cmd == ENTER_WORD:
             self.shell_mode.enter()
             return

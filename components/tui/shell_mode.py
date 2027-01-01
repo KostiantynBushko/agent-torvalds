@@ -14,7 +14,13 @@ and for the way back:
     to enter the shell mode the operator types ``$``, and to exit the
     shell mode the operator types ``\\exit``.
 
-This module is the mode itself: what ``$`` and ``\\exit`` do, what the
+The word that opens the mode here is ``\\$``.  The quotes above are
+the words of the request that opened the issue; the words of the console
+carry the backslash (``\\exit``, ``\\clear``), and a line that begins
+with a bare ``$`` is a request to the model, as it always was -- the key
+to a shell is not a character to be typed by accident.
+
+This module is the mode itself: what ``\\$`` and ``\\exit`` do, what the
 keys of the shell do, and how a line becomes a command.  The two views
 it draws with are :mod:`components.tui.shell_transcript` and
 :mod:`components.tui.shell_input`; the state it keeps is
@@ -83,11 +89,11 @@ class ShellMode:
     # ------------------------------------------------------------------
 
     def enter(self) -> None:
-        """``$`` + Enter: the console gives way to the shell.
+        """``\\$`` + Enter: the console gives way to the shell.
 
         The document of the console and the line the operator was
         writing are not touched: they are underneath, and they are what
-        he gets back.  The line of the mode starts empty -- the ``$``
+        he gets back.  The line of the mode starts empty -- the ``\\$``
         that opened it is not a part of the command that follows it.
         """
         self.active = True
