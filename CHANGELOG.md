@@ -29,6 +29,21 @@ All notable changes to this project are documented in this file.
   request to the model often begins with, and the key to a shell is not a
   character to be typed by accident.
 
+- **The shell reaches the classic console** — `agent-torvalds-cli.py` switches
+  into the shell too: `\$` alone at the `>>> ` prompt gives the line to the
+  shell, every line typed there runs directly (no request to the model, no tool
+  call, no tokens), and `\exit` alone gives the console back — while `\exit` at
+  the console still ends the run, and `\$ ls -la` is still a request to the
+  model.  The console reads **whole lines**, so the keys are not its business:
+  it hands the line over and prints what the library appends to the transcript,
+  which is what makes the output arrive as the command writes it and not after
+  it.  `Ctrl+C` is a signal here and not a key, so while a command runs the
+  handler is the shell's — it reaches the group of the process through the
+  runner — and the handler of the agent is given back the moment the command is
+  over: an operator who stops a `sleep` does not stop the agent.  The two words
+  are in the command registry, so `\help` names the entrance in both interfaces
+  (`components/cli_shell_mode.py`, `docs/shell-mode.md`).
+
 - **`\skills` — the catalog in the pane** — every root the agent reads, in
   priority order, with the copy a later root overrides; a bundled skill is read
   in place (#171).

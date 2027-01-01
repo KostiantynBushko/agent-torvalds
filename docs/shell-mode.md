@@ -1,9 +1,9 @@
 # The shell — `\$` in, `\exit` out
 
 **Status**: final — this is the documentation of the feature, not a proposal
-**Applies to**: `agent-torvalds.py` (the multi-window console, which draws it)
-and `agent-torvalds-cli.py` (the classic console, which can carry the same
-library)
+**Applies to**: `agent-torvalds.py` (the multi-window console, which draws it in
+two panes) and `agent-torvalds-cli.py` (the classic console, which gives it the
+line of the REPL)
 **Opened by**: #177
 
 **Audience**: **Part 1** is written for the operator — it says what the mode
@@ -36,6 +36,13 @@ begins with a dollar sign is a request to the model, as it always was.
 
 Nothing of the model takes part in it: no request, no tool call, no timeout of
 the toolkit, no permission prompt, no tokens.
+
+**Both interfaces carry it.**  The multi-window console draws the shell in the
+two panes it has, and the classic console of `agent-torvalds-cli.py` gives it
+the line of its REPL: `\$` alone at the prompt enters the shell, and `\exit`
+alone gives the console back — exactly as in the TUI.  The shell is one
+library; what differs is only what an interface has to show it with, a pane
+under a header or a line under a prompt.
 
 ## 2. The words that switch
 
@@ -153,6 +160,7 @@ is stopped until it is answered.
 | `components/tui/shell_input.py` | `ShellInputView` — the line in the place of the command bar, and the sign of the word. |
 | `components/tui/tui_app.py` | where the two views are given the two places of the layout, where the two words of the switch are read, and where the keys and the pastes of the terminal are handed to the shell. |
 | `core/shell/tests/` | the tests of the shell itself — the state, the runner, the mode, and the boundary of the library. |
+| `components/cli_shell_mode.py` | `CliShellMode` — the classic console's side: the two words of the REPL, the transcript printed as the command writes it, and `Ctrl+C` routed to the command while it runs. |
 | `tests/test_tui_shell_mode.py` | the tests of the console's side — the switch, the two panes, the keys, and the question that takes the bar back. |
 
 ## 8. The shell is a library; the console is one of its interfaces
@@ -190,6 +198,28 @@ Three rules hold the seam:
 `core/shell/tests/test_boundary.py` holds the direction of the dependency: the
 library is imported in a process of its own, and the process must bring no
 `components` and no `rich` with it.
+
+### The classic console, as the second interface
+
+The classic console reads **whole lines**, and it has no pane.  What it owes
+the shell is therefore less than what the TUI owes it — and one thing more:
+
+* **The line, not the keys.**  `Enter` ends the line, and the line arrives
+  complete: no `LEFT`, no page key, no history key of its own.  The console
+  hands the line over and prints what the library appends to the transcript,
+  taking only the lines it has not printed yet — and that is what makes the
+  output arrive *while* the command runs instead of after it.
+* **`Ctrl+C` is a signal, and it is the command's.**  In the TUI the key is read
+  by the reader of the terminal; here it is `SIGINT`, and the handler of the
+  agent ends the run.  While a command of the shell runs, the handler is the
+  shell's — it reaches the group of the process through the runner — and the
+  handler of the agent is given back the moment the command is over.  An
+  operator who stops a `sleep` does not stop the agent.
+* **The console waits for the command.**  The REPL has one line and one prompt,
+  and a prompt written into the middle of an output is unreadable: the loop
+  waits for the command to be over before it asks for the next line.  Nothing
+  of the shell changed for this — one command at a time is the library's rule,
+  and the console honours it.
 
 ## 9. Why the console is not edited
 

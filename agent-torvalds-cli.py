@@ -292,6 +292,7 @@ from components.system_prompt import SYSTEM_PROMPT_TEMPLATE
 from components.config import config
 from components.config_view import handle_config
 from components.console_output import print_verbatim
+from components.cli_shell_mode import CliShellMode
 from components.skills_tools import build_skills
 from components.file_logging import (
     DEFAULT_TIMESTAMP,
@@ -1548,6 +1549,9 @@ async def main():
 
     console.print("[dim]Type '\\help' to list all available commands.[/dim]")
     console.print("[dim]Type '\\projects' to list registered projects.[/dim]")
+    console.print(
+        "[dim]Type '\\$' alone to enter shell mode - the shell, without the model.[/dim]"
+    )
     console.print("[dim]Type '\\exit' or '\\quit' to terminate.[/dim]")
     console.print("[dim]Type '\\stats' to view statistics summary.[/dim]")
     if chat_history_enabled:
@@ -1643,9 +1647,19 @@ async def main():
         human_loop_handler=human_loop_handler,
     )
 
+    # The shell of the classic console: the operator's own route to the
+    # command line, with no request to the model and no tool call.  It is
+    # the same library the multi-window console draws, and here it is given
+    # the line of the console instead of the two panes.
+    shell = CliShellMode(console, start_dir=os.getcwd())
+
     while True:
         try:
-            cmd = console.input("[green]>>> [/green]").strip()
+            # The line being typed belongs to the shell while it holds it,
+            # and the prompt says which of the two lines this is.
+            cmd = console.input(
+                shell.prompt if shell.active else "[green]>>> [/green]"
+            ).strip()
         except EOFError:
             # Handle EOF (e.g., piped input ends)
             console.print("\n[yellow]EOF received, shutting down...[/yellow]")
@@ -1662,6 +1676,17 @@ async def main():
             _shutdown_chat_manager()
             console.print("[yellow]Goodbye![/yellow]")
             break
+
+        # The shell is asked before the console, because the two of them
+        # share the word: "\exit" gives the console back while the shell
+        # holds the line, and it ends the run at the console.  A line that
+        # merely carries the word is a line of the shell, or a request.
+        if shell.active:
+            await shell.handle_line(cmd)
+            continue
+
+        if shell.handle_console_line(cmd):
+            continue
 
         if cmd.lower() in ("\\exit", "\\quit"):
             from agent_cache_system import end_session
