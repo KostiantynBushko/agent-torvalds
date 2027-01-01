@@ -6,6 +6,25 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- **`sudo` in the shell mode, through polkit** — a line that begins with
+  `sudo` is elevated: the polkit authority is asked and `pkexec` runs the
+  program as its target user, in the directory the shell stands in.  The
+  route is `core/shell/privilege.py`, and it is **not** the toolkit's
+  `privilege.py` — nothing of that module is imported — because the two do
+  opposite jobs: the toolkit's rewrites every `sudo` inside a command line a
+  shell will read next, and this one owns the line and reports what it will
+  do.  It is one program and its arguments: a pipe, a redirection, an
+  expansion or a glob is refused, with the reason in the transcript, rather
+  than handed whole to a root shell — a privilege route may not grant more
+  than the operator wrote.  `--disable-internal-agent` keeps `pkexec`'s text
+  agent from writing its question into the console's frame where no polkit
+  agent is running, and `--keep-cwd` keeps `sudo make install` in the tree it
+  was typed in instead of `/root`; a `pkexec` that knows neither flag is
+  refused before a line runs.  `pkexec`'s own exit codes are translated:
+  `126` is polkit's refusal, `127` a program it could not find.  Tested by 49
+  lines-read tests and a live one that runs a real `pkexec`, skipped unless
+  `TORVALDS_LIVE_PRIVILEGE=1`.
+
 - **The shell mode — `\$` in, `\exit` out** — the console's second route to
   the shell, and the operator's: `\$` + Enter turns the *Markdown Document
   Viewer* and the command bar into a transcript and a line of their own, and

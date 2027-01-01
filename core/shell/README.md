@@ -56,11 +56,69 @@ shell.insert_text("a paste")    # a paste is text, and not a key
   `echo '\exit'` is a line the shell **runs**.
 * **The terminal is not the command's.**  The command is started with its
   input closed: a command that read from the terminal would take the keys the
-  console is waiting for, and a command that wants input (`sudo`, `ssh`, an
-  editor) is not supported here.
+  console is waiting for, and a command that wants input (`ssh`, an editor, a
+  `sudo` that would ask for a password) is not supported here.
+* **A `sudo` line goes through polkit.**  It is one program and its
+  arguments, authorised by the polkit authority and run by `pkexec` as its
+  target user; a line that needs a shell to read it is refused, with the
+  reason (see below).
 * **Nothing is drawn, and nothing of a terminal is known.**  The transcript is
   a list of lines; the window over it, the wrapping and the page keys belong
   to whatever shows it.
+
+## The privilege of a line
+
+`core/shell/privilege.py` is the route of a line that begins with `sudo`.  It
+is not the path of the model — `toolkits/linux-toolkit/privilege.py` serves
+`execute_shell_command`, and nothing of it is imported here — because the two
+have opposite jobs.  That one rewrites every `sudo` inside a command line that
+a shell will read next; this one **owns** the line, and it tells the operator
+what it will do with it.
+
+```python
+from core.shell.privilege import plan_command
+
+plan = plan_command("sudo apt install -y foo")
+plan.escalated     # True
+plan.argv          # ('/usr/bin/pkexec', '--disable-internal-agent',
+                   #  '--keep-cwd', '--user', 'root', 'apt', 'install', '-y', 'foo')
+plan.summary       # 'polkit · root · apt install -y foo'
+
+plan_command("sudo dmesg | tail").reason
+# 'a pipeline is not a line the shell elevates - polkit runs a program, not a shell'
+```
+
+Three decisions are worth the words:
+
+**Polkit decides, `pkexec` runs.**  The authority answers *may this process do
+this?*; it executes nothing.  The program that turns a polkit *yes* into a
+process of another user is `pkexec` — polkit's own root-owned helper — and the
+alternative would be a setuid helper of this library, which is the last thing
+a shell should own.
+
+**One program, never a shell.**  A pipe, a redirection, an expansion, a glob or
+a brace is refused, and the reason goes into the transcript.  Wrapping
+everything after `sudo` in `sh -c` would make `sudo cat /etc/shadow | grep root`
+run `grep` as root: a privilege route may not grant **more** than the operator
+wrote.  Characters **inside quotes** are data, so `sudo grep 'a|b' file` is
+elevated.
+
+**Two flags protect the console.**  `--disable-internal-agent` stops `pkexec`
+from falling back to its text agent, which writes its question onto `/dev/tty`
+— inside a frame the console is drawing.  `--keep-cwd` stops the program from
+starting in `/root`, where every relative path the operator typed would mean
+another file.  A `pkexec` without the two is refused rather than used:
+`probe_pkexec()` reports the version, and the `--version`/`--help` answer is
+cached for the life of the process.
+
+The exit codes of `pkexec` are translated by the mode: `126` is "polkit did not
+authorise it", `127` is "the program was not found" — a number the operator
+would otherwise have to look up.
+
+`core/shell/tests/test_privilege.py` reads lines and starts nothing.
+`core/shell/tests/test_privilege_live.py` runs a real `pkexec` and is skipped
+unless the operator sets `TORVALDS_LIVE_PRIVILEGE=1`: a test that can ask for a
+password is not a unit test.
 
 ## The two streams
 

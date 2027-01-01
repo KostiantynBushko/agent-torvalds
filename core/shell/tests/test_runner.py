@@ -215,3 +215,67 @@ def test_the_runner_that_is_busy_is_not_free():
         runner.interrupt()
         collected.done.wait(PATIENCE)
         runner.close()
+
+
+# ---------------------------------------------------------------------------
+# The line that is a program, not a line a shell reads
+# ---------------------------------------------------------------------------
+
+
+def test_an_argv_line_is_run_as_it_is():
+    """A line of the privilege route is a program: no shell of ours wraps it."""
+    collected = Collected()
+
+    assert ShellRunner().run(
+        "id -u",
+        ".",
+        collected.on_line,
+        collected.on_done,
+        argv=["/bin/echo", "as-the-program"],
+    )
+    assert collected.done.wait(PATIENCE)
+
+    assert collected.lines == ["as-the-program"]
+    assert collected.exit_code == 0
+
+
+def test_an_argv_line_reports_no_directory_of_its_own():
+    """No shell stood between the line and the process to say where it ended."""
+    collected = Collected()
+
+    assert ShellRunner().run(
+        "pwd", ".", collected.on_line, collected.on_done, argv=["/bin/pwd"]
+    )
+    assert collected.done.wait(PATIENCE)
+
+    assert collected.cwd == "", "a directory nobody reported was reported"
+    assert collected.exit_code == 0
+
+
+def test_the_record_separator_of_an_argv_line_is_the_programs_own_byte():
+    """With no shell of ours to close the output, no byte of it is a report."""
+    collected = Collected()
+
+    assert ShellRunner().run(
+        "printf",
+        ".",
+        collected.on_line,
+        collected.on_done,
+        argv=["/usr/bin/printf", f"a{SENTINEL}b"],
+    )
+    assert collected.done.wait(PATIENCE)
+
+    assert collected.lines == [f"a{SENTINEL}b"]
+    assert collected.cwd == ""
+
+
+def test_an_argv_line_whose_program_is_missing_is_not_started():
+    """The program is ``pkexec`` and it is there; when it is not, say so."""
+    collected = Collected()
+
+    started = ShellRunner().run(
+        "nothing", ".", collected.on_line, collected.on_done, argv=["/nope"]
+    )
+
+    assert started is False
+    assert not collected.done.is_set()

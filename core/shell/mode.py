@@ -55,6 +55,14 @@ from __future__ import annotations
 import os
 from typing import Optional
 
+from .privilege import (
+    EXIT_NO_PROGRAM,
+    EXIT_NOT_AUTHORIZED,
+    NO_PROGRAM,
+    NOT_AUTHORIZED,
+    PrivilegePlan,
+    plan_command,
+)
 from .runner import ShellRunner
 from .state import ENTER_WORD, EXIT_WORD, ShellState
 
@@ -81,6 +89,10 @@ class ShellMode:
             cwd=os.path.abspath(start_dir) if start_dir else ""
         )
         self.runner = runner if runner is not None else ShellRunner()
+        #: The plan of the command that runs, when it was an elevated one.
+        #: The end of the command reads it to say what polkit answered, and
+        #: one command runs at a time, so it is the plan of the one running.
+        self._privilege: Optional[PrivilegePlan] = None
         #: Whether the shell is on the screen.  The application reads it
         #: for every frame, and for every key.
         self.active = False
@@ -151,6 +163,13 @@ class ShellMode:
         merely carries it (``echo '\\exit'``) is a line the shell runs
         (R6).
 
+        A line that begins with ``sudo`` is read by
+        :func:`core.shell.privilege.plan_command` before anything runs: it
+        either becomes a program that polkit runs as its target user, or it
+        is refused with the reason in the transcript.  It is never run
+        plain -- a ``sudo`` the shell could not elevate is not a ``sudo``
+        it should fake.
+
         Args:
             line: The line the operator gave.
 
@@ -171,13 +190,36 @@ class ShellMode:
             self.state.note("a command still runs - Ctrl+C stops it")
             return False
 
+        plan = plan_command(line)
+        if plan.refused:
+            # A line the shell will not elevate is a line it does **not**
+            # run plain: ``sudo`` with a pipe in it would fail at the
+            # missing terminal, and the operator would read an error of the
+            # shell instead of the reason of the privilege route.
+            self.state.failed(plan.reason)
+            return True
+
         self.state.begin(line)
-        started = self.runner.run(
-            line,
-            self.state.cwd,
-            self.state.output,
-            self._done,
-        )
+        if plan.escalated:
+            # What runs is not what was typed -- the ``sudo`` is the plan's
+            # and the program is ``pkexec``'s -- so the transcript says what
+            # runs, and as whom, before the first line of its output.
+            self.state.note(plan.summary)
+            self._privilege = plan
+            started = self.runner.run(
+                line,
+                self.state.cwd,
+                self.state.output,
+                self._done,
+                argv=plan.argv,
+            )
+        else:
+            started = self.runner.run(
+                line,
+                self.state.cwd,
+                self.state.output,
+                self._done,
+            )
         if not started:
             self.state.failed(
                 "the command was not started - is the shell on this machine?"
@@ -202,7 +244,19 @@ class ShellMode:
             duration_ms: What the command took, in milliseconds.
             interrupted: Whether the operator stopped it.
         """
+        plan = self._privilege
+        self._privilege = None
         self.state.end(exit_code, duration_ms, cwd, interrupted)
+
+        # ``pkexec`` says two things with an exit code of its own: polkit did
+        # not authorise the command, or the program could not be run.  The
+        # code alone is a number the operator has to look up, and the reason
+        # is a line of the transcript.
+        if plan is not None and not interrupted:
+            if exit_code == EXIT_NOT_AUTHORIZED:
+                self.state.note(NOT_AUTHORIZED)
+            elif exit_code == EXIT_NO_PROGRAM:
+                self.state.note(NO_PROGRAM)
 
     def interrupt(self) -> bool:
         """``Ctrl+C``: stop the command that runs, or clear the line.

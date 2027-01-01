@@ -112,7 +112,46 @@ is stopped until it is answered.
 | **one at a time** | a line given while a command runs is refused, and the transcript says why |
 | **the history** | `Up` / `Down` walk the commands of the shell, and not the requests of the console |
 
-## 5. What is not supported
+## 5. `sudo`, through polkit
+
+A line that begins with `sudo` is **elevated**: polkit is asked, `pkexec` runs
+the program as the target user, and the transcript says what will run before
+its first line of output:
+
+```
+sudo apt install -y foo
+polkit · root · apt install -y foo
+```
+
+| the line | what runs |
+| :--- | :--- |
+| `sudo cmd args` | `pkexec … --user root cmd args`, as root |
+| `sudo -u alice cmd` | `pkexec … --user alice cmd` — `-uNAME`, `--user NAME` and `--user=NAME` too |
+| anything else after `sudo` | refused: `-E`, `-i`, `-s`, `-n`, `-b`, `-g`, `-p` and the rest name a behaviour `pkexec` does not have, and dropping one would run a command that was not written |
+
+**What polkit asks with.**  Nothing is written onto the drawn screen.  The
+mode starts `pkexec` with `--disable-internal-agent`, so an absent
+authentication agent is an **error** rather than a password prompt typed by
+pkexec's own text agent straight into the console's frame.  Where a polkit
+agent runs — a desktop session — the question is the agent's window, as it is
+for every other polkit program.
+
+**Where it runs.**  With `--keep-cwd`, in the directory the shell stands in;
+without it, `pkexec` would start the program in `/root`, and `sudo make
+install` would install from the wrong tree.
+
+**What it says when nothing runs.**
+
+| the code | the line of the transcript |
+| :--- | :--- |
+| `126` | `polkit did not authorise it — the question was dismissed, or no authentication agent runs in this session` |
+| `127` | `the program was not found — pkexec could not access it` |
+
+A `pkexec` on the machine that lacks either flag is refused before a line is
+run: a version that asked on the terminal, or started in `/root`, would be
+wrong in a way the operator could not see coming.
+
+## 6. What is not supported
 
 * **A command that wants input.**  The command is started with its input
   closed: the terminal belongs to the console, and a command that read from it
@@ -125,14 +164,16 @@ is stopped until it is answered.
   picture of the program end up on top of each other.  Use the console's own
   keys for the panes, and the toolkit's `execute_shell_command` — through the
   model — for what must run on the whole terminal.
-* **Privilege.**  The mode does not escalate: a `sudo` typed in the shell is a
-  `sudo` that fails.  The route of the model keeps its `pkexec` window, where
-  the password never reaches the drawn terminal.
+* **A line that needs a shell to read it.**  The privilege route runs a
+  **program and its arguments**, so `sudo dmesg | tail`, `sudo echo $HOME` and
+  `sudo rm *.log` are refused, with the reason in the transcript.  The narrow
+  rule is deliberate: wrapping everything after `sudo` in a shell would run
+  more of the line as root than the operator wrote.
 * **The shell's own `exit`.**  It ends **the line**, not the mode: the mode
   runs a command in a shell of its own, and the way out is the word `\exit`.
   `Ctrl+D` does not leave the mode either.
 
-## 6. The keys
+## 7. The keys
 
 | the key | what it does in the mode |
 | :--- | :--- |
@@ -148,22 +189,23 @@ is stopped until it is answered.
 
 # Part 2 — The design
 
-## 7. The files
+## 8. The files
 
 | the file | what it is |
 | :--- | :--- |
 | `core/shell/state.py` | `ShellState` — the transcript, the line, the history, the directory, and the one thing the shell asks of whatever draws it: *follow the end of the transcript*.  It is **the shell's own** state, and not the state of the console. |
 | `core/shell/runner.py` | `ShellRunner` — one command at a time, on a thread, streamed line by line; the working directory is read back from the shell, `Ctrl+C` reaches the group of the process. |
 | `core/shell/mode.py` | `ShellMode` — the switch, the keys, and the line that becomes a command. |
+| `core/shell/privilege.py` | `plan_command` — the line that begins with `sudo`: what polkit will run, as whom, and the reason a line is refused.  It is not the toolkit's `privilege.py`, and it imports nothing of it. |
 | `core/shell/__init__.py` | the library's interface — what an application imports. |
 | `components/tui/shell_transcript.py` | `ShellTranscriptView` — the pane in the place of the document, and the window over the transcript: the wrapping, the offset and the page of the page keys. |
 | `components/tui/shell_input.py` | `ShellInputView` — the line in the place of the command bar, and the sign of the word. |
 | `components/tui/tui_app.py` | where the two views are given the two places of the layout, where the two words of the switch are read, and where the keys and the pastes of the terminal are handed to the shell. |
-| `core/shell/tests/` | the tests of the shell itself — the state, the runner, the mode, and the boundary of the library. |
+| `core/shell/tests/` | the tests of the shell itself — the state, the runner, the mode, the privilege route, and the boundary of the library; `test_privilege_live.py` runs a real `pkexec`, and only when the operator asks for it. |
 | `components/cli_shell_mode.py` | `CliShellMode` — the classic console's side: the two words of the REPL, the transcript printed as the command writes it, and `Ctrl+C` routed to the command while it runs. |
 | `tests/test_tui_shell_mode.py` | the tests of the console's side — the switch, the two panes, the keys, and the question that takes the bar back. |
 
-## 8. The shell is a library; the console is one of its interfaces
+## 9. The shell is a library; the console is one of its interfaces
 
 The shell began as a feature of the console, and it is not one.  **`core.shell`
 draws nothing, imports nothing of the console and knows no terminal**: the
@@ -221,7 +263,7 @@ the shell is therefore less than what the TUI owes it — and one thing more:
   of the shell changed for this — one command at a time is the library's rule,
   and the console honours it.
 
-## 9. Why the console is not edited
+## 10. Why the console is not edited
 
 **R4 of #177**: nothing is added to `MarkdownView`, to `render_footer()` or to
 the dispatch of the command registry.  The mode is a **second view in the same
@@ -237,7 +279,7 @@ reason: the document and the line being typed must be **the same two** when the
 operator comes back, and a mode that borrowed the buffers would give him his
 answer with a command of the shell written into it.
 
-## 10. Why a runner of its own
+## 11. Why a runner of its own
 
 `execute_shell_command` is the **model's** route to the shell, and it is the
 wrong shape for the operator's:
@@ -255,12 +297,19 @@ What it keeps is the shape of the answer: what the command printed, and what
 it returned.  The toolkit's function is untouched, and it stays the route the
 model takes.
 
-## 11. How a line becomes a command
+## 12. How a line becomes a command
 
 ```
 the line
   │
   ├── `\exit` (the whole line, trimmed, any case) ──► the console comes back
+  │
+  ├── `sudo ...` ──► plan_command ──┬── refused ──► the reason, and nothing runs
+  │                                 │
+  │                                 └── pkexec --disable-internal-agent --keep-cwd
+  │                                            --user <target> <program> <args>
+  │                                        │
+  │                                        └── polkit ──► the authority, and its agent
   │
   └── anything else ──► bash -c "<the line>
                                  printf '\x1e%s\x1e' "$PWD""
@@ -268,6 +317,11 @@ the line
                             ├── the output of the line ──► the transcript, line by line
                             └── \x1e<the directory>\x1e ──► the directory of the next line
 ```
+
+An elevated line is a **program**, not a line a shell reads, so no record
+separator closes it and the directory comes back empty: `--keep-cwd` already
+runs the program where the shell stands, and the shell keeps the directory it
+had.
 
 The record separator closes the report of the shell on both sides, so the
 reader knows where the output of the command stops **whatever** the command
@@ -278,7 +332,7 @@ without a shell that lives between the lines.
 The line is caught **before** the runner is called (R6): `\exit` is never a
 command, and `echo '\exit'` always is.
 
-## 12. The interrupt
+## 13. The interrupt
 
 `Ctrl+C` is read by the console's reader, and the console is the first thing
 that sees the key.  In the mode the key is the shell's:

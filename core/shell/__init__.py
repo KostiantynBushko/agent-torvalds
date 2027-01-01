@@ -45,6 +45,12 @@ The rules the module keeps are the ones of a shell the operator owns:
 * **Nothing is drawn.**  The transcript is a list of lines, and the window
   over it belongs to whatever shows it: the lines are wrapped to a width
   only the drawing side knows.
+* **A ``sudo`` line goes through polkit.**  A line that begins with ``sudo``
+  is authorised by the polkit authority and run by ``pkexec`` as its target
+  user, in the directory the shell stands in, with no question ever written
+  onto the drawn screen.  It is one program and its arguments: a line that
+  carries a pipe, an expansion or a glob is refused, with the reason, rather
+  than run broader than it was written -- see :mod:`core.shell.privilege`.
 
 See ``README.md`` in this folder, and ``docs/shell-mode.md`` for the
 documentation of the feature.
@@ -55,6 +61,18 @@ Retriever Keywords: shell, command, line, operator, streaming, runner,
 """
 
 from .mode import ShellMode
+from .privilege import (
+    EXIT_NO_PROGRAM,
+    EXIT_NOT_AUTHORIZED,
+    NO_PROGRAM,
+    NOT_AUTHORIZED,
+    PKEXEC,
+    SUDO_WORD,
+    PrivilegePlan,
+    find_pkexec,
+    plan_command,
+    probe_pkexec,
+)
 from .runner import (
     DEFAULT_SHELL,
     READ_SIZE,
@@ -76,6 +94,13 @@ from .state import (
 __all__ = [
     "DEFAULT_SHELL",
     "ENTER_WORD",
+    "EXIT_NO_PROGRAM",
+    "EXIT_NOT_AUTHORIZED",
+    "NO_PROGRAM",
+    "NOT_AUTHORIZED",
+    "PKEXEC",
+    "PrivilegePlan",
+    "SUDO_WORD",
     "EXIT_WORD",
     "LINE_COMMAND",
     "LINE_NOTE",
@@ -88,4 +113,7 @@ __all__ = [
     "ShellRunner",
     "ShellState",
     "build_argv",
+    "find_pkexec",
+    "plan_command",
+    "probe_pkexec",
 ]

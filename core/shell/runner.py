@@ -60,7 +60,7 @@ import signal
 import subprocess
 import threading
 import time
-from typing import Callable, List, Optional
+from typing import Callable, List, Optional, Sequence
 
 logger = logging.getLogger(__name__)
 
@@ -141,6 +141,7 @@ class ShellRunner:
         cwd: str,
         on_line: OutputHandler,
         on_done: DoneHandler,
+        argv: Optional[Sequence[str]] = None,
     ) -> bool:
         """Run one line of the shell, and hand back everything it prints.
 
@@ -156,6 +157,12 @@ class ShellRunner:
             on_done: What to call when the command is over, with its exit
                 code, the directory it left the shell in, what it took and
                 whether it was interrupted.
+            argv: The program and its arguments, when the line is not one a
+                shell reads.  A line of the privilege route is exactly that:
+                polkit runs a program, and there is no shell between the
+                line and the process to report the directory or to answer
+                with a record separator -- so the directory comes back
+                empty, and the shell keeps the one it had.
 
         Returns:
             True when the command was started, and False when it could
@@ -168,9 +175,10 @@ class ShellRunner:
                 return False
             self._interrupted = False
 
+        start = list(argv) if argv is not None else build_argv(command, self.shell)
         try:
             process = subprocess.Popen(
-                build_argv(command, self.shell),
+                start,
                 cwd=cwd or None,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
@@ -188,7 +196,7 @@ class ShellRunner:
         started = time.monotonic()
         self._thread = threading.Thread(
             target=self._read,
-            args=(process, started, on_line, on_done),
+            args=(process, started, on_line, on_done, argv is None),
             name="shell-mode-runner",
             daemon=True,
         )
@@ -244,6 +252,7 @@ class ShellRunner:
         started: float,
         on_line: OutputHandler,
         on_done: DoneHandler,
+        report: bool = True,
     ) -> None:
         """Read the command until it is over, and report what it said.
 
@@ -259,6 +268,10 @@ class ShellRunner:
             started: The clock the command was started on.
             on_line: What to call with every line of the output.
             on_done: What to call when the command is over.
+            report: Whether a shell stands between the line and the
+                process, and closes the output with the directory it ended
+                in.  An escalated line has no shell of ours in it: its
+                output is read as it is, and no byte of it is a report.
         """
         #: The line that was read, and not ended yet.
         partial = ""
@@ -289,6 +302,9 @@ class ShellRunner:
                 if not chunk:
                     break
                 text = chunk.decode("utf-8", errors="replace")
+                if not report:
+                    feed(text)
+                    continue
                 position = 0
                 while True:
                     found = text.find(SENTINEL, position)

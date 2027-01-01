@@ -37,13 +37,15 @@ class RecordingRunner:
         self.will_interrupt = interrupt
         self.lines = []
         self.directories = []
+        self.argvs = []
         self.interrupts = 0
         self.closed = False
         self._on_done = None
 
-    def run(self, command, cwd, on_line, on_done):
+    def run(self, command, cwd, on_line, on_done, argv=None):
         self.lines.append(command)
         self.directories.append(cwd)
+        self.argvs.append(argv)
         self._on_done = on_done
         return self.started
 
@@ -392,3 +394,120 @@ def test_the_line_and_the_history_are_forgotten_when_the_shell_is_left():
     assert shell.state.input_buffer == ""
     assert shell.state.history_index == -1
     assert shell.state.history == ["ls"], "the history of the shell was thrown away"
+
+
+# ---------------------------------------------------------------------------
+# The line of sudo (#177 - the privilege route)
+# ---------------------------------------------------------------------------
+
+
+def a_pkexec_of_the_shape(tmp_path):
+    """A ``pkexec`` that has the two flags and starts nothing."""
+    path = tmp_path / "pkexec"
+    path.write_text(
+        "#!/bin/sh\n"
+        "echo 'pkexec --disable-internal-agent [--keep-cwd] "
+        "[--user username] [PROGRAM]'\n"
+    )
+    path.chmod(0o755)
+    return str(path)
+
+
+def test_a_sudo_line_reaches_the_runner_as_a_program(tmp_path, monkeypatch):
+    """The line is not given to the runner as a line; it is given as a program."""
+    monkeypatch.setattr(
+        "core.shell.privilege.find_pkexec",
+        lambda: a_pkexec_of_the_shape(tmp_path),
+    )
+    shell = a_shell()
+
+    assert shell.submit("sudo id -u")
+
+    plan_argv = shell.runner.argvs[0]
+    assert plan_argv is not None, "the elevated line was run as a shell line"
+    assert plan_argv[0].endswith("pkexec")
+    assert plan_argv[-2:] == ("id", "-u")
+    assert "--disable-internal-agent" in plan_argv
+    assert "--keep-cwd" in plan_argv
+    # The line as typed is in the transcript, and so is what will run.
+    assert the_lines(shell, LINE_COMMAND) == ["sudo id -u"]
+    assert "polkit · root · id -u" in the_lines(shell, LINE_NOTE)
+
+
+def test_a_plain_line_reaches_the_runner_without_a_program(tmp_path):
+    shell = a_shell()
+
+    assert shell.submit("ls -la")
+
+    assert shell.runner.argvs == [None], "a plain line was given an argv"
+
+
+def test_a_refused_line_is_neither_run_nor_faked():
+    """``sudo`` with a pipe is not run plain: the reason is the answer."""
+    shell = a_shell()
+
+    assert shell.submit("sudo dmesg | tail")
+
+    assert shell.runner.lines == [], "a refused line was run"
+    notes = the_lines(shell, LINE_NOTE)
+    assert any("pipeline" in note for note in notes), notes
+    assert shell.state.running is False
+
+
+def test_a_refused_line_says_why_and_keeps_the_shell_alive():
+    shell = a_shell()
+    shell.enter()
+
+    shell.submit("sudo -E make install")
+
+    assert any("-E" in note for note in the_lines(shell, LINE_NOTE))
+    assert shell.active is True
+
+
+def test_polkit_refusing_the_command_is_explained(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "core.shell.privilege.find_pkexec",
+        lambda: a_pkexec_of_the_shape(tmp_path),
+    )
+    shell = a_shell()
+
+    assert shell.submit("sudo id -u")
+    shell.runner.finish(exit_code=126)
+
+    assert any("polkit did not authorise" in note for note in the_lines(shell, LINE_NOTE))
+
+
+def test_a_program_pkexec_could_not_run_is_explained(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "core.shell.privilege.find_pkexec",
+        lambda: a_pkexec_of_the_shape(tmp_path),
+    )
+    shell = a_shell()
+
+    assert shell.submit("sudo no-such-program")
+    shell.runner.finish(exit_code=127)
+
+    assert any("was not found" in note for note in the_lines(shell, LINE_NOTE))
+
+
+def test_a_plain_command_is_not_explained_with_pkexec_codes():
+    """Exit 127 of a plain line is a missing program of the shell's own."""
+    shell = a_shell()
+
+    assert shell.submit("no-such-program")
+    shell.runner.finish(exit_code=127)
+
+    assert not any("pkexec" in note for note in the_lines(shell, LINE_NOTE))
+
+
+def test_the_end_of_an_elevated_line_leaves_no_plan_behind(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "core.shell.privilege.find_pkexec",
+        lambda: a_pkexec_of_the_shape(tmp_path),
+    )
+    shell = a_shell()
+
+    shell.submit("sudo id -u")
+    shell.runner.finish(exit_code=0)
+
+    assert shell._privilege is None
