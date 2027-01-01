@@ -1,0 +1,220 @@
+# The shell mode of the Torvalds TUI — `$` in, `\exit` out
+
+**Status**: final — this is the documentation of the feature, not a proposal
+**Applies to**: `agent-torvalds.py` (the multi-window console agent)
+**Opened by**: #177
+
+**Audience**: **Part 1** is written for the operator — it says what the mode
+does, what a key does, and what is deliberately not supported.  **Part 2** is
+written for the developer — it says where the code lives and why it is shaped
+the way it is.
+
+---
+
+# Part 1 — The operator's guide
+
+## 1. What the mode is
+
+The console of the agent has one route to the shell that the **model** takes:
+the agent calls `execute_shell_command`, and the operator watches the tool in
+the progress pane.  The shell mode is the **second** route — the operator's
+own:
+
+> By typing `$` in the command line view, the command line view and the
+> Markdown Document Viewer are switched into the shell mode.  All commands
+> typed in the command line view go directly to shell execution.
+>
+> — the operator
+
+Nothing of the model takes part in it: no request, no tool call, no timeout of
+the toolkit, no permission prompt, no tokens.
+
+## 2. The words that switch
+
+| the line | what happens |
+| :--- | :--- |
+| `$` + Enter, at the console | the **document pane** and the **command bar** become the shell's |
+| `\exit` + Enter, in the shell | the console comes back, whole: the document it was showing, at the place it was showing it |
+| `\exit` + Enter, at the console | ends the run — what it always did |
+
+**The word is the whole line.**  `$` alone opens the shell; `$ ls -la` is a
+request to the model, as it always was.  `\exit` alone leaves the shell;
+`echo '\exit'` is a line the shell **runs**, and the word is printed on the
+screen instead of being taken.
+
+**One word, two purposes.**  `\exit` gives the console back inside the shell,
+and it ends the run at the console: the operator accepted the share, and the
+line of the shell says which of the two is in front of him while he types.
+The operator who gives the word twice leaves the shell and then the run.
+
+## 3. The two views
+
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│ ⚡ TORVALDS AGENT   Model: …   Mem: … msgs   HITL: ON   Uptime: …    │  header
+├──────────────────────────────────────────────────────────────────────┤
+│ 🐚 shell                                                  /home/<user>  │
+│                                                                      │
+│ ❯ ls -la                                                             │
+│ total 128                                                            │
+│ drwxr-xr-x  12 the-operator users 4096 .                              │
+│ · now in /home/<user>/<project>                                       │
+│                                                                      │
+│                                              PgUp/PgDn to scroll    │
+├──────────────────────────────────────────────────────────────────────┤
+│ 🐚 shell                                                              │
+│ $ ls -la                                         [Enter to run]      │
+│                                        \exit + Enter gives the       │
+│                                        console back                   │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+The **transcript** takes the place of the *Markdown Document Viewer*: the line
+of every command, the output of every command under it, and the notes of the
+mode — the exit code of a command that did not end well, the directory a `cd`
+moved the shell to, the interrupt the operator gave.  The window follows the
+end of the transcript, and `PgUp` / `PgDn` walk it.
+
+The **line of the shell** takes the place of the command bar: the same keys
+edit it as the command bar, and the invitation in its lower right corner says
+what Enter does.  The subtitle says what the word does here.
+
+The sidebar is not part of the mode: the progress, telemetry and process panes
+are the agent's, and they stay where they are.  A question the agent asks
+while the shell is on the screen **takes the bar back** — the shell is left,
+the header says so, and the question waits in the command bar, because the run
+is stopped until it is answered.
+
+## 4. What the mode does with a command
+
+| | |
+| :--- | :--- |
+| **the output** | arrives while the command runs, in the order the command wrote it — the error stream and the output are one stream here, so a line of `stderr` stands where it was written |
+| **the exit code** | a command that ended well says nothing; a command that did not says `exit 7 · 1.2 s` under its output |
+| **the working directory** | **kept**: the first command runs in the directory the console was started in, and `cd /tmp` on one line is in force on the next one — the transcript says `now in /tmp` |
+| **the environment** | **not kept**: an `export` on one line is gone on the next one; `VAR=value command` works |
+| **the interrupt** | `Ctrl+C` stops the command that runs, and everything it started |
+| **one at a time** | a line given while a command runs is refused, and the transcript says why |
+| **the history** | `Up` / `Down` walk the commands of the shell, and not the requests of the console |
+
+## 5. What is not supported
+
+* **A command that wants input.**  The command is started with its input
+  closed: the terminal belongs to the console, and a command that read from it
+  would eat the keys meant for the console and leave the screen in a state the
+  console did not draw.  `sudo`, `ssh`, `passwd`, a `python` that waits for its
+  input and an editor all end at once with an error, and the transcript shows
+  the error.
+* **A full-screen program.**  `vim`, `top` and `less` draw on the terminal
+  itself, and the console is drawing on it: the picture of the console and the
+  picture of the program end up on top of each other.  Use the console's own
+  keys for the panes, and the toolkit's `execute_shell_command` — through the
+  model — for what must run on the whole terminal.
+* **Privilege.**  The mode does not escalate: a `sudo` typed in the shell is a
+  `sudo` that fails.  The route of the model keeps its `pkexec` window, where
+  the password never reaches the drawn terminal.
+* **The shell's own `exit`.**  It ends **the line**, not the mode: the mode
+  runs a command in a shell of its own, and the way out is the word `\exit`.
+  `Ctrl+D` does not leave the mode either.
+
+## 6. The keys
+
+| the key | what it does in the mode |
+| :--- | :--- |
+| `Enter` | run the line |
+| `Backspace`, `Delete`, `Left`, `Right`, `Home`, `End` | edit the line, as in the command bar |
+| `Up`, `Down` | walk the commands of the shell |
+| `PgUp`, `PgDn` | walk the transcript |
+| `Ctrl+C` | stop the command that runs; with nothing running, clear the line |
+| `Ctrl+T`, `Ctrl+P`, `Ctrl+R`, `Ctrl+A`, `Tab` | the chords of the console: they carry no text, and they stay live |
+| `\exit` + Enter | give the console back |
+
+---
+
+# Part 2 — The design
+
+## 7. The files
+
+| the file | what it is |
+| :--- | :--- |
+| `components/tui/shell_state.py` | `ShellState` — the transcript, the line, the history, the directory, the scroll.  It is **the mode's own** state, and not the state of the console. |
+| `components/tui/shell_runner.py` | `ShellRunner` — one command at a time, on a thread, streamed line by line; the working directory is read back from the shell, `Ctrl+C` reaches the group of the process. |
+| `components/tui/shell_transcript.py` | `ShellTranscriptView` — the pane in the place of the document. |
+| `components/tui/shell_input.py` | `ShellInputView` — the line in the place of the command bar, and the sign of the word. |
+| `components/tui/shell_mode.py` | `ShellMode` — the switch, the keys, and the line that becomes a command. |
+| `components/tui/tui_app.py` | where the mode is given the two places of the layout, and the two words of the switch. |
+| `tests/test_tui_shell_mode.py` | the tests of all of it. |
+
+## 8. Why the console is not edited
+
+**R4 of #177**: nothing is added to `MarkdownView`, to `render_footer()` or to
+the dispatch of the command registry.  The mode is a **second view in the same
+two partitions** of the layout, and it is built the way the precedence in the
+sidebar is built: the telemetry pane and the process pane share the bottom of
+the sidebar, only one of them is on the screen, and a key moves between them.
+
+The price of borrowing the console's views would have been paid on every
+frame: a `render_footer()` that draws a shell sometimes is a function with two
+jobs, and the document pane carrying a mode flag is a pane whose markdown
+machinery has to know about a shell.  The state is separate for a harder
+reason: the document and the line being typed must be **the same two** when the
+operator comes back, and a mode that borrowed the buffers would give him his
+answer with a command of the shell written into it.
+
+## 9. Why a runner of its own
+
+`execute_shell_command` is the **model's** route to the shell, and it is the
+wrong shape for the operator's:
+
+| | `execute_shell_command` | `ShellRunner` |
+| :--- | :--- | :--- |
+| the answer | when the command is over | every line, while it runs |
+| the timeout | 30 seconds, the toolkit's | none: the operator stops it |
+| the privilege | `pkexec`, a window | none: a `sudo` fails |
+| the input | the terminal | closed |
+| the directory | the argument of the call | the one the last command left |
+| the caller | a tool call of a workflow | a key of the operator |
+
+What it keeps is the shape of the answer: what the command printed, and what
+it returned.  The toolkit's function is untouched, and it stays the route the
+model takes.
+
+## 10. How a line becomes a command
+
+```
+the line
+  │
+  ├── `\exit` (the whole line, trimmed, any case) ──► the console comes back
+  │
+  └── anything else ──► bash -c "<the line>
+                                 printf '\x1e%s\x1e' "$PWD""
+                            │
+                            ├── the output of the line ──► the transcript, line by line
+                            └── \x1e<the directory>\x1e ──► the directory of the next line
+```
+
+The record separator closes the report of the shell on both sides, so the
+reader knows where the output of the command stops **whatever** the command
+printed — including a last line it did not end with a newline.  The directory
+comes back with it, which is what keeps a `cd` in force on the next line
+without a shell that lives between the lines.
+
+The line is caught **before** the runner is called (R6): `\exit` is never a
+command, and `echo '\exit'` always is.
+
+## 11. The interrupt
+
+`Ctrl+C` is read by the console's reader, and the console is the first thing
+that sees the key.  In the mode the key is the shell's:
+
+```python
+os.killpg(os.getpgid(process.pid), signal.SIGINT)
+```
+
+The command is started with `start_new_session=True`, so the shell the line was
+given to is the leader of its own group, and the signal reaches the shell **and
+everything the line started**.  A signal to the shell alone would leave the
+program it waits for running, and the transcript would say the command was
+stopped while it still holds the machine.  A group that does not end by itself
+within a second is killed (`SIGKILL`), and the console closing does the same to
+whatever still runs.

@@ -71,6 +71,9 @@ from components.tui.log_routing import log_to_file
 from components.tui.markdown_view import MarkdownView
 from components.tui.progress_view import ProgressView
 from components.tui.process_view import PANEL_TITLE, ProcessView
+from components.tui.shell_input import ShellInputView, shell_input_width
+from components.tui.shell_mode import ENTER_WORD, ShellMode
+from components.tui.shell_transcript import ShellTranscriptView
 from components.tui.telemetry_view import TelemetryView
 from components.tui.terminal_size import build_console
 from core.proc import ProcessMonitor, SystemMonitor
@@ -209,6 +212,14 @@ class TuiApp:
         self.progress_view = ProgressView()
         self.telemetry_view = TelemetryView()
         self.process_view = ProcessView()
+
+        # The shell mode (#177): the second of the two routes to the
+        # shell -- the operator's, and not the model's.  It carries its
+        # own state and its own two views, and nothing of the console's
+        # document, command bar or registry takes part in it.
+        self.shell_mode = ShellMode(start_dir=os.getcwd())
+        self.shell_transcript_view = ShellTranscriptView()
+        self.shell_input_view = ShellInputView()
 
         # The monitors of the tree of the agent, and of the machine it
         # runs on.  A monitor keeps the sample before it: a share of
@@ -353,6 +364,10 @@ class TuiApp:
                     logger.info("TUI loop interrupted")
                 finally:
                     self.input_reader.stop()
+                    # A command of the shell mode that still runs is a
+                    # process of the operator's machine: it is let go with
+                    # the screen (#177).
+                    self.shell_mode.close()
                     for task in (
                         self._active_query_task,
                         self._session_task,
@@ -401,6 +416,19 @@ class TuiApp:
 
     def _handle_key(self, key: str) -> None:
         """Process a single normalized keystroke."""
+        # The shell mode (#177) owns the keys while it is on the screen:
+        # the operator is typing in the shell, and the keys of the console
+        # would edit the line the console keeps underneath.  A chord
+        # carries no text and cannot eat what is being written, so the
+        # chords of the console stay live in the shell as well.
+        if (
+            self.shell_mode.active
+            and not self.state.hitl_active
+            and not self._chord_is_global(key)
+        ):
+            self.shell_mode.handle_key(key)
+            return
+
         with self.state._lock:
             buf = self.state.input_buffer
             pos = self.state.cursor_pos
@@ -548,6 +576,19 @@ class TuiApp:
     # ------------------------------------------------------------------
     # The hot-keys
     # ------------------------------------------------------------------
+
+    def _chord_is_global(self, key: str) -> bool:
+        """Whether a key is a chord of the console that is always live.
+
+        Args:
+            key: The name of the key, the way the reader names it.
+
+        Returns:
+            True when the key is bound to an action and the binding is
+            global.
+        """
+        binding = hotkeys.match(key, self.hotkeys)
+        return binding is not None and binding.scope == hotkeys.SCOPE_GLOBAL
 
     def _apply_hot_key(self, key: str) -> bool:
         """Apply the hot-key of a key, when one claims it.
@@ -1062,6 +1103,12 @@ class TuiApp:
 
     def _handle_enter_pressed(self) -> None:
         """Handle Enter key press (submission)."""
+        # While the shell is on the screen the bar is the shell's: the
+        # line goes to it and never to the model (R3 of #177).
+        if self.shell_mode.active and not self.state.hitl_active:
+            self.shell_mode.submit_typed_line()
+            return
+
         # The text as the operator wrote it.  The line break at the end
         # of the text is the end of the message, and it is not a part of
         # it; the line breaks inside the text, and the indentation of a
@@ -1096,6 +1143,13 @@ class TuiApp:
         self.state.history_index = -1
         self.state.input_buffer = ""
         self.state.cursor_pos = 0
+
+        # "$" + Enter is the way into the shell mode (#177).  The line is
+        # the word, and nothing else on it: "$ ls" is not a command of the
+        # shell, it is what it always was -- a request to the model.
+        if cmd == ENTER_WORD:
+            self.shell_mode.enter()
+            return
 
         # Handle built-in slash commands
         cmd_lower = cmd.lower()
@@ -1960,6 +2014,19 @@ class TuiApp:
         # space goes to their sibling.
         self._apply_visibility()
 
+        # A question of the agent takes the bar back (#177).  The run is
+        # stopped until the question is answered, and the answer is typed
+        # in the command bar of the console: the shell is a place the
+        # operator may leave at any moment, and the question is the one
+        # thing in the console that cannot wait for him to leave it.
+        if self.shell_mode.active and self.state.hitl_active:
+            self.shell_mode.leave()
+            self.state.show_notification(
+                "The agent asked a question - the shell was left, and the "
+                "question waits in the command bar.",
+                duration=8.0,
+            )
+
         # 1. Header
         #
         # The notice of the TUI is in the header, and not in a pane: a
@@ -1993,15 +2060,29 @@ class TuiApp:
         # while the sidebar is on the screen -- and the whole of the
         # body when the operator has closed both of its panes.  A pane
         # that grows is a pane whose content is re-wrapped.
-        markdown_panel = self.markdown_view.render(
-            self.state,
-            max_height=self.state.document_height,
-            focused=self.state.focus == hotkeys.FOCUS_DOCUMENT,
-            width=document_pane_width(
-                self.console.width,
-                sidebar_is_visible(self.state.hidden_panes),
-            ),
+        pane_width = document_pane_width(
+            self.console.width,
+            sidebar_is_visible(self.state.hidden_panes),
         )
+        if self.shell_mode.active:
+            # The shell's own view takes the place of the document (#177).
+            # The document of the console is not edited to make room for
+            # it: it is not on the screen, and it is the same document --
+            # at the same place, with the same scroll -- when the operator
+            # leaves the shell.
+            markdown_panel = self.shell_transcript_view.render(
+                self.shell_mode.state,
+                width=pane_width,
+                max_height=self.state.document_height,
+                focused=self.state.focus == hotkeys.FOCUS_DOCUMENT,
+            )
+        else:
+            markdown_panel = self.markdown_view.render(
+                self.state,
+                max_height=self.state.document_height,
+                focused=self.state.focus == hotkeys.FOCUS_DOCUMENT,
+                width=pane_width,
+            )
         self.layout["markdown_pane"].update(markdown_panel)
 
         # 3. Progress View (Sidebar Top)
@@ -2058,29 +2139,49 @@ class TuiApp:
             )
             self.layout["process_pane"].update(process_panel)
 
-        # 6. Footer Input Bar / HITL Modal
-        remaining = self.state.get_hitl_time_remaining()
-        width = self._input_width()
-        footer_panel = render_footer(
-            input_buffer=self.state.input_buffer,
-            cursor_pos=self.state.cursor_pos,
-            hitl_active=self.state.hitl_active,
-            hitl_prompt=self.state.hitl_prompt,
-            hitl_time_remaining=remaining,
-            hitl_default_answer=self.state.hitl_default_answer,
-            is_busy=self.state.is_busy,
-            hitl_input_type=self.state.hitl_input_type,
-            width=width,
-        )
-        # The HITL panel is taller than the command bar -- it carries the
-        # question *and* the line the answer is typed on.  The partition
-        # is given the room the panel needs, or the answer is cropped
-        # away and the operator types into the void.
-        fit_footer(
-            self.layout,
-            self.console,
-            footer_panel,
-            self.state.hitl_active,
-            input_lines=visible_line_count(self.state.input_buffer, width),
-        )
+        # 6. Footer Input Bar / HITL Modal / The line of the shell
+        if self.shell_mode.active:
+            # The line of the shell is a view of its own, in the place of
+            # the command bar (#177): the bar of the console is not edited
+            # to carry a mode, and the request the operator was writing is
+            # still in it -- underneath, and untouched.
+            shell_width = shell_input_width(self.console.width)
+            footer_panel = self.shell_input_view.render(
+                self.shell_mode.state,
+                width=shell_width,
+                running=self.shell_mode.state.running,
+            )
+            fit_footer(
+                self.layout,
+                self.console,
+                footer_panel,
+                input_lines=visible_line_count(
+                    self.shell_mode.state.input_buffer, shell_width
+                ),
+            )
+        else:
+            remaining = self.state.get_hitl_time_remaining()
+            width = self._input_width()
+            footer_panel = render_footer(
+                input_buffer=self.state.input_buffer,
+                cursor_pos=self.state.cursor_pos,
+                hitl_active=self.state.hitl_active,
+                hitl_prompt=self.state.hitl_prompt,
+                hitl_time_remaining=remaining,
+                hitl_default_answer=self.state.hitl_default_answer,
+                is_busy=self.state.is_busy,
+                hitl_input_type=self.state.hitl_input_type,
+                width=width,
+            )
+            # The HITL panel is taller than the command bar -- it carries
+            # the question *and* the line the answer is typed on.  The
+            # partition is given the room the panel needs, or the answer is
+            # cropped away and the operator types into the void.
+            fit_footer(
+                self.layout,
+                self.console,
+                footer_panel,
+                self.state.hitl_active,
+                input_lines=visible_line_count(self.state.input_buffer, width),
+            )
         self.layout["footer"].update(footer_panel)

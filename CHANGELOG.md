@@ -6,6 +6,26 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- **The shell mode — `$` in, `\exit` out** — the console's second route to
+  the shell, and the operator's: `$` + Enter turns the *Markdown Document
+  Viewer* and the command bar into a transcript and a line of their own, and
+  every line typed there runs in the shell — no request to the model, no tool
+  call, no tool timeout, no permission prompt, no tokens.  `\exit` + Enter
+  gives the console back whole: the document at the place it was at, the request
+  that was being written still in the bar, because the two views are **new**
+  code with a state of their own and nothing of `MarkdownView`, of
+  `render_footer()` or of the command registry was given a mode (#177).  The
+  word is caught as the whole line before the runner is called, so `echo
+  '\exit'` still runs, and the shared purpose — *give the console back* inside
+  the shell, *end the run* at the console — is on the screen in the line's
+  subtitle while the operator types.  A command of the shell streams its output
+  as it is written (the error stream in its place, not at the end), its exit
+  code is on the transcript when it is not zero, its **working directory** is
+  carried to the next line, and `Ctrl+C` interrupts the group of the process.
+  A command that wants input, a full-screen program and a `sudo` are not
+  supported, and the pane says so before the operator finds it out
+  (`docs/tui/shell-mode.md`).
+
 - **`\skills` — the catalog in the pane** — every root the agent reads, in
   priority order, with the copy a later root overrides; a bundled skill is read
   in place (#171).

@@ -1,0 +1,390 @@
+"""
+The runner of the shell mode of the Torvalds console (#177).
+
+The mode runs the line the operator gave **directly**: no request to the
+model, no tool call, no timeout of the toolkit, no permission prompt of
+the toolkit (R3).
+
+The runner is not the toolkit's ``execute_shell_command``, and it does
+not call it.  That function is the route the **model** takes to the
+shell: it waits for the command to be over before it returns anything,
+it gives the command the timeout of a tool call, and it escalates a
+``sudo`` through ``pkexec``.  A shell the operator types into needs the
+opposite of all three -- the output arrives while the command runs, the
+command is over when the operator stops it, and nothing of the console
+takes part in a privilege decision.  What it keeps of the toolkit's
+route is the shape of the answer: what the command printed, and what it
+returned.
+
+**The working directory is kept.**  A command that moves the shell --
+``cd /tmp`` -- moves the one the next command runs in: the shell reports
+where it stands when the command is over, and the runner hands that
+directory back with the exit code.  The environment is not kept: an
+``export`` on one line is gone on the next one.  A variable given to one
+command (``VAR=value command``) is given to that command.
+
+**The terminal is not the shell's.**  The command is started with its
+input closed -- the console is drawing on the terminal, and a command
+that read from it would read the keys the operator meant for the
+console, and would leave the screen in a state the console did not
+draw.  A command that wants its input is therefore not supported here,
+and the pane of the mode says so before the operator finds it out.
+
+**The two streams of a command are one stream here.**  The error stream
+is handed to the same pipe as the output, so a line of ``stderr`` stands
+in the transcript where the command wrote it, and not at the end of the
+output.  What is lost is which of the two wrote the line; what is kept
+is the order, and the order is what the operator reads.
+
+**A command cannot be waited for in the loop that paints the screen.**
+The output is read on a thread of its own, and every line is handed to
+the state of the mode as it arrives.  ``Ctrl+C`` sends the interrupt to
+the **group** of the command -- the shell and everything it started --
+and not to the console.
+
+Category: TUI / Shell mode
+Retriever Keywords: shell, runner, subprocess, streaming, cwd, interrupt, tui
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import signal
+import subprocess
+import threading
+import time
+from typing import Callable, List, Optional
+
+logger = logging.getLogger(__name__)
+
+#: The shell the lines are given to.
+DEFAULT_SHELL = "/bin/bash"
+
+#: The character that closes the report of the shell.  It is the record
+#: separator of the ASCII table: a byte a command does not print, and a
+#: byte the terminal does not draw.
+SENTINEL = "\x1e"
+
+#: The bytes read from the command at a time.
+READ_SIZE = 4096
+
+#: The seconds a command that was interrupted is given to end by itself,
+#: before the group it lives in is killed outright.
+KILL_GRACE = 1.0
+
+#: What a command was handed: a line of its output, as it arrives.
+OutputHandler = Callable[[str], None]
+
+#: What the runner hands back when a command is over: the exit code, the
+#: directory the shell stands in, what the command took, and whether the
+#: operator stopped it.
+DoneHandler = Callable[[int, str, float, bool], None]
+
+
+def build_argv(command: str, shell: str = DEFAULT_SHELL) -> List[str]:
+    """The argument vector that runs one line and reports where it ended.
+
+    The line is given to a shell of its own, and the shell is asked for
+    the directory it stands in once the line is over.  The report is
+    closed by the record separator on both sides, so that the reader
+    knows where the output of the command stops and the report begins --
+    whatever the command printed, and whether or not it ended its last
+    line.
+
+    Args:
+        command: The line the operator gave.
+        shell: The shell to run it with.
+
+    Returns:
+        The argument vector, ready for :class:`subprocess.Popen`.
+    """
+    report = f"printf '{SENTINEL}%s{SENTINEL}' \"$PWD\""
+    return [shell, "-c", f"{command}\n{report}"]
+
+
+class ShellRunner:
+    """Runs the lines of the shell mode, one command at a time.
+
+    A command runs on a thread of its own, and its output is handed to
+    the caller as it arrives.  One command runs at a time: the mode is a
+    line the operator types, and a second line given while the first one
+    runs would be a line with no place in the transcript.
+
+    Args:
+        shell: The shell the lines are given to.
+    """
+
+    def __init__(self, shell: str = DEFAULT_SHELL) -> None:
+        self.shell = shell
+        self._lock = threading.RLock()
+        self._process: Optional[subprocess.Popen] = None
+        self._interrupted = False
+        self._thread: Optional[threading.Thread] = None
+
+    @property
+    def busy(self) -> bool:
+        """Whether a command runs right now."""
+        with self._lock:
+            process = self._process
+        return process is not None and process.poll() is None
+
+    def run(
+        self,
+        command: str,
+        cwd: str,
+        on_line: OutputHandler,
+        on_done: DoneHandler,
+    ) -> bool:
+        """Run one line of the shell, and hand back everything it prints.
+
+        The command is started here and read on a thread: this returns as
+        soon as the process is up, and the caller keeps painting the
+        screen while the command runs.
+
+        Args:
+            command: The line the operator gave.
+            cwd: The directory the command runs in.
+            on_line: What to call with every line of the output, in the
+                order the command wrote them.
+            on_done: What to call when the command is over, with its exit
+                code, the directory it left the shell in, what it took and
+                whether it was interrupted.
+
+        Returns:
+            True when the command was started, and False when it could
+            not be -- the shell is not on the machine, or the directory
+            is gone.  The reason is logged, and it is the caller's to
+            show.
+        """
+        with self._lock:
+            if self.busy:
+                return False
+            self._interrupted = False
+
+        try:
+            process = subprocess.Popen(
+                build_argv(command, self.shell),
+                cwd=cwd or None,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+                bufsize=0,
+            )
+        except OSError as error:
+            logger.warning("The command was not started: %s", error)
+            return False
+
+        with self._lock:
+            self._process = process
+
+        started = time.monotonic()
+        self._thread = threading.Thread(
+            target=self._read,
+            args=(process, started, on_line, on_done),
+            name="shell-mode-runner",
+            daemon=True,
+        )
+        self._thread.start()
+        return True
+
+    def interrupt(self) -> bool:
+        """Stop the command that runs now.
+
+        The interrupt goes to the **group** of the command: the shell the
+        line was given to, and everything the line started.  A signal to
+        the shell alone would leave the program it is waiting for
+        running, and the transcript would say the command was stopped
+        while it still holds the machine.
+
+        Returns:
+            True when a command was running and was interrupted.
+        """
+        with self._lock:
+            process = self._process
+            if process is None or process.poll() is not None:
+                return False
+            self._interrupted = True
+
+        try:
+            os.killpg(os.getpgid(process.pid), signal.SIGINT)
+        except (ProcessLookupError, PermissionError):  # pragma: no cover - a race
+            return False
+        return True
+
+    def close(self) -> None:
+        """Let go of the command that runs, if one runs.
+
+        The console is closing, and a command left running would keep a
+        process of the operator's machine alive after the screen is
+        gone.
+        """
+        with self._lock:
+            process = self._process
+        if process is not None and process.poll() is None:
+            try:
+                os.killpg(os.getpgid(process.pid), signal.SIGTERM)
+            except (ProcessLookupError, PermissionError):  # pragma: no cover - a race
+                pass
+
+    # ------------------------------------------------------------------
+    # The reading
+    # ------------------------------------------------------------------
+
+    def _read(
+        self,
+        process: subprocess.Popen,
+        started: float,
+        on_line: OutputHandler,
+        on_done: DoneHandler,
+    ) -> None:
+        """Read the command until it is over, and report what it said.
+
+        The output of the command and the report of the shell arrive on
+        one stream, and the stream is read in pieces of a fixed size.  A
+        line of the output may end in the middle of a piece, and the
+        report may begin in one piece and end in the next one: the state
+        of the reading is carried from piece to piece, and nothing is
+        taken out of the order it arrived in.
+
+        Args:
+            process: The command that was started.
+            started: The clock the command was started on.
+            on_line: What to call with every line of the output.
+            on_done: What to call when the command is over.
+        """
+        #: The line that was read, and not ended yet.
+        partial = ""
+        #: The directory the shell reported, and an empty string when it
+        #: did not report one -- it was killed while it ran.
+        directory = ""
+        #: Whether the reader is between the two separators of the
+        #: report of the shell.
+        in_report = False
+
+        def feed(text: str) -> None:
+            """Hand every line the piece completes to the caller."""
+            nonlocal partial
+            start = 0
+            while True:
+                end = text.find("\n", start)
+                if end < 0:
+                    partial += text[start:]
+                    return
+                partial += text[start:end]
+                on_line(partial)
+                partial = ""
+                start = end + 1
+
+        try:
+            while True:
+                chunk = process.stdout.read(READ_SIZE)
+                if not chunk:
+                    break
+                text = chunk.decode("utf-8", errors="replace")
+                position = 0
+                while True:
+                    found = text.find(SENTINEL, position)
+                    if found < 0:
+                        if not in_report:
+                            feed(text[position:])
+                        break
+                    piece = text[position:found]
+                    position = found + len(SENTINEL)
+                    if in_report:
+                        # What stands between the separators is where the
+                        # shell ended up.
+                        directory = piece.strip()
+                        in_report = False
+                    else:
+                        # The report begins right after the last byte the
+                        # command wrote: the line it was writing is over.
+                        feed(piece)
+                        if partial:
+                            on_line(partial)
+                            partial = ""
+                        in_report = True
+        except (OSError, ValueError) as error:  # pragma: no cover - a closed pipe
+            logger.warning("The output of the command was not read: %s", error)
+        finally:
+            if process.stdout is not None:
+                process.stdout.close()
+
+        exit_code = process.wait()
+
+        with self._lock:
+            interrupted = self._interrupted
+            self._process = None
+
+        if interrupted:
+            self._kill_the_group(process)
+
+        if not in_report and partial:
+            # The command ended without a report -- it closed its own
+            # output, or the shell is not the shell that was asked for.
+            # What was read is the output it managed to print.
+            on_line(partial)
+
+        on_done(
+            exit_code,
+            directory,
+            (time.monotonic() - started) * 1000.0,
+            interrupted,
+        )
+
+    @staticmethod
+    def _kill_the_group(process: subprocess.Popen) -> None:
+        """Take down what is left of an interrupted command.
+
+        A command that was interrupted may have started a program of its
+        own that did not take the interrupt.  The group is given a moment
+        to end by itself, and then it is killed: the mode has one command
+        at a time, and a leftover of the last one is a process nobody
+        owns.
+
+        Args:
+            process: The command that was interrupted.
+        """
+        try:
+            group = os.getpgid(process.pid)
+        except ProcessLookupError:  # pragma: no cover - it is gone already
+            return
+
+        end = time.monotonic() + KILL_GRACE
+        while time.monotonic() < end:
+            if process.poll() is not None and not _group_alive(group):
+                return
+            time.sleep(0.05)
+
+        try:
+            os.killpg(group, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):  # pragma: no cover - a race
+            pass
+
+
+def _group_alive(group: int) -> bool:
+    """Whether anything of a group of processes is still running.
+
+    Args:
+        group: The id of the group.
+
+    Returns:
+        True when a process of the group is still there.
+    """
+    try:
+        os.killpg(group, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:  # pragma: no cover - another user's process
+        return True
+    return True
+
+
+__all__ = [
+    "DEFAULT_SHELL",
+    "READ_SIZE",
+    "SENTINEL",
+    "ShellRunner",
+    "build_argv",
+]
