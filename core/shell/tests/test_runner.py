@@ -15,7 +15,7 @@ import os
 import threading
 import time
 
-from ..runner import DEFAULT_SHELL, SENTINEL, ShellRunner, build_argv
+from ..runner import DEFAULT_SHELL, SENTINEL, STATUS, ShellRunner, build_argv
 
 #: The seconds a test waits for a command to be over.
 PATIENCE = 15.0
@@ -78,6 +78,14 @@ def test_the_shell_of_the_line_can_be_chosen():
     assert build_argv("ls", shell="/bin/sh")[0] == "/bin/sh"
 
 
+def test_the_vector_keeps_the_code_of_the_line_across_the_report():
+    """The report is a command of the shell, and a shell answers for the last one."""
+    program = build_argv("false")[2]
+
+    assert program.index(STATUS) < program.index(SENTINEL)
+    assert program.rstrip().endswith(f"exit ${STATUS}")
+
+
 # ---------------------------------------------------------------------------
 # The output
 # ---------------------------------------------------------------------------
@@ -132,6 +140,28 @@ def test_a_command_that_prints_nothing_prints_nothing():
 
     assert collected.lines == []
     assert collected.exit_code == 0
+
+
+def test_the_code_of_a_line_that_failed_comes_back():
+    """The report used to answer for the code, and every line ended well."""
+    collected = run(ShellRunner(), "false")
+
+    assert collected.exit_code == 1
+
+
+def test_the_code_is_the_code_of_the_line_and_the_directory_still_comes_back():
+    collected = run(ShellRunner(), 'cd /tmp && sh -c "exit 7"')
+
+    assert collected.exit_code == 7
+    assert collected.cwd == os.path.realpath("/tmp")
+
+
+def test_a_line_that_leaves_the_shell_keeps_its_own_code():
+    """``exit 3`` ends the shell before the report, and the code is still its own."""
+    collected = run(ShellRunner(), "exit 3")
+
+    assert collected.exit_code == 3
+    assert collected.cwd == "", "a shell that is gone reports no directory"
 
 
 # ---------------------------------------------------------------------------

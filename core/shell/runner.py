@@ -23,6 +23,16 @@ directory back with the exit code.  The environment is not kept: an
 ``export`` on one line is gone on the next one.  A variable given to one
 command (``VAR=value command``) is given to that command.
 
+**The code of the line is the code of the shell.**  The report of the
+directory is a command of the shell the line was given to, and a shell
+answers for the last command it ran -- so the code of the line is put aside
+before the report is written, and given back as the code the command
+returned (:data:`STATUS`).  Without it every plain line of the shell came
+back as a line that ended well: a command that failed printed no exit code
+in the transcript, and the note of a question nobody answered had nothing to
+hang on.  A line that needs root is not affected -- the runner waits for
+``pkexec`` itself, and the code is its own.
+
 **The terminal is not the shell's.**  The command is started with its
 input closed -- the console is drawing on the terminal, and a command
 that read from it would read the keys the operator meant for the
@@ -72,6 +82,13 @@ DEFAULT_SHELL = "/bin/bash"
 #: byte the terminal does not draw.
 SENTINEL = "\x1e"
 
+#: The variable that carries the exit code of the line **across** the
+#: report.  The report is a command of the same shell, and a shell answers
+#: for the last command it ran: without the variable, every line of the
+#: shell would come back as a line that ended well, and the transcript
+#: would print no exit code at all.
+STATUS = "__torvalds_status"
+
 #: The bytes read from the command at a time.
 READ_SIZE = 4096
 
@@ -98,6 +115,11 @@ def build_argv(command: str, shell: str = DEFAULT_SHELL) -> List[str]:
     whatever the command printed, and whether or not it ended its last
     line.
 
+    The exit code of the line is kept **across** the report: the report is a
+    command of the same shell, and a shell answers for the last command it
+    ran -- so the code of the operator's line is put aside before the report
+    is written, and given back as the code of the shell.
+
     Args:
         command: The line the operator gave.
         shell: The shell to run it with.
@@ -105,7 +127,11 @@ def build_argv(command: str, shell: str = DEFAULT_SHELL) -> List[str]:
     Returns:
         The argument vector, ready for :class:`subprocess.Popen`.
     """
-    report = f"printf '{SENTINEL}%s{SENTINEL}' \"$PWD\""
+    report = (
+        f"{STATUS}=$?\n"
+        f"printf '{SENTINEL}%s{SENTINEL}' \"$PWD\"\n"
+        f"exit ${STATUS}"
+    )
     return [shell, "-c", f"{command}\n{report}"]
 
 

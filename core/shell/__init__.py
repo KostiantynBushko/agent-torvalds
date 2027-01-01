@@ -77,6 +77,7 @@ from .runner import (
     DEFAULT_SHELL,
     READ_SIZE,
     SENTINEL,
+    STATUS,
     ShellRunner,
     build_argv,
 )
@@ -108,6 +109,7 @@ __all__ = [
     "MAX_OUTPUT_LINES",
     "READ_SIZE",
     "SENTINEL",
+    "STATUS",
     "ShellLine",
     "ShellMode",
     "ShellRunner",
