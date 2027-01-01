@@ -168,6 +168,16 @@ class ShellState:
         #: wrote after the answer it did not get.
         self._open_line: str = ""
 
+        #: The start of the row of the command that is **already in the
+        #: transcript** -- the question the operator answered: it is written
+        #: where it was asked, and the answer under it.  The row is not over
+        #: when the answer is given: the tool carries on writing on the same
+        #: row, and the reader reports it from its first byte again, because
+        #: a pipe does not echo and the tool never wrote it twice.  What the
+        #: reader reports is therefore cut by this much, and only what the
+        #: tool wrote after the answer is left.
+        self._written_row: str = ""
+
         #: Whether the operator answered since the command last said
         #: anything.  The question stays on the screen until the tool writes
         #: past it, and the next line must not be read as an answer to it
@@ -228,6 +238,7 @@ class ShellState:
             self.lines_left_out = 0
             self._tail = []
             self._open_line = ""
+            self._written_row = ""
             self._answered = False
             self._answered_any = False
             # The window follows the output of the command that was just
@@ -252,6 +263,18 @@ class ShellState:
                     ShellLine(LINE_NOTE, "the rest of the output was left out")
                 )
                 return
+            if self._written_row:
+                # The row that was answered is finished.  Its start is in
+                # the transcript already -- above the answer -- so what is
+                # written now is the rest of it, and a row the tool never
+                # wrote past is a row that is written once.
+                written = self._written_row
+                self._written_row = ""
+                self._open_line = ""
+                self._answered = False
+                text = text[len(written):].lstrip() if text.startswith(written) else text
+                if not text.strip():
+                    return
             self.lines.append(ShellLine(LINE_OUTPUT, text))
             # The line break ended the line that was open, and a command that
             # wrote a line is not a command waiting on the one before it.
@@ -274,6 +297,12 @@ class ShellState:
                 empty string when nothing of it is open.
         """
         with self._lock:
+            if self._written_row and text.startswith(self._written_row):
+                # The row the operator answered is being written on: what
+                # is open is the rest of it.  Its start is on the
+                # transcript, and a question written there is not a
+                # question that waits for a second answer.
+                text = text[len(self._written_row):].lstrip()
             if text == self._open_line:
                 return
             self._open_line = text
@@ -328,6 +357,16 @@ class ShellState:
             text: The line the operator gave.
         """
         with self._lock:
+            if self._open_line.strip():
+                # The question goes into the transcript **before** the
+                # answer.  The pipe does not echo, so the question reaches
+                # the transcript only when the reader ends it -- after the
+                # tool wrote the rest of its output -- and the operator
+                # would read his own answer above the question it answered.
+                self.lines.append(
+                    ShellLine(LINE_OUTPUT, self._open_line.rstrip())
+                )
+                self._written_row = self._open_line
             self.lines.append(ShellLine(LINE_ANSWER, text))
             self._answered = True
             self._answered_any = True
@@ -340,12 +379,17 @@ class ShellState:
         duration_ms: float = 0.0,
         cwd: str = "",
         interrupted: bool = False,
+        elevated: str = "",
     ) -> None:
         """A command is over.
 
         The exit code is written into the transcript **when it is not
         zero**: a command that ended well ended well, and a line under
-        every one of them is a line nobody reads.  The directory is
+        every one of them is a line nobody reads.  The one exception is
+        the command that went through the privilege window: it says how it
+        ended even when it ended well, because the operator gave a
+        password to a window of another program and has no other way of
+        knowing whether the command ran at all.  The directory is
         written when the command moved it, because the next command runs
         in the new one and the operator has to see the move.
 
@@ -361,9 +405,12 @@ class ShellState:
             duration_ms: What it took, in milliseconds.
             cwd: The directory the shell stands in after the command.
             interrupted: Whether the operator stopped it with ``Ctrl+C``.
+            elevated: The user the command was elevated to, and an empty
+                string when it was not elevated.
         """
         with self._lock:
             self.running = False
+            self._written_row = ""
             moved = bool(cwd) and cwd != self.cwd
             if cwd:
                 self.cwd = cwd
@@ -381,6 +428,18 @@ class ShellState:
                 # question in the output is the one he answered.
                 if not self._answered_any and asked_in(self._tail):
                     self.lines.append(ShellLine(LINE_NOTE, UNANSWERED_QUESTION))
+            elif elevated:
+                # A command that went through the window of polkit is the
+                # one command whose ending is not written into its output:
+                # the window, the password and the run of the program are
+                # three things the operator did not see, and "it worked" is
+                # a line he has no other way of reading.
+                self.lines.append(
+                    ShellLine(
+                        LINE_NOTE,
+                        f"{elevated} · exit 0 · {_duration(duration_ms)}",
+                    )
+                )
             self._tail = []
             self._open_line = ""
             self._answered = False
@@ -398,6 +457,7 @@ class ShellState:
             self.running = False
             self.problem = message
             self._open_line = ""
+            self._written_row = ""
             self._answered = False
             self._answered_any = False
             self.lines.append(ShellLine(LINE_NOTE, message))
@@ -410,6 +470,7 @@ class ShellState:
             self.problem = ""
             self._tail = []
             self._open_line = ""
+            self._written_row = ""
             self._answered = False
             self._answered_any = False
             self._follow_end = True

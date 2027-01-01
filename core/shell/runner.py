@@ -84,7 +84,7 @@ import signal
 import subprocess
 import threading
 import time
-from typing import Callable, List, Optional, Sequence
+from typing import Callable, List, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +123,72 @@ PartialHandler = Callable[[str], None]
 #: directory the shell stands in, what the command took, and whether the
 #: operator stopped it.
 DoneHandler = Callable[[int, str, float, bool], None]
+
+
+def rows(text: str, partial: str) -> Tuple[List[str], str]:
+    """The rows a piece of output ends, and the row it leaves open.
+
+    A line ends on its line break, and a piece of a stream ends where it
+    ends: what is left over is the line that is still being written, and it
+    is carried to the piece that follows.
+
+    A **carriage return** is a second thing.  A command that draws progress
+    -- the percentage of a copy, a bar, the count of a download -- writes
+    its row, returns to the start of it, and writes the row again; a
+    terminal keeps the last version of the row and nothing of the ones
+    before it.  The transcript is read the same way: a return that does not
+    begin a CRLF starts the row again, and a progress line arrives as one
+    line and not as a column of them.
+
+    Args:
+        text: The piece of the stream that was read.
+        partial: The row that was open when the piece arrived.
+
+    Returns:
+        The rows the piece ended, in the order the command wrote them, and
+        the row that is still open.
+    """
+    completed: List[str] = []
+
+    if "\r" not in text:
+        # The common piece, and the fast one: nothing goes back, so a row
+        # ends on its break and nothing else.
+        start = 0
+        while True:
+            end = text.find("\n", start)
+            if end < 0:
+                return completed, partial + text[start:]
+            completed.append(partial + text[start:end])
+            partial = ""
+            start = end + 1
+
+    # A return.  The row is built a character at a time, because the byte
+    # that follows the return is what says whether the row begins again or
+    # ends: the return of a CRLF is a line break written the other way.
+    # A return that ends the piece is read as the break of a CRLF -- a
+    # terminal sends a line break as one \r\n, and a piece that cuts it in
+    # two is far likelier than a redraw that stops on its return.
+    buffer = [partial]
+    position = 0
+    length = len(text)
+    while position < length:
+        character = text[position]
+        if character == "\n":
+            completed.append("".join(buffer))
+            buffer = []
+        elif character == "\r":
+            following = text[position + 1] if position + 1 < length else "\n"
+            if following != "\n":
+                buffer = []
+            else:
+                completed.append("".join(buffer))
+                buffer = []
+                if position + 1 < length:
+                    position += 1
+        else:
+            buffer.append(character)
+        position += 1
+    return completed, "".join(buffer)
 
 
 def build_argv(command: str, shell: str = DEFAULT_SHELL) -> List[str]:
@@ -352,7 +418,12 @@ class ShellRunner:
         line of the output may end in the middle of a piece, and the
         report may begin in one piece and end in the next one: the state
         of the reading is carried from piece to piece, and nothing is
-        taken out of the order it arrived in.
+        taken out of the order it arrived in.  A line that the command
+        writes over itself -- the percentage of a progress bar, which comes
+        back to the start of its row with a carriage return -- is read as
+        the row it ended on, not as one line per version of it; the split is
+        :func:`rows`, and it is the whole of what this method knows about a
+        carriage return.
 
         Args:
             process: The command that was started.
@@ -379,16 +450,9 @@ class ShellRunner:
         def feed(text: str) -> None:
             """Hand every line the piece completes to the caller."""
             nonlocal partial
-            start = 0
-            while True:
-                end = text.find("\n", start)
-                if end < 0:
-                    partial += text[start:]
-                    return
-                partial += text[start:end]
-                on_line(partial)
-                partial = ""
-                start = end + 1
+            completed, partial = rows(text, partial)
+            for line in completed:
+                on_line(line)
 
         try:
             while True:

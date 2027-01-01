@@ -543,6 +543,32 @@ def test_a_plain_command_is_not_explained_with_pkexec_codes():
     assert not any("pkexec" in note for note in the_lines(shell, LINE_NOTE))
 
 
+def test_the_end_of_an_elevated_line_is_written_even_having_ended_well(
+    tmp_path, monkeypatch
+):
+    """The window of polkit is not in the transcript: its outcome is."""
+    monkeypatch.setattr(
+        "core.shell.privilege.find_pkexec",
+        lambda: a_pkexec_of_the_shape(tmp_path),
+    )
+    shell = a_shell()
+
+    assert shell.submit("sudo id -u")
+    shell.runner.finish(exit_code=0, duration_ms=1200.0)
+
+    notes = the_lines(shell, LINE_NOTE)
+    assert any(note.startswith("root · exit 0") for note in notes), notes
+
+
+def test_a_plain_line_that_ended_well_says_nothing_about_its_end():
+    shell = a_shell()
+
+    assert shell.submit("true")
+    shell.runner.finish(exit_code=0, duration_ms=1200.0)
+
+    assert not any("exit 0" in note for note in the_lines(shell, LINE_NOTE))
+
+
 def test_the_end_of_an_elevated_line_leaves_no_plan_behind(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "core.shell.privilege.find_pkexec",

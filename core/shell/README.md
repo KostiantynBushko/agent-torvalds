@@ -121,6 +121,13 @@ The exit codes of `pkexec` are translated by the mode: `126` is "polkit did not
 authorise it", `127` is "the program was not found" — a number the operator
 would otherwise have to look up.
 
+**An elevated command says how it ended either way.**  A plain command that
+ended well says nothing: a line under every one of them is a line nobody reads.
+The elevated one is the exception, because the window, the password and the run
+of the program are three things the console did not see — the transcript
+carries the ending too, `root · exit 0 · 1.2 s`, and the operator does not have
+to read the output of the command to know that it ran.
+
 `core/shell/tests/test_privilege.py` reads lines and starts nothing.
 `core/shell/tests/test_privilege_live.py` runs a real `pkexec` and is skipped
 unless the operator sets `TORVALDS_LIVE_PRIVILEGE=1`: a test that can ask for a
@@ -133,6 +140,14 @@ The error stream is handed to the same pipe as the output, so a line of
 end.  What is lost is which of the two wrote the line; what is kept is the
 order, and the order is what the operator reads.
 
+**A row written over itself is one row.**  A command that draws progress — a
+percentage, a bar, the count of a copy — returns to the start of its row with a
+carriage return and writes it again, and a terminal keeps the last version of
+it.  `rows()` in `core/shell/runner.py` splits the stream the same way: a
+return that does not begin a CRLF starts the row again, and a CRLF still ends a
+line.  Without it, `apt`'s `(Reading database…` arrives as a column of
+half-written versions, and the operator reads noise instead of output.
+
 ## The question a command asks, and the answer it is given
 
 A command of the shell reads a **pipe**, and the operator writes into it.  A
@@ -142,10 +157,20 @@ the shell watches:
 
 ```
 sudo apt remove jq
-Do you want to continue? [Y/n] › y
+Do you want to continue? [Y/n]
+› y
 Removing jq ...
 · the question had no answer - ...          ← only when nothing answered it
 ```
+
+**The question is written above the answer.**  The pipe does not echo, so the
+question is only in the transcript when the reader ends the line — after the
+tool wrote the rest of its output — and an answer that was written the moment
+it was given would stand **above** the question it answered.  `ShellState.answered()`
+puts the open question in first, and the reader's report of the same line a
+second time (it reports the line it is writing after every piece it reads) is
+recognized and not written again: the question stands once, and the answer
+under it.
 
 **The question that waits is the open line, and not the tail.**  The reading
 is `core/shell/question.py` — `[Y/n]`, `(yes/no)`, `[y/N]`, a `?` that follows

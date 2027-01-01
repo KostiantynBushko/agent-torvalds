@@ -132,6 +132,37 @@ def test_a_command_that_did_not_end_well_says_what_it_returned():
     assert state.lines[-1].text == "exit 7 · 1.3 s"
 
 
+def test_a_command_of_root_says_how_it_ended_even_having_ended_well():
+    """The window of polkit is not in the transcript: its outcome is."""
+    state = ShellState()
+    state.begin("sudo apt-get remove jq")
+
+    state.end(0, duration_ms=1230.0, elevated="root")
+
+    assert state.lines[-1].kind == LINE_NOTE
+    assert state.lines[-1].text == "root · exit 0 · 1.2 s"
+
+
+def test_a_command_of_root_that_did_not_end_well_says_the_code_once():
+    """One ending, one line: the code is written, and the zero is not."""
+    state = ShellState()
+    state.begin("sudo apt-get remove jq")
+
+    state.end(7, duration_ms=120.0, elevated="root")
+
+    notes = [line.text for line in state.lines if line.kind == LINE_NOTE]
+    assert notes == ["exit 7 · 120 ms"], notes
+
+
+def test_a_command_that_was_not_elevated_says_nothing_when_it_ended_well():
+    state = ShellState()
+    state.begin("true")
+
+    state.end(0, duration_ms=1230.0)
+
+    assert all(line.kind != LINE_NOTE for line in state.lines)
+
+
 def test_a_command_that_was_stopped_says_so():
     state = ShellState()
     state.begin("sleep 30")
@@ -492,6 +523,60 @@ def test_the_answer_is_written_where_it_was_given():
     assert (state.lines[-1].kind, state.lines[-1].text) == (LINE_ANSWER, "y")
     assert state.awaiting_answer is False, "the same question was answered twice"
     assert state.pending == ""
+
+
+def test_the_question_is_written_above_the_answer():
+    """The pipe does not echo: the question goes where it was asked."""
+    state = ShellState()
+    state.begin("sudo apt remove jq")
+    state.open_line(WAITING)
+
+    state.answered("y")
+
+    assert (state.lines[-2].kind, state.lines[-2].text) == (
+        LINE_OUTPUT,
+        "Do you want to continue? [Y/n]",
+    ), "the question is not under the answer it was written for"
+    assert (state.lines[-1].kind, state.lines[-1].text) == (LINE_ANSWER, "y")
+
+
+def test_the_question_that_was_answered_is_not_written_again():
+    """The reader reports the line it writes after every piece: once is enough."""
+    state = ShellState()
+    state.begin("sudo apt remove jq")
+    state.open_line(WAITING)
+    state.answered("y")
+
+    state.open_line(WAITING)
+    state.output(WAITING)
+
+    asked = [
+        line.text
+        for line in state.lines
+        if line.kind == LINE_OUTPUT and WAITING.strip() in line.text
+    ]
+    assert asked == ["Do you want to continue? [Y/n]"], asked
+
+
+def test_the_rest_of_the_row_that_was_answered_is_written_under_the_answer():
+    """The tool carries on writing on the row the question was written on."""
+    state = ShellState()
+    state.begin("sudo apt remove jq")
+    state.open_line(WAITING)
+    state.answered("y")
+
+    state.open_line(WAITING + "Removing jq...")
+
+    assert state.pending == "Removing jq...", (
+        "the row was drawn from its first byte, and the question twice"
+    )
+    assert state.awaiting_answer is False, "the answered question waits again"
+
+    state.output(WAITING + "Removing jq...")
+
+    assert [line.text for line in state.lines[-2:]] == ["y", "Removing jq..."], [
+        line.text for line in state.lines
+    ]
 
 
 def test_a_question_asked_again_after_an_answer_is_waited_on():

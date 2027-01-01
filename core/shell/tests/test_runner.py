@@ -15,7 +15,14 @@ import os
 import threading
 import time
 
-from ..runner import DEFAULT_SHELL, SENTINEL, STATUS, ShellRunner, build_argv
+from ..runner import (
+    DEFAULT_SHELL,
+    SENTINEL,
+    STATUS,
+    ShellRunner,
+    build_argv,
+    rows,
+)
 
 #: The seconds a test waits for a command to be over.
 PATIENCE = 15.0
@@ -385,6 +392,63 @@ def test_a_command_that_asks_is_given_the_answer_of_the_operator():
 
 def test_an_answer_with_nothing_running_is_not_taken():
     assert ShellRunner().answer("y") is False
+
+
+# ---------------------------------------------------------------------------
+# The rows of the output
+# ---------------------------------------------------------------------------
+
+
+def test_a_line_ends_on_its_break():
+    assert rows("one\ntwo\n", "") == (["one", "two"], "")
+
+
+def test_a_line_that_is_not_ended_is_carried_to_the_next_piece():
+    """The stream ends where it ends, and the line does not."""
+    completed, partial = rows("one\ntw", "")
+
+    assert completed == ["one"]
+    assert partial == "tw"
+
+    completed, partial = rows("o\n", partial)
+
+    assert completed == ["two"]
+    assert partial == ""
+
+
+def test_a_return_rewrites_the_row_it_is_on():
+    """A percentage written over itself is one line, and it is the last one."""
+    completed, partial = rows("\r10%", "")
+    assert (completed, partial) == ([], "10%")
+
+    completed, partial = rows("\r55%", partial)
+    assert (completed, partial) == ([], "55%")
+
+    completed, partial = rows("\r100%\n", partial)
+
+    assert completed == ["100%"], "the versions before the last one were kept"
+    assert partial == ""
+
+
+def test_a_return_inside_one_piece_rewrites_the_row_it_is_on():
+    completed, partial = rows("Reading database 45%\rReading database 90%\n", "")
+
+    assert completed == ["Reading database 90%"], completed
+    assert partial == ""
+
+
+def test_the_return_of_a_carriage_return_line_break_is_not_a_rewrite():
+    """A terminal sends a line break as a return and a break: the row stands."""
+    assert rows("one\r\n", "") == (["one"], "")
+
+
+def test_a_return_does_not_keep_what_was_written_before_it():
+    """The row of a progress bar starts again, and its start is the last return."""
+    completed, partial = rows("Downloading ", "")
+
+    completed, partial = rows("\r50%", partial)
+
+    assert (completed, partial) == ([], "50%")
 
 
 def test_the_answer_does_not_reach_a_command_that_is_over():

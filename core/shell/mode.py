@@ -299,7 +299,15 @@ class ShellMode:
         """
         plan = self._privilege
         self._privilege = None
-        self.state.end(exit_code, duration_ms, cwd, interrupted)
+        # A command that ran out of the window of polkit says how it ended
+        # even having ended well: the window, the password and the run of
+        # the program are three things the operator did not see here, and
+        # the silence of a plain command would leave him reading the output
+        # of the command to find out whether it ran at all.
+        elevated = plan.target if plan is not None and not interrupted else ""
+        self.state.end(
+            exit_code, duration_ms, cwd, interrupted, elevated=elevated
+        )
 
         # ``pkexec`` says two things with an exit code of its own: polkit did
         # not authorise the command, or the program could not be run.  The

@@ -105,13 +105,18 @@ is stopped until it is answered.
 | | |
 | :--- | :--- |
 | **the output** | arrives while the command runs, in the order the command wrote it — the error stream and the output are one stream here, so a line of `stderr` stands where it was written |
-| **the exit code** | a command that ended well says nothing; a command that did not says `exit 7 · 1.2 s` under its output |
-| **the answer of a command** | a command that stopped on `Do you want to continue? [Y/n]` is **waiting for a line**: the question stays on the screen, the line the operator types is written into the command, and the transcript shows it (`› y`). Nothing is added to it — an empty line is the line break he gave, and the default of the tool is the tool's own rule (see §6) |
+| **the exit code** | a command that ended well says nothing; a command that did not says `exit 7 · 1.2 s` under its output. A command that was **elevated** is the exception: it says how it ended either way, `root · exit 0 · 1.2 s` (§5) |
+| **the answer of a command** | a command that stopped on `Do you want to continue? [Y/n]` is **waiting for a line**: the question stays on the screen, the line the operator types is written into the command, and the transcript shows it (`› y`), under the question it answered — the pipe does not echo, so the question is put into the transcript when the answer is given, and never above it. Nothing is added to it — an empty line is the line break he gave, and the default of the tool is the tool's own rule (see §6) |
 | **the working directory** | **kept**: the first command runs in the directory the console was started in, and `cd /tmp` on one line is in force on the next one — the transcript says `now in /tmp` |
 | **the environment** | **not kept**: an `export` on one line is gone on the next one; `VAR=value command` works |
 | **the interrupt** | `Ctrl+C` stops the command that runs, and everything it started |
 | **one at a time** | a line given while a command runs is refused, and the transcript says why — unless the command asked a question and is waiting for the answer (§6) |
 | **the history** | `Up` / `Down` walk the commands of the shell, and not the requests of the console |
+
+A command that **writes over its own line** — the percentage of a copy, a bar,
+the count of a download — is one line of the transcript and not a column of
+them: a carriage return sends the cursor back to the start of the row, and the
+transcript keeps the last version of it, the way a terminal does.
 
 ## 5. `sudo`, through polkit
 
@@ -147,6 +152,13 @@ install` would install from the wrong tree.
 | :--- | :--- |
 | `126` | `polkit did not authorise it — the question was dismissed, or no authentication agent runs in this session` |
 | `127` | `the program was not found — pkexec could not access it` |
+
+**What it says when it ends.**  An elevated command writes how it ended even
+when it ended well: the line of the plan above its output, and the line of its
+end under it — `root · exit 0 · 1.2 s`.  The window, the password and the run of
+the program are three things the console did not see, and the silence of a
+plain command would leave the operator reading the output to find out whether
+anything ran at all.
 
 A `pkexec` on the machine that lacks either flag is refused before a line is
 run: a version that asked on the terminal, or started in `/root`, would be

@@ -60,6 +60,29 @@ All notable changes to this project are documented in this file.
   lines-read tests and a live one that runs a real `pkexec`, skipped unless
   `TORVALDS_LIVE_PRIVILEGE=1`.
 
+- **What the transcript says about a line — its question above its answer, its
+  progress on one row, and the end of an elevated command** (#177).  Three
+  readings the operator was left to guess at.  An answered question was written
+  into the transcript *after* the answer: the pipe does not echo, the question
+  reached the transcript only when the reader ended it — after the tool wrote
+  the rest of its output — so `› yes` stood above the `[Y/n]` it answered.
+  `ShellState.answered()` puts the question in first now, and the reader's
+  second report of the same line — it reports the line it is writing after
+  every piece it reads — is recognized and dropped, so the question stands
+  once, above the answer.  A command that writes over its own row arrived as a
+  column of half-written versions: `apt`'s `(Reading database… 45%` in a live
+  run was two fragments in a transcript and nothing readable in either.
+  `core/shell/runner.py` splits the stream with `rows()`, which reads a
+  carriage return that does not begin a CRLF as the row starting again and
+  keeps the last version of it, the way a terminal does — a CRLF still ends a
+  line.  And a command that went through the window of polkit said nothing when
+  it ended well: the plan was on the transcript above its output, its ending
+  was not, and the operator left the console and ran `apt-cache policy jq` in a
+  terminal of his own to find out whether it had run at all.  `ShellState.end()`
+  takes the user the line was elevated to and writes the ending either way:
+  `root · exit 0 · 1.2 s`.  A plain command still says nothing about an end
+  that went well.
+
 - **The shell mode — `\$` in, `\exit` out** — the console's second route to
   the shell, and the operator's: `\$` + Enter turns the *Markdown Document
   Viewer* and the command bar into a transcript and a line of their own, and
