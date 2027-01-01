@@ -20,6 +20,13 @@ The **window** of the transcript is the drawing side's: the lines are wrapped
 to a width that only the drawing side knows, and a scroll that counts lines
 nobody wrapped would count lines nobody sees.
 
+The state also keeps the **last lines** of the command that runs.  A command
+of the shell is given no input (:mod:`core.shell.runner`), so a command that
+asks a question reads the end of the file and stops -- and those lines are
+what :mod:`core.shell.question` reads to recognize it.  The transcript then
+says why the question went unanswered, instead of leaving a prompt and an
+``Abort.`` that read like the judgement of the tool on the operator's line.
+
 Every method takes the lock of the state: the output of a command arrives on
 the thread that reads the process, and the transcript is read from the loop
 that draws the frame.
@@ -33,6 +40,8 @@ from __future__ import annotations
 import threading
 from dataclasses import dataclass
 from typing import List
+
+from .question import LINES_READ_BACK, asked_in
 
 #: The word that gives the console back.  It is caught in the mode,
 #: before the runner is called, and it is matched as the **whole line**
@@ -54,6 +63,15 @@ ENTER_WORD = "\\$"
 #: the transcript says how many lines were left out instead of keeping a
 #: document that would make the pane unscrollable.
 MAX_OUTPUT_LINES = 4000
+
+#: The line the transcript writes under a command that stopped on a question
+#: nobody answered.  A command of the shell is given no input, so the question
+#: was never answered -- and a prompt with the ``Abort.`` of the tool under it
+#: reads like the judgement of the tool on the operator's own line.
+UNANSWERED_QUESTION = (
+    "the question had no answer - a command of the shell is given no input; "
+    "give the answer in the line itself (for apt, -y)"
+)
 
 #: The kinds of the lines of the transcript.
 LINE_COMMAND = "command"
@@ -121,6 +139,13 @@ class ShellState:
         #: the command they were left out of.
         self.lines_left_out: int = 0
 
+        #: The last lines the command that runs has written, and no more
+        #: than :data:`core.shell.question.LINES_READ_BACK` of them.  A
+        #: command that asks a question asks it at its end -- and the
+        #: question is what the transcript explains when the command stops
+        #: on it, because a command of the shell is given no input.
+        self._tail: List[str] = []
+
         #: Whether the thing that draws the transcript should go to its
         #: end.  The shell asks for it when the operator enters the mode
         #: and when he gives a command -- the answer is at the end of the
@@ -168,6 +193,7 @@ class ShellState:
             self.running = True
             self.problem = ""
             self.lines_left_out = 0
+            self._tail = []
             # The window follows the output of the command that was just
             # given: the operator asked for it, and the answer is at the
             # end of the transcript.
@@ -191,6 +217,9 @@ class ShellState:
                 )
                 return
             self.lines.append(ShellLine(LINE_OUTPUT, text))
+            if text.strip():
+                self._tail.append(text)
+                del self._tail[:-LINES_READ_BACK]
 
     def end(
         self,
@@ -206,6 +235,13 @@ class ShellState:
         every one of them is a line nobody reads.  The directory is
         written when the command moved it, because the next command runs
         in the new one and the operator has to see the move.
+
+        A command that **stopped on a question** gets a line of its own:
+        the input of a command is closed, so the question was never
+        answered, and a prompt that ends in somebody else's ``Abort.``
+        reads like a refusal of the operator's own line.  The question is
+        the last thing the command wrote, so it is above the line, and the
+        line says why it went unanswered -- see :mod:`core.shell.question`.
 
         Args:
             exit_code: What the command returned.
@@ -225,6 +261,13 @@ class ShellState:
                 self.lines.append(
                     ShellLine(LINE_NOTE, f"exit {exit_code} · {_duration(duration_ms)}")
                 )
+                # A command that stopped on a question is the one failure a
+                # line of the output does not explain: the shell gave it no
+                # input, so the question was never answered, and the tool
+                # wrote the "no" of its own.  The transcript says so.
+                if asked_in(self._tail):
+                    self.lines.append(ShellLine(LINE_NOTE, UNANSWERED_QUESTION))
+            self._tail = []
             if moved:
                 self.lines.append(ShellLine(LINE_NOTE, f"now in {self.cwd}"))
 
@@ -245,6 +288,7 @@ class ShellState:
             self.lines.clear()
             self.lines_left_out = 0
             self.problem = ""
+            self._tail = []
             self._follow_end = True
 
     # ------------------------------------------------------------------
@@ -434,6 +478,7 @@ __all__ = [
     "LINE_NOTE",
     "LINE_OUTPUT",
     "MAX_OUTPUT_LINES",
+    "UNANSWERED_QUESTION",
     "ShellLine",
     "ShellState",
 ]

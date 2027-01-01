@@ -11,6 +11,7 @@ follow the end of the transcript**, taken once.
 
 import pytest
 
+from ..question import LINES_READ_BACK
 from ..state import (
     ENTER_WORD,
     EXIT_WORD,
@@ -18,6 +19,7 @@ from ..state import (
     LINE_NOTE,
     LINE_OUTPUT,
     MAX_OUTPUT_LINES,
+    UNANSWERED_QUESTION,
     ShellState,
     _duration,
 )
@@ -136,6 +138,127 @@ def test_a_command_that_was_stopped_says_so():
     state.end(130, duration_ms=900.0, interrupted=True)
 
     assert state.lines[-1].text == "the command was stopped"
+
+
+# ---------------------------------------------------------------------------
+# The command that stopped on a question
+# ---------------------------------------------------------------------------
+
+
+#: What ``apt`` writes when it asks and reads nothing: the prompt has no
+#: line break, so the tool's own ``Abort.`` closes the line.
+APT_ASKING = "Do you want to continue? [Y/n] Abort."
+
+
+def test_a_command_that_stopped_on_a_question_says_why():
+    """The prompt and the ``Abort.`` do not say that the shell gives no input."""
+    state = ShellState()
+    state.begin("sudo apt remove jq")
+
+    state.output(APT_ASKING)
+    state.end(1, duration_ms=96.0)
+
+    assert [line.kind for line in state.lines[-2:]] == [LINE_NOTE, LINE_NOTE]
+    assert state.lines[-2].text == "exit 1 · 96 ms"
+    assert state.lines[-1].text == UNANSWERED_QUESTION
+
+
+def test_the_explanation_follows_the_exit_code_and_precedes_the_directory():
+    """Three notes, in the order they happened: it ended, why, and where."""
+    state = ShellState(cwd="/tmp")
+    state.begin("cd /var && apt remove -y jq")
+
+    state.output("Continue? [Y/n] Abort.")
+    state.end(1, duration_ms=1000.0, cwd="/var")
+
+    assert [line.text for line in state.lines[-3:]][0] == "exit 1 · 1.0 s"
+    assert "no answer" in state.lines[-2].text
+    assert state.lines[-1].text == "now in /var"
+
+
+def test_a_question_that_the_command_took_as_a_no_is_explained():
+    """``[y/N]`` reads nothing as a no, and the command ends with a code."""
+    state = ShellState()
+    state.begin("rm -i notes.txt")
+
+    state.output("rm: remove regular file 'notes.txt'? ")
+    state.end(1)
+
+    assert "no answer" in state.lines[-1].text
+
+
+def test_a_command_that_ended_well_is_not_explained():
+    """A question the command read nothing for and took as a yes ended well."""
+    state = ShellState()
+    state.begin("apt remove -y jq")
+
+    state.output("Continue? [Y/n] continuing")
+    state.end(0)
+
+    assert all(line.kind != LINE_NOTE for line in state.lines)
+
+
+def test_a_command_stopped_by_ctrl_c_is_not_explained_with_a_question():
+    """The operator stopped it, and the transcript says that and nothing else."""
+    state = ShellState()
+    state.begin("apt remove jq")
+
+    state.output("Continue? [Y/n] ")
+    state.end(130, duration_ms=400.0, interrupted=True)
+
+    assert state.lines[-1].text == "the command was stopped"
+    assert all("no answer" not in line.text for line in state.lines)
+
+
+def test_a_failure_that_asked_nothing_is_not_explained_with_a_question():
+    state = ShellState()
+    state.begin("ls /nonexistent")
+
+    state.output("ls: cannot access '/nonexistent': No such file or directory")
+    state.end(2)
+
+    assert len(state.lines) == 3
+    assert state.lines[-1].text.startswith("exit 2")
+
+
+def test_the_question_of_one_command_is_not_read_for_the_next_one():
+    """The tail belongs to the command that runs, and the next line gets none."""
+    state = ShellState()
+
+    state.begin("apt remove jq")
+    state.output("Continue? [Y/n] Abort.")
+    state.end(1)
+
+    state.begin("ls /nonexistent")
+    state.end(2)
+
+    assert all("no answer" not in line.text for line in state.lines[-2:])
+
+
+def test_a_question_further_back_than_the_window_is_not_explained():
+    """Three lines of output behind the prompt is another command's ending."""
+    state = ShellState()
+    state.begin("true")
+
+    state.output("Continue? [Y/n]")
+    for index in range(LINES_READ_BACK):
+        state.output(f"line {index}")
+    state.end(1)
+
+    assert all("no answer" not in line.text for line in state.lines)
+
+
+def test_a_transcript_that_is_emptied_forgets_the_question_it_was_asked():
+    state = ShellState()
+    state.begin("apt remove jq")
+    state.output("Continue? [Y/n] Abort.")
+
+    state.clear()
+
+    state.begin("ls /nonexistent")
+    state.end(2)
+
+    assert all("no answer" not in line.text for line in state.lines)
 
 
 def test_a_command_that_moved_the_shell_says_where_it_stands():

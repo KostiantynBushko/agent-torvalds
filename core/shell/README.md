@@ -57,7 +57,10 @@ shell.insert_text("a paste")    # a paste is text, and not a key
 * **The terminal is not the command's.**  The command is started with its
   input closed: a command that read from the terminal would take the keys the
   console is waiting for, and a command that wants input (`ssh`, an editor, a
-  `sudo` that would ask for a password) is not supported here.
+  `sudo` that would ask for a password) is not supported here.  A command
+  that stopped on a question — `Do you want to continue? [Y/n]` — is
+  explained by the transcript, because a prompt and an exit code read like a
+  refusal of the operator's own line (see below).
 * **A `sudo` line goes through polkit.**  It is one program and its
   arguments, authorised by the polkit authority and run by `pkexec` as its
   target user; a line that needs a shell to read it is refused, with the
@@ -127,19 +130,58 @@ The error stream is handed to the same pipe as the output, so a line of
 end.  What is lost is which of the two wrote the line; what is kept is the
 order, and the order is what the operator reads.
 
-## The directory, without a shell that lives between the lines
+## The question a command asks
 
-Every line runs in a shell of its own, and the shell is asked where it ended:
+A command of the shell is given **no input**, so a command that asks something
+reads the end of the file at once and stops.  What the operator is left with is
+a prompt, the `Abort.` of the tool and an exit code, and none of the three says
+the one thing that happened: the shell never gives a command any input, so the
+question was never answered.
+
+`core/shell/question.py` reads the last lines a command wrote for the shapes a
+shell's tools use — `[Y/n]`, `(yes/no)`, `[y/N]`, a `?` that follows the verb of
+a prompt (`remove …?`, `Are you sure …?`) — and the transcript says the rest:
+
+```
+Continue? [Y/n] Abort.
+exit 1 · 96 ms
+the question had no answer - a command of the shell is given no input; give
+the answer in the line itself (for apt, -y)
+```
+
+The window of the reading is three lines, and not the whole output: a tool
+writes its question at the end, and what follows it is the answer it did not
+get.  A question that is further back is a question the transcript stays
+silent about, which is where it started; a false one would put a line of the
+shell under a command that failed for another reason.
+
+An answer is given **in the line**, and not to the question: `sudo apt remove
+-y jq` is one program and its arguments, and the privilege route runs it as it
+was written.
+
+## The directory and the code, without a shell that lives between the lines
+
+Every line runs in a shell of its own, and the shell is asked where it ended
+and what the line returned:
 
 ```
 bash -c "<the line>
-         printf '\x1e%s\x1e' "$PWD""
+         __torvalds_status=$?
+         printf '\x1e%s\x1e' "$PWD"
+         exit $__torvalds_status"
 ```
 
 The record separator (`\x1e`) closes the report on both sides, so the reader
 knows where the output of the command stops whatever the command printed —
 including a last line it did not end with a newline.  The directory comes back
 with it, and the next line runs in it.
+
+The **code** of the line needs the same care: the report is a command of the
+same shell, and a shell answers for the last command it ran, so the code of
+the operator's line is put aside before the report is written and given back
+as the code of the shell (`runner.STATUS`).  Without it every line came back as
+a line that ended well — no `exit 7` in the transcript, and no note of a
+question that stopped a command.
 
 ## The interrupt
 

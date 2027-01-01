@@ -16,10 +16,20 @@ What is proved here:
   end comes back into the transcript;
 * a second line waits for the first one, and says so;
 * the keys of the line are the shell's, and the page keys are not.
+
+One test is the chain end to end, and it runs a real ``bash``: a command
+that asks a question gets no input, and the transcript says why it stopped.
+Every other test here gives the shell a runner that starts no process.
 """
 
+import time
+
 from ..mode import ShellMode
+from ..runner import ShellRunner
 from ..state import ENTER_WORD, EXIT_WORD, LINE_COMMAND, LINE_NOTE
+
+#: The seconds a test waits for a command of a real ``bash`` to be over.
+PATIENCE = 15.0
 
 
 class RecordingRunner:
@@ -511,3 +521,42 @@ def test_the_end_of_an_elevated_line_leaves_no_plan_behind(tmp_path, monkeypatch
     shell.runner.finish(exit_code=0)
 
     assert shell._privilege is None
+
+
+# ---------------------------------------------------------------------------
+# The chain, with a real shell
+# ---------------------------------------------------------------------------
+
+
+def wait_for_the_end(shell: ShellMode, seconds: float = PATIENCE) -> None:
+    """Wait for the command that runs to be over, and fail when it is not."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if not shell.state.running:
+            return
+        time.sleep(0.01)
+    raise AssertionError("the command of the shell did not end")
+
+
+def test_a_line_that_stopped_on_a_question_says_why():
+    """The shape of ``apt``: a prompt, an input that is over at once, a code.
+
+    The shell closes the input of every command, so the prompt is written
+    and the read is over at once -- and the transcript owes the operator the
+    reason, because a prompt and an exit code read like the tool's own
+    judgement on the line.
+
+    The prompt is written with ``printf`` and not with ``read -p``: bash
+    writes the prompt of its own ``read`` only when the input is a terminal,
+    and the input of a command of the shell is never one.
+    """
+    shell = ShellMode(start_dir="/tmp", runner=ShellRunner())
+    try:
+        shell.submit("printf 'Continue? [Y/n] '; read answer")
+        wait_for_the_end(shell)
+    finally:
+        shell.close()
+
+    notes = the_lines(shell, LINE_NOTE)
+    assert any("no answer" in note for note in notes), notes
+    assert any(note.startswith("exit 1") for note in notes), notes

@@ -188,6 +188,36 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- **A line of the shell that stopped on a question says why** (#177) — the
+  operator typed `sudo apt remove jq` and the transcript answered with the
+  prompt of `apt`, the `Abort.` of the tool and `exit 1`: three lines that do
+  not say the one thing that happened.  A command of the shell is given no
+  input — the terminal belongs to the console — so `apt` asking `Do you want to
+  continue? [Y/n]` reads the end of the file at once, takes *no* whatever the
+  default of the marker is, and stops; and a refusal of the tool then reads
+  like a refusal of the operator's own line.  `core/shell/question.py` reads
+  the last three lines a command wrote — the markers `[Y/n]`, `[y/N]`,
+  `(yes/no)`, and a line that ends with `?` and carries the verb of a prompt,
+  which is how `rm -i` and `ssh` ask — and the transcript says it: *the
+  question had no answer - a command of the shell is given no input; give the
+  answer in the line itself (for apt, -y)*.  The reading is silent about a
+  command that ended well, about a command the operator stopped, and about a
+  question further back than the window, so no line of the shell is put under a
+  failure of another kind.  The answer is never handed to the prompt: the
+  escalated line stays one program with the arguments the operator wrote.
+  Proving it end to end found the second half: **the exit code of a plain line
+  was always `0`**, because the report of the directory is a command of the
+  same shell and a shell answers for the last command it ran — so `false`, `ls
+  /nonexistent` and every plain line that failed were reported as lines that
+  ended well.  A line that needs root is not affected — `pkexec` is the process
+  the runner waits for, and the code is its own.  `runner.STATUS` puts the code
+  of the line aside before the report is written and gives it back as the code
+  of the shell; a line that leaves the shell of its own (`exit 3`) still
+  reports its own code with no directory, which is the fallback the reader
+  already had.  Tested by the reading (25 cases), the transcript (nine), the
+  runner's codes (`false` → 1, `sh -c "exit 7"` → 7, `exit 3` → 3) and one line
+  end to end through a real `bash`.  Evidence: `investigate/shell-question/`.
+
 - **The folder of the agent is ignored whole** (#175) — `**/.torvalds/`
   replaces the rules that named single pages, so project indexes stay out of
   git, and every project is given the wider rule.

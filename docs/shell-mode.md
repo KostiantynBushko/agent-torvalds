@@ -106,6 +106,7 @@ is stopped until it is answered.
 | :--- | :--- |
 | **the output** | arrives while the command runs, in the order the command wrote it — the error stream and the output are one stream here, so a line of `stderr` stands where it was written |
 | **the exit code** | a command that ended well says nothing; a command that did not says `exit 7 · 1.2 s` under its output |
+| **a question nobody answered** | a command that stopped on `Do you want to continue? [Y/n]` is explained: a command of the shell is given no input, so the question was never answered (see §6) |
 | **the working directory** | **kept**: the first command runs in the directory the console was started in, and `cd /tmp` on one line is in force on the next one — the transcript says `now in /tmp` |
 | **the environment** | **not kept**: an `export` on one line is gone on the next one; `VAR=value command` works |
 | **the interrupt** | `Ctrl+C` stops the command that runs, and everything it started |
@@ -158,7 +159,21 @@ wrong in a way the operator could not see coming.
   would eat the keys meant for the console and leave the screen in a state the
   console did not draw.  `sudo`, `ssh`, `passwd`, a `python` that waits for its
   input and an editor all end at once with an error, and the transcript shows
-  the error.
+  the error.  A command that stopped on a **question** — `apt` asking `Do you
+  want to continue? [Y/n]` — is the case worth the words, because the prompt,
+  the `Abort.` of the tool and the exit code all look like a refusal of the
+  operator's own line.  The transcript says what happened instead:
+
+  ```
+  Do you want to continue? [Y/n] Abort.
+  exit 1 · 96 ms
+  the question had no answer - a command of the shell is given no input; give
+  the answer in the line itself (for apt, -y)
+  ```
+
+  The answer is given **in the line** — `sudo apt remove -y jq` — and not to
+  the question: the mode has no way to hand a keystroke to a command, and the
+  privilege route runs one program with the arguments it was written with.
 * **A full-screen program.**  `vim`, `top` and `less` draw on the terminal
   itself, and the console is drawing on it: the picture of the console and the
   picture of the program end up on top of each other.  Use the console's own
@@ -197,6 +212,7 @@ wrong in a way the operator could not see coming.
 | `core/shell/runner.py` | `ShellRunner` — one command at a time, on a thread, streamed line by line; the working directory is read back from the shell, `Ctrl+C` reaches the group of the process. |
 | `core/shell/mode.py` | `ShellMode` — the switch, the keys, and the line that becomes a command. |
 | `core/shell/privilege.py` | `plan_command` — the line that begins with `sudo`: what polkit will run, as whom, and the reason a line is refused.  It is not the toolkit's `privilege.py`, and it imports nothing of it. |
+| `core/shell/question.py` | `asked_in`, `is_question` — the question a command asked on the input it was not given, read from the last lines it wrote.  It is what the transcript explains a command that stopped on a prompt with. |
 | `core/shell/__init__.py` | the library's interface — what an application imports. |
 | `components/tui/shell_transcript.py` | `ShellTranscriptView` — the pane in the place of the document, and the window over the transcript: the wrapping, the offset and the page of the page keys. |
 | `components/tui/shell_input.py` | `ShellInputView` — the line in the place of the command bar, and the sign of the word. |
@@ -312,10 +328,13 @@ the line
   │                                        └── polkit ──► the authority, and its agent
   │
   └── anything else ──► bash -c "<the line>
-                                 printf '\x1e%s\x1e' "$PWD""
+                                 __torvalds_status=$?
+                                 printf '\x1e%s\x1e' "$PWD"
+                                 exit $__torvalds_status"
                             │
                             ├── the output of the line ──► the transcript, line by line
-                            └── \x1e<the directory>\x1e ──► the directory of the next line
+                            ├── \x1e<the directory>\x1e ──► the directory of the next line
+                            └── $? ──► the code of the line, and not the code of the report
 ```
 
 An elevated line is a **program**, not a line a shell reads, so no record
@@ -328,6 +347,14 @@ reader knows where the output of the command stops **whatever** the command
 printed — including a last line it did not end with a newline.  The directory
 comes back with it, which is what keeps a `cd` in force on the next line
 without a shell that lives between the lines.
+
+The **exit code** needs the same care, and it is the code of the line and not
+of the report: the report is a command of the same shell, and a shell answers
+for the last command it ran — so the code of the operator's line is put aside
+in `__torvalds_status` before the report is written, and given back as the code
+of the shell.  A line that leaves the shell of its own (`exit 3`) never reaches
+the report: the code is its own and the directory comes back empty, so the
+shell keeps the one it had.
 
 The line is caught **before** the runner is called (R6): `\exit` is never a
 command, and `echo '\exit'` always is.
