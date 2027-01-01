@@ -26,6 +26,7 @@ class Collected:
 
     def __init__(self) -> None:
         self.lines = []
+        self.pending = ""
         self.done = threading.Event()
         self.exit_code = None
         self.cwd = ""
@@ -34,6 +35,9 @@ class Collected:
 
     def on_line(self, text: str) -> None:
         self.lines.append(text)
+
+    def on_partial(self, text: str) -> None:
+        self.pending = text
 
     def on_done(self, exit_code, cwd, duration_ms, interrupted) -> None:
         self.exit_code = exit_code
@@ -46,7 +50,10 @@ class Collected:
 def run(runner: ShellRunner, command: str, cwd: str = ".") -> Collected:
     """Run a line and wait for it to be over."""
     collected = Collected()
-    started = runner.run(command, cwd, collected.on_line, collected.on_done)
+    started = runner.run(
+        command, cwd, collected.on_line, collected.on_done,
+        on_partial=collected.on_partial,
+    )
     assert started, f"the command was not started: {command}"
     assert collected.done.wait(PATIENCE), f"the command never ended: {command}"
     return collected
@@ -309,3 +316,83 @@ def test_an_argv_line_whose_program_is_missing_is_not_started():
 
     assert started is False
     assert not collected.done.is_set()
+
+
+# ---------------------------------------------------------------------------
+# The command that waits for an answer
+# ---------------------------------------------------------------------------
+
+#: A command that asks a question and stops on it, the way ``apt`` does: the
+#: prompt has no line break, so the question is the line that is not ended.
+ASKING = (
+    "printf 'Continue? [Y/n] '; read -r answer; printf 'answer=%s\\n' \"$answer\""
+)
+
+
+def wait_until_asked(collected: Collected, question: str) -> None:
+    """Wait for the command to stop on the line it is writing."""
+    end = time.monotonic() + PATIENCE
+    while time.monotonic() < end:
+        if question in collected.pending:
+            return
+        time.sleep(0.01)
+    raise AssertionError(
+        f"the command never asked: pending={collected.pending!r}, lines={collected.lines!r}"
+    )
+
+
+def test_the_line_the_command_is_writing_is_handed_over_while_it_waits():
+    """A question that waits is a line that is not ended, and it arrives."""
+    runner = ShellRunner()
+    collected = Collected()
+    try:
+        assert runner.run(
+            ASKING, ".", collected.on_line, collected.on_done,
+            on_partial=collected.on_partial,
+        )
+        wait_until_asked(collected, "Continue? [Y/n]")
+
+        assert collected.pending == "Continue? [Y/n] "
+        assert not collected.done.is_set(), (
+            "the command was over before it was answered: its input is not the pipe"
+        )
+    finally:
+        runner.interrupt()
+        collected.done.wait(PATIENCE)
+        runner.close()
+
+
+def test_a_command_that_asks_is_given_the_answer_of_the_operator():
+    """The answer written into the pipe is what the command reads."""
+    runner = ShellRunner()
+    collected = Collected()
+    try:
+        assert runner.run(
+            ASKING, ".", collected.on_line, collected.on_done,
+            on_partial=collected.on_partial,
+        )
+        wait_until_asked(collected, "Continue? [Y/n]")
+
+        assert runner.answer("y") is True, "the answer did not reach the command"
+
+        assert collected.done.wait(PATIENCE), "the command kept waiting after the answer"
+        assert collected.lines == ["Continue? [Y/n] answer=y"], collected.lines
+        assert collected.exit_code == 0
+        assert collected.pending == "", "the transcript was left with an open line"
+    finally:
+        runner.close()
+
+
+def test_an_answer_with_nothing_running_is_not_taken():
+    assert ShellRunner().answer("y") is False
+
+
+def test_the_answer_does_not_reach_a_command_that_is_over():
+    runner = ShellRunner()
+    run(runner, "true")
+    try:
+        assert runner.answer("y") is False, (
+            "an answer was written into a command that had ended"
+        )
+    finally:
+        runner.close()

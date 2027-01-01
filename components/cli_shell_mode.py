@@ -22,6 +22,15 @@ word is caught in the shell **before** the console sees it, exactly as it
 is caught in the library before the runner sees it, and a line that
 merely carries it (``echo '\\exit'``) is a line the shell runs.
 
+**A command that asks a question is answered at the prompt of its own
+question.**  The console reads whole lines, and a tool that waits for an
+answer writes its question and stops on it without a line break: there is no
+line of the transcript to print until the tool writes past it.  So the
+question is the prompt of the answer -- `Do you want to continue? [Y/n] y` --
+and the line the operator typed is written into the command
+(:meth:`CliShellMode._answer`).  The answer stands in the transcript under the
+question (`› y`), because the pipe the command reads does not echo.
+
 **``Ctrl+C`` belongs to the command, not to the agent.**  The console's
 own reader is a signal, and the signal handler of the agent ends the run;
 an operator who stopped a command with ``Ctrl+C`` would take the agent
@@ -41,11 +50,13 @@ import threading
 from typing import Any, Optional
 
 from rich.console import Console
+from rich.markup import escape
 
 from components.console_output import print_verbatim
 from core.shell import (
     ENTER_WORD,
     EXIT_WORD,
+    LINE_ANSWER,
     LINE_COMMAND,
     LINE_OUTPUT,
     ShellMode,
@@ -69,6 +80,11 @@ LEAVE_NOTE = f"the console is back - {ENTER_WORD} alone enters the shell again"
 #: The mark in front of the line of a command, and the way the output of a
 #: command and a note of the shell are printed.
 COMMAND_PREFIX = "❯ "
+
+#: The mark of the answer the operator gave to a command that was waiting
+#: for one.  A pipe does not echo, so the transcript is the only place the
+#: answer is seen.
+ANSWER_PREFIX = "› "
 
 #: The seconds between two looks at the transcript while a command runs.
 #: It is short enough that the output looks like a stream and long enough
@@ -107,6 +123,11 @@ class CliShellMode:
         #: count: the operator who leaves and comes back is not shown the
         #: commands he has already read.
         self._printed = 0
+
+        #: The question that was written as the prompt of the answer to it.
+        #: The tool closes that line only when it writes past it, and the
+        #: console must not print the question a second time when it does.
+        self._shown_question = ""
 
     # ------------------------------------------------------------------
     # The switch
@@ -185,18 +206,48 @@ class CliShellMode:
     async def _until_the_command_is_over(self) -> None:
         """Print the transcript until the command that runs is over.
 
+        A command that stops on a question is **answered here**: the console
+        reads whole lines, and the line it reads while the command waits is
+        the answer to the tool that asked -- the question is the prompt of
+        that line, because a tool writes its question and stops on it
+        without a line break, and the transcript has no line to print until
+        the tool writes past it.
+
         ``Ctrl+C`` is the command's while this runs: the signal is routed
         to the group of the process, and the handler of the agent -- which
         ends the run -- is given back afterwards, whatever happened.
         """
         previous = self._take_ctrl_c()
         try:
+            answered = set()
+            self._shown_question = ""
             while self.mode.state.running:
                 self._flush()
+                question = self.mode.state.pending
+                if (
+                    self.mode.state.awaiting_answer
+                    and question
+                    and question not in answered
+                ):
+                    answered.add(question)
+                    self._answer(question)
                 await asyncio.sleep(self._poll)
             self._flush()
         finally:
             self._give_ctrl_c_back(previous)
+
+    def _answer(self, question: str) -> None:
+        """Read the answer of the command that waits, and hand it over.
+
+        Args:
+            question: The question the command stopped on.
+        """
+        line = self.console.input(f"[dim]{escape(question)}[/dim] ")
+        if self.mode.answer(line):
+            # The question was the prompt of the answer, and the line that
+            # closes it is the same text: the console has shown it once.
+            self._shown_question = question
+        self._flush()
 
     # ------------------------------------------------------------------
     # The transcript
@@ -242,9 +293,26 @@ class CliShellMode:
                 soft_wrap=True,
             )
         elif kind == LINE_OUTPUT:
+            shown = self._shown_question
+            if shown and text.startswith(shown):
+                # The question was the prompt of the answer, and the tool
+                # wrote past it: what is printed is what it wrote **after**
+                # the question, and not the question a second time.
+                self._shown_question = ""
+                text = text[len(shown):]
+                if not text.strip():
+                    return
             # The colour of the answer is not the colour of a command: what
             # the command printed is printed as it printed it.
             print_verbatim(self.console, text, style="")
+        elif kind == LINE_ANSWER:
+            self.console.print(
+                ANSWER_PREFIX + text,
+                style="cyan",
+                markup=False,
+                highlight=False,
+                soft_wrap=True,
+            )
         else:
             self.console.print(
                 text,
@@ -303,6 +371,7 @@ class CliShellMode:
 
 
 __all__ = [
+    "ANSWER_PREFIX",
     "CliShellMode",
     "COMMAND_PREFIX",
     "ENTER_BANNER",

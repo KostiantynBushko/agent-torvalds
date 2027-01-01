@@ -46,6 +46,16 @@ console, after the first one has done its work -- does what it always did.
 The operator accepted the share of the word, and the interface says which of
 the two purposes is in front of him (R5).
 
+**A line given to a command that waits is its answer.**  One command runs at a
+time, and a line given while one runs is refused -- except on the one moment a
+command speaks and stops: a tool that asks a question (``Do you want to
+continue? [Y/n]``) is waiting for a line, and the line the operator types is
+written into it (:meth:`ShellMode.answer`).  The rule of "a line that is not a
+command" is not stretched by it: the question is read from the line the tool
+has not ended (:attr:`core.shell.state.ShellState.awaiting_answer`), so the
+answer is given to a command that asked, and a command that did not ask is
+given nothing.
+
 Category: Core / Shell
 Retriever Keywords: shell, mode, switch, exit, keys, command, bypass, library
 """
@@ -145,11 +155,16 @@ class ShellMode:
         would have to be typed again, and a line that is still there can
         be run with one key.
 
+        The one exception is the command that waits for an answer: the line
+        is taken, and it is written into the command -- the tool asked, and
+        the line on the screen is what it asked for.
+
         Returns:
-            True when the line was taken -- it was run, or it was the
-            word that gives the console back.
+            True when the line was taken -- it was run, it was the answer of
+            a command that waits, or it was the word that gives the console
+            back.
         """
-        if self.state.running:
+        if self.state.running and not self.state.awaiting_answer:
             self.state.note("a command still runs - Ctrl+C stops it")
             return False
         return self.submit(self.state.take_the_line())
@@ -178,6 +193,11 @@ class ShellMode:
             refused -- a command still runs.
         """
         if not line.strip():
+            # An empty line is no command.  It is still an answer when a
+            # command waits on a question with a default: the line break is
+            # what the operator meant to give it, and nothing else.
+            if self.state.awaiting_answer:
+                return self.answer(line)
             return False
 
         self.state.remember(line)
@@ -185,6 +205,13 @@ class ShellMode:
         if self.state.is_reserved(line):
             self.leave()
             return True
+
+        # A command that asked and stopped is waiting for this line.  It is
+        # checked after the word that gives the console back: the way out of a
+        # command that waits is the word, and not an answer the tool would
+        # read as the operator's judgement on his own line.
+        if self.state.awaiting_answer:
+            return self.answer(line)
 
         if self.state.running:
             self.state.note("a command still runs - Ctrl+C stops it")
@@ -212,6 +239,7 @@ class ShellMode:
                 self.state.output,
                 self._done,
                 argv=plan.argv,
+                on_partial=self.state.open_line,
             )
         else:
             started = self.runner.run(
@@ -219,11 +247,36 @@ class ShellMode:
                 self.state.cwd,
                 self.state.output,
                 self._done,
+                on_partial=self.state.open_line,
             )
         if not started:
             self.state.failed(
                 "the command was not started - is the shell on this machine?"
             )
+        return True
+
+    def answer(self, line: str) -> bool:
+        """Hand a line to the command that waits, as the answer to its question.
+
+        The line is the operator's, and nothing is added to it: the shell
+        does not take the default of a prompt, does not append a yes and does
+        not answer a question the tool did not ask.  The answer goes into the
+        transcript where it was given, because a pipe does not echo.
+
+        Args:
+            line: The line the operator gave.
+
+        Returns:
+            True when the command took it, and False when it is not waiting
+            for an answer, or when it closed its input before the line could
+            reach it.
+        """
+        if not self.state.awaiting_answer:
+            return False
+        if not self.runner.answer(line):
+            self.state.note("the answer did not reach the command - it is gone")
+            return False
+        self.state.answered(line)
         return True
 
     def _done(

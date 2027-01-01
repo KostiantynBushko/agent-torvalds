@@ -26,7 +26,15 @@ import time
 
 from ..mode import ShellMode
 from ..runner import ShellRunner
-from ..state import ENTER_WORD, EXIT_WORD, LINE_COMMAND, LINE_NOTE
+from ..state import (
+    ENTER_WORD,
+    EXIT_WORD,
+    LINE_ANSWER,
+    LINE_COMMAND,
+    LINE_NOTE,
+    LINE_OUTPUT,
+    UNANSWERED_QUESTION,
+)
 
 #: The seconds a test waits for a command of a real ``bash`` to be over.
 PATIENCE = 15.0
@@ -40,28 +48,53 @@ class RecordingRunner:
             not be started at all.
         interrupt: What :meth:`interrupt` answers -- True is a command that
             was running and was stopped.
+        accepts_answer: What :meth:`answer` answers -- False is a command
+            whose input is closed, and which takes no line any more.
     """
 
-    def __init__(self, started: bool = True, interrupt: bool = False) -> None:
+    def __init__(
+        self,
+        started: bool = True,
+        interrupt: bool = False,
+        accepts_answer: bool = True,
+    ) -> None:
         self.started = started
         self.will_interrupt = interrupt
+        self.accepts_answer = accepts_answer
         self.lines = []
         self.directories = []
         self.argvs = []
+        self.answers = []
         self.interrupts = 0
         self.closed = False
         self._on_done = None
+        self._on_line = None
+        self._on_partial = None
 
-    def run(self, command, cwd, on_line, on_done, argv=None):
+    def run(self, command, cwd, on_line, on_done, argv=None, on_partial=None):
         self.lines.append(command)
         self.directories.append(cwd)
         self.argvs.append(argv)
         self._on_done = on_done
+        self._on_line = on_line
+        self._on_partial = on_partial
         return self.started
+
+    def writes(self, text, ended=False):
+        """The command writes a line: the open one, or one that is ended."""
+        if ended:
+            self._on_partial("")
+            self._on_line(text)
+            return
+        self._on_partial(text)
 
     def finish(self, exit_code=0, cwd="", duration_ms=0.0, interrupted=False):
         """The command is over, the way the real runner reports it."""
         self._on_done(exit_code, cwd, duration_ms, interrupted)
+
+    def answer(self, text):
+        self.answers.append(text)
+        return self.accepts_answer
 
     def interrupt(self):
         self.interrupts += 1
@@ -538,25 +571,156 @@ def wait_for_the_end(shell: ShellMode, seconds: float = PATIENCE) -> None:
     raise AssertionError("the command of the shell did not end")
 
 
-def test_a_line_that_stopped_on_a_question_says_why():
-    """The shape of ``apt``: a prompt, an input that is over at once, a code.
+def wait_for_the_question(shell: ShellMode) -> None:
+    """Wait for the command that runs to stop on the question it asked."""
+    end = time.monotonic() + PATIENCE
+    while time.monotonic() < end:
+        if shell.state.awaiting_answer:
+            return
+        time.sleep(0.01)
+    raise AssertionError(
+        f"the question was not seen: pending={shell.state.pending!r}"
+    )
 
-    The shell closes the input of every command, so the prompt is written
-    and the read is over at once -- and the transcript owes the operator the
-    reason, because a prompt and an exit code read like the tool's own
-    judgement on the line.
+
+def test_the_chain_end_to_end_a_command_that_asks_is_answered():
+    """The shape of ``apt``: a prompt, the operator's line, and what it read.
 
     The prompt is written with ``printf`` and not with ``read -p``: bash
     writes the prompt of its own ``read`` only when the input is a terminal,
-    and the input of a command of the shell is never one.
+    and the input of a command of the shell is a pipe.
     """
     shell = ShellMode(start_dir="/tmp", runner=ShellRunner())
     try:
-        shell.submit("printf 'Continue? [Y/n] '; read answer")
+        shell.submit("printf 'Continue? [Y/n] '; read -r answer; "
+                     "printf 'answer=%s\\n' \"$answer\"")
+
+        wait_for_the_question(shell)
+        assert shell.state.pending == "Continue? [Y/n] ", (
+            "the question the command stopped on is not the open line"
+        )
+
+        shell.state.insert("y")
+        assert shell.submit_typed_line() is True, "the answer of the operator was refused"
+
+        wait_for_the_end(shell)
+    finally:
+        shell.close()
+
+    assert the_lines(shell, LINE_ANSWER) == ["y"], "the answer is not in the transcript"
+    assert any(
+        "answer=y" in text for text in the_lines(shell, LINE_OUTPUT)
+    ), "the command did not read the line the operator wrote"
+    assert all(
+        text != UNANSWERED_QUESTION for text in the_lines(shell, LINE_NOTE)
+    ), "a command that was answered was explained as one that was not"
+
+
+def test_a_command_that_closed_its_own_input_is_explained():
+    """The pipe can be closed by the command itself, and the question reopens."""
+    shell = ShellMode(start_dir="/tmp", runner=ShellRunner())
+    try:
+        shell.submit("exec 0<&-; printf 'Continue? [Y/n] '; read -r answer")
         wait_for_the_end(shell)
     finally:
         shell.close()
 
     notes = the_lines(shell, LINE_NOTE)
-    assert any("no answer" in note for note in notes), notes
-    assert any(note.startswith("exit 1") for note in notes), notes
+    assert any(note == UNANSWERED_QUESTION for note in notes), notes
+    assert any(note.startswith("exit ") for note in notes), notes
+
+
+# ---------------------------------------------------------------------------
+# The answer to a command that waits
+# ---------------------------------------------------------------------------
+
+
+def test_a_line_given_to_a_command_that_waits_is_its_answer():
+    """The tool asked, and the line on the screen is what it asked for."""
+    shell = a_shell()
+    shell.enter()
+    shell.submit("sudo apt remove jq")
+    shell.state.open_line("Do you want to continue? [Y/n] ")
+    shell.state.insert("y")
+
+    assert shell.submit_typed_line() is True, "the answer of the operator was refused"
+
+    assert shell.runner.answers == ["y"], "the answer did not reach the command"
+    assert shell.runner.lines == ["sudo apt remove jq"], (
+        "the answer was run as a command of its own"
+    )
+    assert the_lines(shell, LINE_ANSWER) == ["y"], "the answer is not in the transcript"
+    assert shell.state.input_buffer == "", "the answer is still in the line"
+
+
+def test_a_line_given_to_a_command_that_asked_nothing_is_still_refused():
+    """Only a command that asked is given a line; the rest keeps the rule."""
+    shell = a_shell()
+    shell.enter()
+    shell.submit("sleep 30")
+    shell.state.insert("rm -rf /tmp/junk")
+
+    assert shell.submit_typed_line() is False
+
+    assert shell.runner.answers == [], "a command that asked nothing was answered"
+    assert shell.state.input_buffer == "rm -rf /tmp/junk", (
+        "a refused line was taken from the operator"
+    )
+    assert any("still runs" in note for note in the_lines(shell, LINE_NOTE))
+
+
+def test_the_answer_is_not_given_twice():
+    """The question stays on the screen until the tool writes past it."""
+    shell = a_shell()
+    shell.submit("apt remove jq")
+    shell.state.open_line("Do you want to continue? [Y/n] ")
+    shell.state.insert("y")
+    shell.submit_typed_line()
+
+    shell.state.insert("n")
+    assert shell.submit_typed_line() is False, "the line was taken as the answer again"
+
+    assert shell.runner.answers == ["y"]
+
+
+def test_an_answer_the_command_did_not_take_is_a_note():
+    """A command that closed its input takes no line, and the shell says so."""
+    shell = a_shell(accepts_answer=False)
+    shell.submit("apt remove jq")
+    shell.state.open_line("Do you want to continue? [Y/n] ")
+    shell.state.insert("y")
+
+    assert shell.submit_typed_line() is False
+
+    assert any(
+        "did not reach" in note for note in the_lines(shell, LINE_NOTE)
+    ), the_lines(shell, LINE_NOTE)
+    assert the_lines(shell, LINE_ANSWER) == [], (
+        "an answer that never reached the command is in the transcript as one that did"
+    )
+
+
+def test_an_empty_line_is_the_default_the_question_offers():
+    """The line break is the answer when the tool's prompt carries a default."""
+    shell = a_shell()
+    shell.submit("apt remove jq")
+    shell.state.open_line("Do you want to continue? [Y/n] ")
+
+    assert shell.submit_typed_line() is True, "the empty answer was not taken"
+
+    assert shell.runner.answers == [""], "the default of the tool was filled in here"
+    assert the_lines(shell, LINE_ANSWER) == [""]
+
+
+def test_the_word_that_gives_the_console_back_is_not_an_answer():
+    """A question that waits does not swallow the way out of the shell."""
+    shell = a_shell()
+    shell.enter()
+    shell.submit("apt remove jq")
+    shell.state.open_line("Do you want to continue? [Y/n] ")
+    shell.state.insert(EXIT_WORD)
+
+    assert shell.submit_typed_line() is True
+
+    assert shell.active is False, "the word was read as an answer to the tool"
+    assert shell.runner.answers == []

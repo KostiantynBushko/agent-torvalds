@@ -2170,6 +2170,7 @@ class TuiApp:
                 self.shell_mode.state,
                 width=shell_width,
                 running=self.shell_mode.state.running,
+                awaiting=self.shell_mode.state.awaiting_answer,
             )
             fit_footer(
                 self.layout,

@@ -20,12 +20,20 @@ The **window** of the transcript is the drawing side's: the lines are wrapped
 to a width that only the drawing side knows, and a scroll that counts lines
 nobody wrapped would count lines nobody sees.
 
-The state also keeps the **last lines** of the command that runs.  A command
-of the shell is given no input (:mod:`core.shell.runner`), so a command that
-asks a question reads the end of the file and stops -- and those lines are
-what :mod:`core.shell.question` reads to recognize it.  The transcript then
-says why the question went unanswered, instead of leaving a prompt and an
-``Abort.`` that read like the judgement of the tool on the operator's line.
+**A command that asks a question is answered.**  The command reads a pipe
+(:mod:`core.shell.runner`), and the line the operator gives while the command
+waits is written into it -- so the state carries the **question that waits**,
+which is the line the tool wrote and did not end, and the answer the operator
+gave, which goes into the transcript where he gave it.  A question is
+recognized by :mod:`core.shell.question`, and the reading is deliberately
+narrow: a false one would take a line the operator meant as a command for an
+answer to a tool that never asked.
+
+The state also keeps the **last lines** of the command that runs, for the one
+case the pipe does not cover: a command that closes its own input, or stops
+on a question the reader did not know.  The transcript then says that the
+question went unanswered, instead of leaving a prompt and an ``Abort.`` that
+read like the judgement of the tool on the operator's line.
 
 Every method takes the lock of the state: the output of a command arrives on
 the thread that reads the process, and the transcript is read from the loop
@@ -41,7 +49,7 @@ import threading
 from dataclasses import dataclass
 from typing import List
 
-from .question import LINES_READ_BACK, asked_in
+from .question import LINES_READ_BACK, asked_in, is_question
 
 #: The word that gives the console back.  It is caught in the mode,
 #: before the runner is called, and it is matched as the **whole line**
@@ -64,18 +72,25 @@ ENTER_WORD = "\\$"
 #: document that would make the pane unscrollable.
 MAX_OUTPUT_LINES = 4000
 
-#: The line the transcript writes under a command that stopped on a question
-#: nobody answered.  A command of the shell is given no input, so the question
-#: was never answered -- and a prompt with the ``Abort.`` of the tool under it
-#: reads like the judgement of the tool on the operator's own line.
+#: The line the transcript writes under a command that ended on a question
+#: nobody answered.  A prompt with the ``Abort.`` of the tool under it reads
+#: like the judgement of the tool on the operator's own line, and the answer
+#: the tool wanted was never written into it.
 UNANSWERED_QUESTION = (
-    "the question had no answer - a command of the shell is given no input; "
-    "give the answer in the line itself (for apt, -y)"
+    "the question had no answer - the command stopped on it; a line typed "
+    "while a command waits is handed to it (for apt, -y still works)"
 )
 
 #: The kinds of the lines of the transcript.
 LINE_COMMAND = "command"
 LINE_OUTPUT = "output"
+
+#: The line the operator gave to a command that was waiting for an answer.
+#: It is neither a command of the shell nor the output of one: nothing of the
+#: tool echoes it -- the input of a command is a pipe, and a pipe does not
+#: echo -- so the transcript is the only place the answer is seen.
+LINE_ANSWER = "answer"
+
 LINE_NOTE = "note"
 
 
@@ -143,8 +158,26 @@ class ShellState:
         #: than :data:`core.shell.question.LINES_READ_BACK` of them.  A
         #: command that asks a question asks it at its end -- and the
         #: question is what the transcript explains when the command stops
-        #: on it, because a command of the shell is given no input.
+        #: on a question the pipe never answered.
         self._tail: List[str] = []
+
+        #: The line the command is writing and has not ended yet.  A tool
+        #: that waits for an answer writes its question and stops on it,
+        #: without a line break: the question that waits is **this** line,
+        #: and never one of the lines behind it, which are what the tool
+        #: wrote after the answer it did not get.
+        self._open_line: str = ""
+
+        #: Whether the operator answered since the command last said
+        #: anything.  The question stays on the screen until the tool writes
+        #: past it, and the next line must not be read as an answer to it
+        #: twice.
+        self._answered: bool = False
+
+        #: Whether anything at all was answered for the command that runs.
+        #: A command that was answered did not stop on a question nobody
+        #: answered, whatever it wrote after the answer.
+        self._answered_any: bool = False
 
         #: Whether the thing that draws the transcript should go to its
         #: end.  The shell asks for it when the operator enters the mode
@@ -194,6 +227,9 @@ class ShellState:
             self.problem = ""
             self.lines_left_out = 0
             self._tail = []
+            self._open_line = ""
+            self._answered = False
+            self._answered_any = False
             # The window follows the output of the command that was just
             # given: the operator asked for it, and the answer is at the
             # end of the transcript.
@@ -217,9 +253,86 @@ class ShellState:
                 )
                 return
             self.lines.append(ShellLine(LINE_OUTPUT, text))
+            # The line break ended the line that was open, and a command that
+            # wrote a line is not a command waiting on the one before it.
+            self._open_line = ""
+            self._answered = False
             if text.strip():
                 self._tail.append(text)
                 del self._tail[:-LINES_READ_BACK]
+
+    def open_line(self, text: str) -> None:
+        """The line the command is writing, and has not ended yet.
+
+        A tool that waits for an answer writes its question and stops on it:
+        the question arrives without a line break, and it is what the
+        transcript reads to know that a line given now is an **answer** and
+        not a command (:attr:`awaiting_answer`).
+
+        Args:
+            text: The line as far as the command has written it, and an
+                empty string when nothing of it is open.
+        """
+        with self._lock:
+            if text == self._open_line:
+                return
+            self._open_line = text
+            # The command said something new: whatever it says now is not
+            # answered yet, however the last question ended.
+            self._answered = False
+
+    @property
+    def pending(self) -> str:
+        """The line the command is writing and has not ended, for the view.
+
+        A question that waits is on this line, and a pane that drew only the
+        lines that are ended would show the operator nothing at the moment
+        the command stopped to ask him something.
+
+        Returns:
+            The open line, and an empty string when nothing is open.
+        """
+        with self._lock:
+            return self._open_line
+
+    @property
+    def awaiting_answer(self) -> bool:
+        """Whether the command that runs waits for an answer right now.
+
+        It does when a command runs, when nothing was answered since the
+        command last wrote, and when the line it has not ended is a question
+        (:func:`core.shell.question.is_question`).  The lines that are
+        *ended* are not read here: a tool that asks leaves its question
+        open, and the ended lines of a command that was answered carry the
+        question it was answered for.
+
+        Returns:
+            True when a line given now is an answer to the command.
+        """
+        with self._lock:
+            return (
+                self.running
+                and not self._answered
+                and is_question(self._open_line)
+            )
+
+    def answered(self, text: str) -> None:
+        """The answer the operator gave to the command that runs.
+
+        The answer goes into the transcript where it was given: nothing of
+        the tool echoes it -- its input is a pipe, and a pipe does not echo
+        -- so a transcript that did not write it would leave the operator
+        with a conversation only one side of which can be seen.
+
+        Args:
+            text: The line the operator gave.
+        """
+        with self._lock:
+            self.lines.append(ShellLine(LINE_ANSWER, text))
+            self._answered = True
+            self._answered_any = True
+            self._open_line = ""
+            self._follow_end = True
 
     def end(
         self,
@@ -262,12 +375,16 @@ class ShellState:
                     ShellLine(LINE_NOTE, f"exit {exit_code} · {_duration(duration_ms)}")
                 )
                 # A command that stopped on a question is the one failure a
-                # line of the output does not explain: the shell gave it no
-                # input, so the question was never answered, and the tool
-                # wrote the "no" of its own.  The transcript says so.
-                if asked_in(self._tail):
+                # line of the output does not explain: the tool asked, read
+                # nothing, and wrote the "no" of its own.  The transcript says
+                # so -- unless the operator answered it, in which case the
+                # question in the output is the one he answered.
+                if not self._answered_any and asked_in(self._tail):
                     self.lines.append(ShellLine(LINE_NOTE, UNANSWERED_QUESTION))
             self._tail = []
+            self._open_line = ""
+            self._answered = False
+            self._answered_any = False
             if moved:
                 self.lines.append(ShellLine(LINE_NOTE, f"now in {self.cwd}"))
 
@@ -280,6 +397,9 @@ class ShellState:
         with self._lock:
             self.running = False
             self.problem = message
+            self._open_line = ""
+            self._answered = False
+            self._answered_any = False
             self.lines.append(ShellLine(LINE_NOTE, message))
 
     def clear(self) -> None:
@@ -289,6 +409,9 @@ class ShellState:
             self.lines_left_out = 0
             self.problem = ""
             self._tail = []
+            self._open_line = ""
+            self._answered = False
+            self._answered_any = False
             self._follow_end = True
 
     # ------------------------------------------------------------------
@@ -474,6 +597,7 @@ def _duration(milliseconds: float) -> str:
 __all__ = [
     "ENTER_WORD",
     "EXIT_WORD",
+    "LINE_ANSWER",
     "LINE_COMMAND",
     "LINE_NOTE",
     "LINE_OUTPUT",

@@ -106,11 +106,11 @@ is stopped until it is answered.
 | :--- | :--- |
 | **the output** | arrives while the command runs, in the order the command wrote it — the error stream and the output are one stream here, so a line of `stderr` stands where it was written |
 | **the exit code** | a command that ended well says nothing; a command that did not says `exit 7 · 1.2 s` under its output |
-| **a question nobody answered** | a command that stopped on `Do you want to continue? [Y/n]` is explained: a command of the shell is given no input, so the question was never answered (see §6) |
+| **the answer of a command** | a command that stopped on `Do you want to continue? [Y/n]` is **waiting for a line**: the question stays on the screen, the line the operator types is written into the command, and the transcript shows it (`› y`). Nothing is added to it — an empty line is the line break he gave, and the default of the tool is the tool's own rule (see §6) |
 | **the working directory** | **kept**: the first command runs in the directory the console was started in, and `cd /tmp` on one line is in force on the next one — the transcript says `now in /tmp` |
 | **the environment** | **not kept**: an `export` on one line is gone on the next one; `VAR=value command` works |
 | **the interrupt** | `Ctrl+C` stops the command that runs, and everything it started |
-| **one at a time** | a line given while a command runs is refused, and the transcript says why |
+| **one at a time** | a line given while a command runs is refused, and the transcript says why — unless the command asked a question and is waiting for the answer (§6) |
 | **the history** | `Up` / `Down` walk the commands of the shell, and not the requests of the console |
 
 ## 5. `sudo`, through polkit
@@ -154,26 +154,43 @@ wrong in a way the operator could not see coming.
 
 ## 6. What is not supported
 
-* **A command that wants input.**  The command is started with its input
-  closed: the terminal belongs to the console, and a command that read from it
-  would eat the keys meant for the console and leave the screen in a state the
-  console did not draw.  `sudo`, `ssh`, `passwd`, a `python` that waits for its
-  input and an editor all end at once with an error, and the transcript shows
-  the error.  A command that stopped on a **question** — `apt` asking `Do you
-  want to continue? [Y/n]` — is the case worth the words, because the prompt,
-  the `Abort.` of the tool and the exit code all look like a refusal of the
-  operator's own line.  The transcript says what happened instead:
+* **A command that wants input.**  The input of a command is a **pipe**, and
+  not the terminal: the terminal belongs to the console, and a command that
+  read from it would eat the keys meant for the console and leave the screen
+  in a state the console did not draw.  A command that asks a **question** is
+  answered — `apt` asking `Do you want to continue? [Y/n]` stops on its
+  question, the question stays on the screen, and the line typed while it
+  waits is written into the pipe:
+
+  ```
+  Do you want to continue? [Y/n] › y
+  Removing jq ...
+  ```
+
+  The reading is narrow on purpose: the question is looked for in the one line
+  the command has **not ended** (`[Y/n]`, `(yes/no)`, a `?` that follows the
+  verb of a prompt), because a tool that waits writes its question and stops
+  on it.  Nothing is added to the answer: an empty line is an empty line, and
+  what the tool makes of it is the tool's rule, not the shell's.  A command
+  that asked nothing is given nothing — the line is refused as it always was,
+  and `Ctrl+C` is the way to stop it.
+
+  What the pipe still cannot do is the **terminal itself**: `ssh` and `passwd`
+  read the password from `/dev/tty`, an editor and a full-screen viewer draw
+  on the terminal, a `sudo` that would ask asks through polkit's agent.  A
+  command that closed its own input reads the end of the file at once, and the
+  transcript says why it stopped:
 
   ```
   Do you want to continue? [Y/n] Abort.
   exit 1 · 96 ms
-  the question had no answer - a command of the shell is given no input; give
-  the answer in the line itself (for apt, -y)
+  the question had no answer - the command stopped on it; a line typed while a
+  command waits is handed to it (for apt, -y still works)
   ```
 
-  The answer is given **in the line** — `sudo apt remove -y jq` — and not to
-  the question: the mode has no way to hand a keystroke to a command, and the
-  privilege route runs one program with the arguments it was written with.
+  The answer in the line — `sudo apt remove -y jq` — is still the shorter way
+  when the line is written after the fact, and it is the only way for a
+  command that is not the operator's to answer.
 * **A full-screen program.**  `vim`, `top` and `less` draw on the terminal
   itself, and the console is drawing on it: the picture of the console and the
   picture of the program end up on top of each other.  Use the console's own
@@ -192,7 +209,7 @@ wrong in a way the operator could not see coming.
 
 | the key | what it does in the mode |
 | :--- | :--- |
-| `Enter` | run the line |
+| `Enter` | run the line; while a command waits for an answer, hand the line to it |
 | `Backspace`, `Delete`, `Left`, `Right`, `Home`, `End` | edit the line, as in the command bar |
 | `Up`, `Down` | walk the commands of the shell |
 | `PgUp`, `PgDn` | walk the transcript |
@@ -209,10 +226,10 @@ wrong in a way the operator could not see coming.
 | the file | what it is |
 | :--- | :--- |
 | `core/shell/state.py` | `ShellState` — the transcript, the line, the history, the directory, and the one thing the shell asks of whatever draws it: *follow the end of the transcript*.  It is **the shell's own** state, and not the state of the console. |
-| `core/shell/runner.py` | `ShellRunner` — one command at a time, on a thread, streamed line by line; the working directory is read back from the shell, `Ctrl+C` reaches the group of the process. |
+| `core/shell/runner.py` | `ShellRunner` — one command at a time, on a thread, streamed line by line; the working directory is read back from the shell, `Ctrl+C` reaches the group of the process, and the **pipe** of the command is where the operator's answer is written. |
 | `core/shell/mode.py` | `ShellMode` — the switch, the keys, and the line that becomes a command. |
 | `core/shell/privilege.py` | `plan_command` — the line that begins with `sudo`: what polkit will run, as whom, and the reason a line is refused.  It is not the toolkit's `privilege.py`, and it imports nothing of it. |
-| `core/shell/question.py` | `asked_in`, `is_question` — the question a command asked on the input it was not given, read from the last lines it wrote.  It is what the transcript explains a command that stopped on a prompt with. |
+| `core/shell/question.py` | `asked_in`, `is_question` — the question a command asked on its input.  The **open** line is the question the command waits on and the answer is written into; the last **ended** lines are what the transcript explains a command that stopped on a question nobody answered with. |
 | `core/shell/__init__.py` | the library's interface — what an application imports. |
 | `components/tui/shell_transcript.py` | `ShellTranscriptView` — the pane in the place of the document, and the window over the transcript: the wrapping, the offset and the page of the page keys. |
 | `components/tui/shell_input.py` | `ShellInputView` — the line in the place of the command bar, and the sign of the word. |

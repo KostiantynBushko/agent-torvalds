@@ -15,6 +15,7 @@ from ..question import LINES_READ_BACK
 from ..state import (
     ENTER_WORD,
     EXIT_WORD,
+    LINE_ANSWER,
     LINE_COMMAND,
     LINE_NOTE,
     LINE_OUTPUT,
@@ -440,3 +441,94 @@ def test_a_line_of_spaces_is_not_remembered():
 )
 def test_a_duration_is_written_the_way_the_transcript_writes_it(milliseconds, expected):
     assert _duration(milliseconds) == expected
+
+
+# ---------------------------------------------------------------------------
+# The question that waits, and the answer
+# ---------------------------------------------------------------------------
+
+#: What a tool writes when it stops on a question: it asks, and it waits.
+WAITING = "Do you want to continue? [Y/n] "
+
+
+def test_nothing_is_waited_on_while_no_command_runs():
+    """No command, no question: a line given now is a command."""
+    state = ShellState()
+
+    state.open_line(WAITING)
+
+    assert state.awaiting_answer is False
+
+
+def test_the_line_the_command_has_not_ended_is_the_question_it_waits_on():
+    state = ShellState()
+    state.begin("sudo apt remove jq")
+
+    state.open_line(WAITING)
+
+    assert state.pending == WAITING, "the question is not there for the view to draw"
+    assert state.awaiting_answer is True
+
+
+def test_a_question_that_was_ended_is_not_a_question_that_waits():
+    """The ended lines of an answered command carry the question it answered."""
+    state = ShellState()
+    state.begin("sudo apt remove jq")
+
+    state.output("Do you want to continue? [Y/n] Abort.")
+
+    assert state.awaiting_answer is False, (
+        "a question the command wrote past was taken for one it waits on"
+    )
+
+
+def test_the_answer_is_written_where_it_was_given():
+    state = ShellState()
+    state.begin("sudo apt remove jq")
+    state.open_line(WAITING)
+
+    state.answered("y")
+
+    assert (state.lines[-1].kind, state.lines[-1].text) == (LINE_ANSWER, "y")
+    assert state.awaiting_answer is False, "the same question was answered twice"
+    assert state.pending == ""
+
+
+def test_a_question_asked_again_after_an_answer_is_waited_on():
+    state = ShellState()
+    state.begin("rm -i one two")
+    state.open_line("rm: remove regular file 'one'? ")
+    state.answered("y")
+    state.output("rm: remove regular file 'one'? y")
+
+    state.open_line("rm: remove regular file 'two'? ")
+
+    assert state.awaiting_answer is True, "the second question was not seen"
+
+
+def test_a_command_that_was_answered_is_not_explained_as_unanswered():
+    """The pipe carried an answer: the question in the output is the answered one."""
+    state = ShellState()
+    state.begin("sudo apt remove jq")
+    state.open_line(WAITING)
+    state.answered("y")
+
+    state.output("Do you want to continue? [Y/n] ")
+    state.output("Removing jq ...")
+    state.end(1)
+
+    assert all(
+        line.text != UNANSWERED_QUESTION for line in state.lines
+    ), "a command that was answered was explained as one that was not"
+
+
+def test_the_answer_of_one_command_is_forgotten_with_it():
+    state = ShellState()
+    state.begin("apt remove jq")
+    state.open_line(WAITING)
+    state.answered("y")
+    state.end(0)
+    state.begin("apt remove nano")
+
+    assert state.awaiting_answer is False, "the answer of the last command was kept"
+    assert state.pending == ""

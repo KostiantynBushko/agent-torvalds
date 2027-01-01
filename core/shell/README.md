@@ -49,18 +49,21 @@ shell.insert_text("a paste")    # a paste is text, and not a key
   again, and the operator would watch a frozen screen.
 * **One command at a time.**  A second line given while the first one runs is
   refused, and the transcript says why.  A refused line stays in the bar: it
-  can be run with one key when the command is over.
+  can be run with one key when the command is over.  The one exception is the
+  command that asked a question and stopped: it is waiting for a line, and the
+  line is written into it (see below).
 * **The directory is kept, the environment is not.**  A `cd` on one line is in
   force on the next one; an `export` is gone.
 * **The word is the whole line.**  `\exit` alone gives the console back;
   `echo '\exit'` is a line the shell **runs**.
-* **The terminal is not the command's.**  The command is started with its
-  input closed: a command that read from the terminal would take the keys the
-  console is waiting for, and a command that wants input (`ssh`, an editor, a
-  `sudo` that would ask for a password) is not supported here.  A command
-  that stopped on a question — `Do you want to continue? [Y/n]` — is
-  explained by the transcript, because a prompt and an exit code read like a
-  refusal of the operator's own line (see below).
+* **The terminal is not the command's; the input is the operator's.**  The
+  command is started with a **pipe** on its input: a command that read from
+  the terminal would take the keys the console is waiting for.  A command that
+  asks something — `Do you want to continue? [Y/n]` — stops on its question,
+  and the line the operator types while it waits is written into the pipe.  A
+  program that wants the **terminal itself** — an editor, a password prompt, a
+  full-screen viewer — is not supported here, and the pane says so (see
+  below).
 * **A `sudo` line goes through polkit.**  It is one program and its
   arguments, authorised by the polkit authority and run by `pkexec` as its
   target user; a line that needs a shell to read it is refused, with the
@@ -130,34 +133,55 @@ The error stream is handed to the same pipe as the output, so a line of
 end.  What is lost is which of the two wrote the line; what is kept is the
 order, and the order is what the operator reads.
 
-## The question a command asks
+## The question a command asks, and the answer it is given
 
-A command of the shell is given **no input**, so a command that asks something
-reads the end of the file at once and stops.  What the operator is left with is
-a prompt, the `Abort.` of the tool and an exit code, and none of the three says
-the one thing that happened: the shell never gives a command any input, so the
-question was never answered.
+A command of the shell reads a **pipe**, and the operator writes into it.  A
+tool that asks something — `apt`, `rm -i`, `ssh` — writes its question and
+stops on it **without a line break**, and the line it did not end is the one
+the shell watches:
 
-`core/shell/question.py` reads the last lines a command wrote for the shapes a
-shell's tools use — `[Y/n]`, `(yes/no)`, `[y/N]`, a `?` that follows the verb of
-a prompt (`remove …?`, `Are you sure …?`) — and the transcript says the rest:
+```
+sudo apt remove jq
+Do you want to continue? [Y/n] › y
+Removing jq ...
+· the question had no answer - ...          ← only when nothing answered it
+```
+
+**The question that waits is the open line, and not the tail.**  The reading
+is `core/shell/question.py` — `[Y/n]`, `(yes/no)`, `[y/N]`, a `?` that follows
+the verb of a prompt (`remove …?`, `Are you sure …?`) — and it is applied to
+the one line the command has not ended
+(`ShellState.awaiting_answer`).  The lines that *are* ended are what the tool
+wrote after the answer it did not get: reading those for a question would take
+the question of a command that was answered for one that is still waiting.
+
+**Nothing is added to the answer.**  The shell does not take the default of a
+prompt, does not append a yes and does not answer a question the tool did not
+ask.  An empty line is handed over as an empty line — the line break the
+operator gave — and what the tool makes of it is the tool's own rule.  The
+answer goes into the transcript (`› y`), because a pipe does not echo and it is
+the only place it can be seen.
+
+**A command that closed its input** reads the end of the file and stops, and
+the transcript says so, because a prompt and the `Abort.` of the tool read like
+the judgement of the tool on the operator's line:
 
 ```
 Continue? [Y/n] Abort.
 exit 1 · 96 ms
-the question had no answer - a command of the shell is given no input; give
-the answer in the line itself (for apt, -y)
+· the question had no answer - the command stopped on it; a line typed while
+  a command waits is handed to it (for apt, -y still works)
 ```
 
-The window of the reading is three lines, and not the whole output: a tool
+The window of that reading is three lines, and not the whole output: a tool
 writes its question at the end, and what follows it is the answer it did not
-get.  A question that is further back is a question the transcript stays
-silent about, which is where it started; a false one would put a line of the
-shell under a command that failed for another reason.
+get.  The note is not written when the operator answered — the question in the
+output is then the one he answered.
 
-An answer is given **in the line**, and not to the question: `sudo apt remove
--y jq` is one program and its arguments, and the privilege route runs it as it
-was written.
+**The terminal is still not the command's.**  `ssh` asks for a password on
+`/dev/tty` and not on its input, an editor wants the whole screen, and a
+`sudo` that needs a password asks through polkit's agent: those are not
+answered by a line, and the pane says so before the operator finds it out.
 
 ## The directory and the code, without a shell that lives between the lines
 

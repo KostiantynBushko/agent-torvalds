@@ -38,7 +38,7 @@ from rich.text import Text
 
 from components.tui.hotkeys import FOCUS_GAP, FOCUS_MARKER
 from components.tui.pane_scroll import PaneScroll
-from core.shell import LINE_COMMAND, LINE_OUTPUT, ShellState
+from core.shell import LINE_ANSWER, LINE_COMMAND, LINE_OUTPUT, ShellState
 
 #: The cells the panel of the pane spends on its border and on its
 #: padding: two for the border, two for the padding.  What is left is
@@ -54,6 +54,12 @@ SCROLL_PAGE = 6
 COMMAND_PREFIX = "❯ "
 NOTE_PREFIX = "· "
 
+#: The mark in front of the answer the operator gave to a command that was
+#: waiting for one.  It is neither a command of the shell nor the output of
+#: one: the tool wrote the question, the operator wrote the answer, and the
+#: pipe that carried it echoed nothing.
+ANSWER_PREFIX = "› "
+
 #: The title of the pane.
 TITLE = "🐚 shell"
 
@@ -66,8 +72,13 @@ the model, no tool call, no tokens.
 word (echo '\\exit') is a line the shell runs.
 
 The output arrives while the command runs, and the working directory is
-kept.  Ctrl+C stops the command that runs.  A command that wants input -
-sudo, ssh, an editor - is not supported here: the terminal belongs to the
+kept.  Ctrl+C stops the command that runs.  A command that asks a question -
+apt asking \"Do you want to continue? [Y/n]\" - is answered by typing the
+answer while it waits: the question stays on the screen, and the line goes
+to the command and not to the shell.
+
+A program that wants the terminal itself - an editor, a password, a
+full-screen viewer - is not supported here: the terminal belongs to the
 console.
 
 The shell's own exit ends the line and not the mode: the way out is the
@@ -75,6 +86,7 @@ word above."""
 
 #: The colours of the lines, in the ANSI form the pane draws.
 COMMAND_STYLE = "1;32"
+ANSWER_STYLE = "1;36"
 NOTE_STYLE = "2;33"
 WELCOME_STYLE = "2"
 
@@ -200,11 +212,25 @@ class ShellTranscriptView:
                 # The output is drawn as it came: a command that drew a
                 # table is a command whose table the operator reads.
                 lines.extend(self._wrapped_one(line.text, content_width, ""))
+            elif line.kind == LINE_ANSWER:
+                # The answer is the operator's, and the tool echoed nothing:
+                # the pane is the only place it is seen.
+                lines.extend(self._wrapped_one(ANSWER_PREFIX + line.text,
+                                               content_width,
+                                               ANSWER_STYLE,
+                                               hanging=len(ANSWER_PREFIX)))
             else:
                 lines.extend(self._wrapped_one(NOTE_PREFIX + line.text,
                                               content_width,
                                               NOTE_STYLE,
                                               hanging=len(NOTE_PREFIX)))
+
+        # The line the command is writing and has not ended.  A tool that
+        # asks a question stops **on** it, and a pane that drew only the
+        # lines that are ended would say nothing at the moment the command
+        # stopped to ask something.
+        if shell.pending:
+            lines.extend(self._wrapped_one(shell.pending, content_width, ""))
         return lines
 
     def _wrapped_one(
@@ -287,7 +313,9 @@ class ShellTranscriptView:
         parts: List[str] = []
         if shell.cwd:
             parts.append(shell.cwd)
-        if shell.running:
+        if shell.awaiting_answer:
+            parts.append("waiting for an answer — the line is handed to the command")
+        elif shell.running:
             parts.append("running — Ctrl+C stops the command")
         where = scroll.subtitle()
         if where:
@@ -298,6 +326,8 @@ class ShellTranscriptView:
 
 
 __all__ = [
+    "ANSWER_PREFIX",
+    "ANSWER_STYLE",
     "COMMAND_PREFIX",
     "NOTE_PREFIX",
     "PANEL_OVERHEAD",

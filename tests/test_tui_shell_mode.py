@@ -57,7 +57,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from components.tui.input_reader import PastedText  # noqa: E402
-from components.tui.shell_input import EXIT_SIGN, SHELL_PROMPT  # noqa: E402
+from components.tui.shell_input import (  # noqa: E402
+    ANSWER_INVITATION,
+    EXIT_SIGN,
+    SHELL_PROMPT,
+)
 from components.tui.state_bridge import TuiState  # noqa: E402
 from components.tui.tui_app import TuiApp  # noqa: E402
 from core.shell import ENTER_WORD, EXIT_WORD, LINE_OUTPUT  # noqa: E402
@@ -422,6 +426,27 @@ class TestTheViews(unittest.TestCase):
             screen,
             "a line of the output is wider than the screen: the pane does "
             "not wrap it, and the scroll counts lines the operator cannot see",
+        )
+
+    def test_the_question_a_command_waits_on_is_on_the_screen(self):
+        """A tool asks and stops on the line it has not ended: it is drawn."""
+        app = an_app()
+        app.shell_mode.enter()
+        app.shell_mode.state.begin("sudo apt remove jq")
+        app.shell_mode.state.open_line("Do you want to continue? [Y/n] ")
+
+        screen = screen_of(app)
+
+        self.assertIn(
+            "Do you want to continue? [Y/n]",
+            screen,
+            "the question the command stopped on is not on the screen: the "
+            "operator is asked and cannot see it",
+        )
+        self.assertIn(
+            ANSWER_INVITATION,
+            screen,
+            "the line does not say that Enter hands the line to the command",
         )
 
     def test_the_welcome_says_what_the_mode_is(self):

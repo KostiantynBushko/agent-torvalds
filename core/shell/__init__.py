@@ -37,7 +37,9 @@ The rules the module keeps are the ones of a shell the operator owns:
   when the command was over would be ``execute_shell_command`` again, and
   the operator would watch a frozen screen.
 * **One command at a time.**  A second line given while the first one runs
-  is refused, and the transcript says why.
+  is refused, and the transcript says why -- except the answer of a command
+  that asked a question and stopped: the command reads a pipe, and the line
+  typed while it waits is written into it.
 * **The directory is kept, the environment is not.**  A ``cd`` on one line
   is in force on the next one; an ``export`` is not.
 * **The word is the whole line.**  ``\\exit`` alone leaves the shell;
@@ -84,6 +86,7 @@ from .runner import (
 from .state import (
     ENTER_WORD,
     EXIT_WORD,
+    LINE_ANSWER,
     LINE_COMMAND,
     LINE_NOTE,
     LINE_OUTPUT,
@@ -103,6 +106,7 @@ __all__ = [
     "PrivilegePlan",
     "SUDO_WORD",
     "EXIT_WORD",
+    "LINE_ANSWER",
     "LINE_COMMAND",
     "LINE_NOTE",
     "LINE_OUTPUT",

@@ -33,12 +33,26 @@ in the transcript, and the note of a question nobody answered had nothing to
 hang on.  A line that needs root is not affected -- the runner waits for
 ``pkexec`` itself, and the code is its own.
 
-**The terminal is not the shell's.**  The command is started with its
-input closed -- the console is drawing on the terminal, and a command
-that read from it would read the keys the operator meant for the
-console, and would leave the screen in a state the console did not
-draw.  A command that wants its input is therefore not supported here,
-and the pane of the mode says so before the operator finds it out.
+**The terminal is not the shell's; the input is the operator's.**  The
+command is started with a **pipe** on its input and not with the terminal:
+the console is drawing on the terminal, and a command that read from it
+would take the keys the operator meant for the console, and would leave the
+screen in a state the console did not draw.  What the pipe carries is the
+line the operator gives while the command waits -- a command that stops on
+a question (``Do you want to continue? [Y/n]``) is answered, and not given
+the end of the file (:meth:`ShellRunner.answer`).  A command is handed one
+line at a time, and the pipe is closed the moment the command closes its
+own output, so a program that waits on an input nobody will write is not
+left waiting for it.
+
+**A question that waits is a line that is not ended.**  A tool writes its
+question and stops on it: the question arrives without a line break, and it
+is the only line of the output that can still be open when the command is
+waiting.  So the open line is handed over as it grows
+(:data:`PartialHandler`), and the mode reads the question there -- the lines
+that *are* ended are the ones the tool wrote after the answer it did not
+get, and reading those for a question would take a question that was
+answered for one that was not.
 
 **The two streams of a command are one stream here.**  The error stream
 is handed to the same pipe as the output, so a line of ``stderr`` stands
@@ -98,6 +112,12 @@ KILL_GRACE = 1.0
 
 #: What a command was handed: a line of its output, as it arrives.
 OutputHandler = Callable[[str], None]
+
+#: What a command is writing and has not ended yet: the open line, as it
+#: grows.  A tool that waits for an answer writes its question and stops on
+#: it, without a line break, so the question that waits is the line that is
+#: not ended yet.
+PartialHandler = Callable[[str], None]
 
 #: What the runner hands back when a command is over: the exit code, the
 #: directory the shell stands in, what the command took, and whether the
@@ -168,6 +188,7 @@ class ShellRunner:
         on_line: OutputHandler,
         on_done: DoneHandler,
         argv: Optional[Sequence[str]] = None,
+        on_partial: Optional[PartialHandler] = None,
     ) -> bool:
         """Run one line of the shell, and hand back everything it prints.
 
@@ -189,6 +210,11 @@ class ShellRunner:
                 line and the process to report the directory or to answer
                 with a record separator -- so the directory comes back
                 empty, and the shell keeps the one it had.
+            on_partial: What to call with the line the command is writing
+                and has not ended yet, every time it grows.  A command that
+                waits for an answer is the one that writes its question and
+                stops on it, so the question is read from here and not from
+                the lines that are ended -- see :data:`PartialHandler`.
 
         Returns:
             True when the command was started, and False when it could
@@ -206,7 +232,10 @@ class ShellRunner:
             process = subprocess.Popen(
                 start,
                 cwd=cwd or None,
-                stdin=subprocess.DEVNULL,
+                # The pipe the operator answers on.  It is not the terminal:
+                # the terminal is the console's, and a command that read from
+                # it would take the keys meant for the console.
+                stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
@@ -222,11 +251,44 @@ class ShellRunner:
         started = time.monotonic()
         self._thread = threading.Thread(
             target=self._read,
-            args=(process, started, on_line, on_done, argv is None),
+            args=(process, started, on_line, on_done, argv is None, on_partial),
             name="shell-mode-runner",
             daemon=True,
         )
         self._thread.start()
+        return True
+
+    def answer(self, text: str) -> bool:
+        """Hand a line to the command that runs, as the answer to its question.
+
+        The line is written to the pipe the command reads: it is the
+        **operator's** line, and the shell gives it no meaning of its own --
+        no default is filled in, nothing is appended to the answer, and a
+        command that asks twice is answered twice.
+
+        Args:
+            text: The line the operator gave, without its line break.
+
+        Returns:
+            True when the line reached the command, and False when no
+            command runs, or when it closed its input and nothing will
+            read the line.
+        """
+        with self._lock:
+            process = self._process
+
+        if process is None or process.poll() is not None:
+            return False
+        stream = process.stdin
+        if stream is None:  # pragma: no cover - the pipe is the runner's
+            return False
+
+        try:
+            stream.write((text.rstrip("\n") + "\n").encode("utf-8", "replace"))
+            stream.flush()
+        except (OSError, ValueError) as error:
+            logger.warning("The answer did not reach the command: %s", error)
+            return False
         return True
 
     def interrupt(self) -> bool:
@@ -267,6 +329,8 @@ class ShellRunner:
                 os.killpg(os.getpgid(process.pid), signal.SIGTERM)
             except (ProcessLookupError, PermissionError):  # pragma: no cover - a race
                 pass
+        if process is not None:
+            self._close_the_input(process)
 
     # ------------------------------------------------------------------
     # The reading
@@ -279,6 +343,7 @@ class ShellRunner:
         on_line: OutputHandler,
         on_done: DoneHandler,
         report: bool = True,
+        on_partial: Optional[PartialHandler] = None,
     ) -> None:
         """Read the command until it is over, and report what it said.
 
@@ -298,6 +363,9 @@ class ShellRunner:
                 process, and closes the output with the directory it ended
                 in.  An escalated line has no shell of ours in it: its
                 output is read as it is, and no byte of it is a report.
+            on_partial: What to call with the line that is not ended yet,
+                every time it grows -- and with an empty string when it is
+                ended, or when the shell begins its report.
         """
         #: The line that was read, and not ended yet.
         partial = ""
@@ -330,6 +398,8 @@ class ShellRunner:
                 text = chunk.decode("utf-8", errors="replace")
                 if not report:
                     feed(text)
+                    if on_partial is not None:
+                        on_partial(partial)
                     continue
                 position = 0
                 while True:
@@ -353,11 +423,19 @@ class ShellRunner:
                             on_line(partial)
                             partial = ""
                         in_report = True
+                if on_partial is not None:
+                    on_partial(partial)
         except (OSError, ValueError) as error:  # pragma: no cover - a closed pipe
             logger.warning("The output of the command was not read: %s", error)
         finally:
             if process.stdout is not None:
                 process.stdout.close()
+
+        # The command closed its output, so nothing of it will read a line
+        # ever again: the pipe is closed before the process is waited for, so
+        # a program that waits on an input that will never come is given the
+        # end of the file instead of being left waiting on a pipe of ours.
+        self._close_the_input(process)
 
         exit_code = process.wait()
 
@@ -373,6 +451,10 @@ class ShellRunner:
             # output, or the shell is not the shell that was asked for.
             # What was read is the output it managed to print.
             on_line(partial)
+        if on_partial is not None:
+            # Nothing is open any more: no line of this command is waiting
+            # for an answer.
+            on_partial("")
 
         on_done(
             exit_code,
@@ -380,6 +462,25 @@ class ShellRunner:
             (time.monotonic() - started) * 1000.0,
             interrupted,
         )
+
+    @staticmethod
+    def _close_the_input(process: subprocess.Popen) -> None:
+        """Close the pipe the command was given, and let it go.
+
+        A command that ended leaves the pipe broken, and a command that is
+        killed leaves it open: either way nothing reads it again, and a pipe
+        of ours that stayed open would outlive the command it was made for.
+
+        Args:
+            process: The command whose input is closed.
+        """
+        stream = process.stdin
+        if stream is None:  # pragma: no cover - the pipe is the runner's
+            return
+        try:
+            stream.close()
+        except (OSError, ValueError):  # pragma: no cover - it is gone already
+            pass
 
     @staticmethod
     def _kill_the_group(process: subprocess.Popen) -> None:
@@ -431,6 +532,7 @@ def _group_alive(group: int) -> bool:
 
 __all__ = [
     "DEFAULT_SHELL",
+    "PartialHandler",
     "READ_SIZE",
     "SENTINEL",
     "ShellRunner",

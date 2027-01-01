@@ -47,6 +47,10 @@ SHELL_PROMPT = "$ "
 RUN_INVITATION = "[Enter to run]"
 STOP_INVITATION = "[Ctrl+C to stop]"
 
+#: The invitation while the command that runs waits for an answer.  The line
+#: is the answer: the tool asked, and Enter hands the line to it.
+ANSWER_INVITATION = "[Enter answers the command]"
+
 #: The share of the width of the panel that the line takes.  The rest of
 #: it belongs to the invitation, the way the command bar of the console
 #: divides itself.
@@ -121,6 +125,7 @@ class ShellInputView:
         shell: ShellState,
         width: Optional[int] = None,
         running: bool = False,
+        awaiting: bool = False,
     ) -> Panel:
         """Render the panel of the line.
 
@@ -131,6 +136,10 @@ class ShellInputView:
                 is wrapped.
             running: Whether a command runs right now.  The invitation of
                 the panel says what the next key does.
+            awaiting: Whether the command that runs waits for an answer.
+                The line is the answer then, and the invitation says so --
+                the operator must not find out by the line disappearing
+                into a tool he did not see ask.
 
         Returns:
             The panel to put in the place of the command bar.
@@ -154,10 +163,13 @@ class ShellInputView:
             shell.input_buffer, shell.cursor_pos, width, MAX_INPUT_LINES
         )
         last_row = max(0, len(lines) - 1)
-        invitation = Text.from_markup(
-            "\n" * last_row
-            + f"[dim]{STOP_INVITATION if running else RUN_INVITATION}[/dim]"
-        )
+        if awaiting:
+            sign = ANSWER_INVITATION
+        elif running:
+            sign = STOP_INVITATION
+        else:
+            sign = RUN_INVITATION
+        invitation = Text.from_markup("\n" * last_row + f"[dim]{sign}[/dim]")
         table.add_row(text, invitation)
 
         return Panel(
@@ -170,6 +182,7 @@ class ShellInputView:
 
 
 __all__ = [
+    "ANSWER_INVITATION",
     "EXIT_SIGN",
     "RUN_INVITATION",
     "SHELL_PROMPT",

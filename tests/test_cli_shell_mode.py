@@ -19,6 +19,7 @@ import signal
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import MagicMock  # noqa: F401
 
 from rich.console import Console
 
@@ -31,7 +32,13 @@ from components.cli_shell_mode import (  # noqa: E402
     SHELL_PROMPT,
     CliShellMode,
 )
-from core.shell import ENTER_WORD, EXIT_WORD, LINE_OUTPUT  # noqa: E402
+from core.shell import (  # noqa: E402
+    ENTER_WORD,
+    EXIT_WORD,
+    LINE_ANSWER,
+    LINE_OUTPUT,
+)
+from components.cli_shell_mode import ANSWER_PREFIX  # noqa: E402
 
 #: The width of the console the transcript is printed to.
 WIDTH = 100
@@ -328,6 +335,111 @@ class TestTheInterrupt(unittest.TestCase):
             "the command kept running after the interrupt",
         )
         self.assertIn("stopped", stream.getvalue())
+
+
+# ---------------------------------------------------------------------------
+# The answer of a command that waits
+# ---------------------------------------------------------------------------
+
+
+#: A command that asks a question, reads the answer and prints what it read.
+ASKING = (
+    "printf 'Continue? [Y/n] '; read -r answer; printf 'answer=%s\\n' \"$answer\""
+)
+
+
+def wait_for_the_question(shell: CliShellMode, patience: float = 15.0) -> None:
+    """Wait for the command that runs to stop on the question it asked."""
+    import time
+
+    end = time.monotonic() + patience
+    while time.monotonic() < end:
+        if shell.mode.state.awaiting_answer:
+            return
+        time.sleep(0.01)
+    raise AssertionError(
+        f"the question was not seen: pending={shell.mode.state.pending!r}"
+    )
+
+
+def an_operator_that_answers(console, answer: str = "y"):
+    """What the answer of the console looks like: the prompt, and the line.
+
+    The console of a terminal echoes the line the operator typed; this one
+    prints the prompt and hands the line over, which is the half the console
+    owes the shell.
+    """
+
+    def _input(prompt="", **kwargs):
+        console.print(prompt, end="")
+        return answer
+
+    return _input
+
+
+class TestTheAnswer(unittest.TestCase):
+    """A command that stops on a question is answered from the console."""
+
+    def test_the_question_is_the_prompt_of_the_answer(self):
+        """The tool asks and stops on a line it did not end: it is the prompt."""
+        shell, stream = a_shell()
+        shell.handle_console_line(ENTER_WORD)
+        shell.console.input = an_operator_that_answers(shell.console, "y")
+
+        shell.mode.submit(ASKING)
+        asyncio.run(shell._until_the_command_is_over())
+
+        printed = stream.getvalue()
+        self.assertLess(
+            printed.rindex("Continue? [Y/n]"),
+            printed.index(ANSWER_PREFIX),
+            "the answer was printed before the question it answers",
+        )
+        self.assertIn(
+            ANSWER_PREFIX + "y",
+            printed,
+            "the answer the operator gave is not in the transcript",
+        )
+        self.assertIn("answer=y", printed, "the command did not read the answer")
+        self.assertNotIn(
+            "[Y/n] answer=y",
+            printed,
+            "the question was printed a second time, in the line that closes it",
+        )
+
+    def test_the_answer_reaches_the_command_and_not_the_shell(self):
+        shell, stream = a_shell()
+        shell.handle_console_line(ENTER_WORD)
+        shell.console.input = an_operator_that_answers(shell.console, "y")
+
+        shell.mode.submit(ASKING)
+        asyncio.run(shell._until_the_command_is_over())
+
+        self.assertFalse(shell.mode.state.running)
+        self.assertEqual(
+            [line.text for line in shell.mode.state.lines if line.kind == LINE_ANSWER],
+            ["y"],
+        )
+        self.assertNotIn(
+            "a command still runs",
+            stream.getvalue(),
+            "the answer was refused as a second command",
+        )
+
+    def test_a_command_that_asked_nothing_is_not_answered(self):
+        """The console does not hand a line to a command that said nothing."""
+        shell, stream = a_shell()
+        shell.handle_console_line(ENTER_WORD)
+        shell.console.input = MagicMock(return_value="y")
+
+        shell.mode.submit("sleep 0.2")
+        asyncio.run(shell._until_the_command_is_over())
+
+        self.assertFalse(
+            shell.console.input.called,
+            "the console asked for an answer nobody asked it for",
+        )
+        self.assertNotIn(ANSWER_PREFIX, stream.getvalue())
 
 
 # ---------------------------------------------------------------------------
