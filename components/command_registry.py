@@ -149,6 +149,16 @@ COMMAND_SPECS: Tuple[CommandSpec, ...] = (
         feature=FEATURE_TUI,
     ),
     CommandSpec(
+        name="\\$",
+        description=(
+            "Enter shell mode: every line runs in the shell - no request to "
+            "the model, no tool call and no tokens.  The word as the whole "
+            "line opens it, and \\exit gives the console back."
+        ),
+        usage="\\$",
+        category="General",
+    ),
+    CommandSpec(
         name="\\exit",
         description="Exit the Torvalds agent session.",
         usage="\\exit",

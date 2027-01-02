@@ -323,6 +323,9 @@ class TestTheCommandBar(unittest.TestCase):
             state=_DispatchState(text),
             _awaiting_session=False,
             hitl_toggle=None,
+            # The shell mode (#177) is a place the bar is not in: the
+            # method reads the mode before it reads a command.
+            shell_mode=SimpleNamespace(active=False),
         )
         # The command bar calls the method of the window; the window is not
         # built here, so the method that draws the pane is bound to the stub.

@@ -6,6 +6,121 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- **A command that asks is answered — the input of the shell is the operator's**
+  (#177).  The operator typed `sudo apt remove jq` in the shell mode and the
+  tool answered his line for him: the command was started with its input
+  closed, so `apt` asked `Do you want to continue? [Y/n]`, read the end of the
+  file, took *no* whatever the default of the marker is, and wrote `Abort.` —
+  the prompt and the refusal of a tool reading like a refusal of the operator's
+  own line.  The input of a command is a **pipe** now, and the line the
+  operator types while the command waits is written into it: `› y` stands in
+  the transcript under the question, and the command carries on.  Nothing is
+  added to the answer — the shell does not take the default of a prompt and
+  does not append a yes — and an empty line is the line break the operator
+  gave, with the default of the tool left the tool's own rule.  The question
+  that waits is read from the line the command has **not ended**
+  (`ShellState.awaiting_answer`), and not from the lines behind it: a tool that
+  waits writes its question and stops on it without a line break, and the ended
+  lines of a command that *was* answered carry the question it answered —
+  reading those would take an answered question for one still waiting, and the
+  line the operator meant as a command for an answer.  The markers are the
+  narrow ones of `core/shell/question.py`.  A command that asked nothing is
+  given nothing: the line is still refused and stays in the bar, and `\exit`
+  is still the way out of a command that waits, because a tool must not read
+  the operator's way out as its "no".  The pipe is closed the moment the
+  command closes its output, so a program waiting on an input that will never
+  come is given the end of the file instead of keeping a process of the machine
+  alive; a command that closes its own input still stops on its question, and
+  the transcript still explains that one.  What remains unsupported is the
+  **terminal** and not its input: `ssh` and `passwd` read `/dev/tty`, an editor
+  draws on the screen, and a `sudo` that needs a password asks through polkit's
+  agent.  The classic console asks the question as the prompt of its answer and
+  prints the line it read; the console of two panes draws the open question at
+  the end of the transcript and says in the invitation that Enter hands the
+  line to the command.  The chain is proved end to end on a real `bash` in
+  `core/shell/tests/test_mode.py`, and `docs/shell-mode.md` §4 and §6 and
+  `core/shell/README.md` say the rule.
+
+- **`sudo` in the shell mode, through polkit** — a line that begins with
+  `sudo` is elevated: the polkit authority is asked and `pkexec` runs the
+  program as its target user, in the directory the shell stands in.  The
+  route is `core/shell/privilege.py`, and it is **not** the toolkit's
+  `privilege.py` — nothing of that module is imported — because the two do
+  opposite jobs: the toolkit's rewrites every `sudo` inside a command line a
+  shell will read next, and this one owns the line and reports what it will
+  do.  It is one program and its arguments: a pipe, a redirection, an
+  expansion or a glob is refused, with the reason in the transcript, rather
+  than handed whole to a root shell — a privilege route may not grant more
+  than the operator wrote.  `--disable-internal-agent` keeps `pkexec`'s text
+  agent from writing its question into the console's frame where no polkit
+  agent is running, and `--keep-cwd` keeps `sudo make install` in the tree it
+  was typed in instead of `/root`; a `pkexec` that knows neither flag is
+  refused before a line runs.  `pkexec`'s own exit codes are translated:
+  `126` is polkit's refusal, `127` a program it could not find.  Tested by 49
+  lines-read tests and a live one that runs a real `pkexec`, skipped unless
+  `TORVALDS_LIVE_PRIVILEGE=1`.
+
+- **What the transcript says about a line — its question above its answer, its
+  progress on one row, and the end of an elevated command** (#177).  Three
+  readings the operator was left to guess at.  An answered question was written
+  into the transcript *after* the answer: the pipe does not echo, the question
+  reached the transcript only when the reader ended it — after the tool wrote
+  the rest of its output — so `› yes` stood above the `[Y/n]` it answered.
+  `ShellState.answered()` puts the question in first now, and the reader's
+  second report of the same line — it reports the line it is writing after
+  every piece it reads — is recognized and dropped, so the question stands
+  once, above the answer.  A command that writes over its own row arrived as a
+  column of half-written versions: `apt`'s `(Reading database… 45%` in a live
+  run was two fragments in a transcript and nothing readable in either.
+  `core/shell/runner.py` splits the stream with `rows()`, which reads a
+  carriage return that does not begin a CRLF as the row starting again and
+  keeps the last version of it, the way a terminal does — a CRLF still ends a
+  line.  And a command that went through the window of polkit said nothing when
+  it ended well: the plan was on the transcript above its output, its ending
+  was not, and the operator left the console and ran `apt-cache policy jq` in a
+  terminal of his own to find out whether it had run at all.  `ShellState.end()`
+  takes the user the line was elevated to and writes the ending either way:
+  `root · exit 0 · 1.2 s`.  A plain command still says nothing about an end
+  that went well.
+
+- **The shell mode — `\$` in, `\exit` out** — the console's second route to
+  the shell, and the operator's: `\$` + Enter turns the *Markdown Document
+  Viewer* and the command bar into a transcript and a line of their own, and
+  every line typed there runs in the shell — no request to the model, no tool
+  call, no tool timeout, no permission prompt, no tokens.  `\exit` + Enter
+  gives the console back whole: the document at the place it was at, the request
+  that was being written still in the bar, because the two views are **new**
+  code with a state of their own and nothing of `MarkdownView`, of
+  `render_footer()` or of the command registry was given a mode (#177).  The
+  word is caught as the whole line before the runner is called, so `echo
+  '\exit'` still runs, and the shared purpose — *give the console back* inside
+  the shell, *end the run* at the console — is on the screen in the line's
+  subtitle while the operator types.  A command of the shell streams its output
+  as it is written (the error stream in its place, not at the end), its exit
+  code is on the transcript when it is not zero, its **working directory** is
+  carried to the next line, and `Ctrl+C` interrupts the group of the process.
+  A command that wants input, a full-screen program and a `sudo` are not
+  supported, and the pane says so before the operator finds it out
+  (`docs/shell-mode.md`).  The word of the entrance carries the backslash
+  of the other words of the console (`\exit`, `\clear`): a bare `$` is what a
+  request to the model often begins with, and the key to a shell is not a
+  character to be typed by accident.
+
+- **The shell reaches the classic console** — `agent-torvalds-cli.py` switches
+  into the shell too: `\$` alone at the `>>> ` prompt gives the line to the
+  shell, every line typed there runs directly (no request to the model, no tool
+  call, no tokens), and `\exit` alone gives the console back — while `\exit` at
+  the console still ends the run, and `\$ ls -la` is still a request to the
+  model.  The console reads **whole lines**, so the keys are not its business:
+  it hands the line over and prints what the library appends to the transcript,
+  which is what makes the output arrive as the command writes it and not after
+  it.  `Ctrl+C` is a signal here and not a key, so while a command runs the
+  handler is the shell's — it reaches the group of the process through the
+  runner — and the handler of the agent is given back the moment the command is
+  over: an operator who stops a `sleep` does not stop the agent.  The two words
+  are in the command registry, so `\help` names the entrance in both interfaces
+  (`components/cli_shell_mode.py`, `docs/shell-mode.md`).
+
 - **`\skills` — the catalog in the pane** — every root the agent reads, in
   priority order, with the copy a later root overrides; a bundled skill is read
   in place (#171).
@@ -71,6 +186,32 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- **The shell leaves the console and becomes a library of the core** — the
+  shell was written under `components/tui`, where a feature that the operator
+  types a line into does not belong: the agent has two interfaces, the
+  multi-window console of `agent-torvalds.py` and the classic CLI of
+  `agent-torvalds-cli.py`, and a shell is wanted in both.  `ShellMode`,
+  `ShellState`, `ShellLine`, `ShellRunner`, the two words and every line of
+  their documentation are now **`core/shell`** — a plain Python library with
+  no `rich`, no view and no terminal in it — and the console keeps only what
+  draws: `ShellTranscriptView` and `ShellInputView` stay in `components/tui`,
+  and `tui_app` is what gives them the two places of the layout.  Two couplings
+  went with the move.  The **window** over the transcript is the view's, since
+  the lines are wrapped to the width of the pane and a scroll that counted
+  lines before the wrapping would count lines nobody sees: the state carries a
+  request to follow the end — asked when the shell is entered and when a
+  command is given, taken once by the drawing side — and the page keys go to
+  the view.  A **paste** is text and not a key: the console cleans the control
+  characters of the clipboard, which act on a terminal, and the library only
+  puts the text into the line.  Nothing of the behaviour moved: the words, the
+  whole-line rule, the streaming output, the directory, the exit code and the
+  group that `Ctrl+C` reaches are the same, and `tests/test_tui_shell_mode.py`
+  plus the new `core/shell/tests/` (state, runner, mode, and a boundary test
+  that imports the library in a process of its own and fails if a `components`
+  or a `rich` module comes with it) pass.  The documentation moved to
+  `docs/shell-mode.md`, and its Part 2 now opens with the seam between the two
+  layers.
+
 - **The two entry points swap names** — `agent-torvalds-mw.py` is now
   `agent-torvalds.py`, and the classic console is `agent-torvalds-cli.py`, so a
   bare `python agent-torvalds.py` starts the console the agent is meant to be
@@ -105,9 +246,83 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- **The report of the shell is not a byte of the output** (#180) — a command
+  that printed `0x1e` lost every line after that byte, and the directory of the
+  shell became whatever followed it.  Measured, driving the shell:
+
+      $ printf 'a\n\036b\nc\n'
+      ❯ a
+        /tmp          <- a report the shell never wrote
+      · now in b
+        c             <- the directory of the shell is now "b\nc"
+
+  The runner read the report of the shell by toggling on every `\x1e` of the
+  stream, so any command could close the output early and name a directory —
+  and a `git log` whose commit message carried the byte did exactly that.  The
+  report travels on a **channel of its own** now: a pipe the runner opens for
+  one command, whose number the `bash -c` line names, and that the shell writes
+  the directory into when the line is over (`build_argv(…, report=fd)` and
+  `_taken_report`).  Every byte of the stream is the output of the command, and
+  no byte of it is a report: the reader lost its walk over the separators with
+  it, the `SENTINEL` of the library is gone, and a directory whose name carries
+  a line break comes back whole — the old report was a line, and a line ends on
+  a line break.  Proved by three tests: a command that prints `0x1e` keeps its
+  output and the directory it ran in, a line that reports nothing is the line
+  and nothing else, and a `cd` into a directory whose name carries a line break
+  comes back whole.
+
+- **A line of the shell that stopped on a question says why** (#177) — the
+  operator typed `sudo apt remove jq` and the transcript answered with the
+  prompt of `apt`, the `Abort.` of the tool and `exit 1`: three lines that do
+  not say the one thing that happened.  A command of the shell is given no
+  input — the terminal belongs to the console — so `apt` asking `Do you want to
+  continue? [Y/n]` reads the end of the file at once, takes *no* whatever the
+  default of the marker is, and stops; and a refusal of the tool then reads
+  like a refusal of the operator's own line.  `core/shell/question.py` reads
+  the last three lines a command wrote — the markers `[Y/n]`, `[y/N]`,
+  `(yes/no)`, and a line that ends with `?` and carries the verb of a prompt,
+  which is how `rm -i` and `ssh` ask — and the transcript says it: *the
+  question had no answer - a command of the shell is given no input; give the
+  answer in the line itself (for apt, -y)*.  The reading is silent about a
+  command that ended well, about a command the operator stopped, and about a
+  question further back than the window, so no line of the shell is put under a
+  failure of another kind.  The answer is never handed to the prompt: the
+  escalated line stays one program with the arguments the operator wrote.
+  Proving it end to end found the second half: **the exit code of a plain line
+  was always `0`**, because the report of the directory is a command of the
+  same shell and a shell answers for the last command it ran — so `false`, `ls
+  /nonexistent` and every plain line that failed were reported as lines that
+  ended well.  A line that needs root is not affected — `pkexec` is the process
+  the runner waits for, and the code is its own.  `runner.STATUS` puts the code
+  of the line aside before the report is written and gives it back as the code
+  of the shell; a line that leaves the shell of its own (`exit 3`) still
+  reports its own code with no directory, which is the fallback the reader
+  already had.  Tested by the reading (25 cases), the transcript (nine), the
+  runner's codes (`false` → 1, `sh -c "exit 7"` → 7, `exit 3` → 3) and one line
+  end to end through a real `bash`.  Evidence: `investigate/shell-question/`.
+
 - **The folder of the agent is ignored whole** (#175) — `**/.torvalds/`
   replaces the rules that named single pages, so project indexes stay out of
   git, and every project is given the wider rule.
+
+### Tests
+
+- **A test of the shell asked the machine whether it can elevate a line
+  (#181)** — `core/shell/tests/test_mode.py::test_a_line_given_to_a_command_that_waits_is_its_answer`
+  types `sudo apt remove jq` and answers its question.  The line reaches the
+  runner only when `plan_command` can elevate it, and that plan is read off
+  **the machine**: `find_pkexec` and `probe_pkexec` look for a `pkexec` with
+  the two flags.  The developer's machine has one and the test passed; a CI
+  runner has none, the `sudo` line was refused before anything ran, no command
+  was there to ask, and the `y` of the operator was run as a command of its
+  own — `assert [] == ['y']`, a new failure in the gate of a pull request that
+  changed nothing of the shell.  The test is given a `pkexec` **of the shape**
+  now — the stub the other tests of the route already use, which answers
+  `--version` with both flags and starts nothing — so it proves the answer of
+  a command that waits and not the polkit of the machine it runs on.  The
+  whole suite was then run with `shutil.which("pkexec")` answering `None`:
+  the same forty known failures and not one more, which is what a machine
+  without polkit must give.
 
 ## [1.1.0] - 2026-12-22
 

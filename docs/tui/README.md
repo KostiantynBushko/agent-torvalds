@@ -14,6 +14,7 @@ This folder holds the documentation of that interface.
 | Document | What it is |
 | :--- | :--- |
 | **[hotkeys.md](hotkeys.md)** | The hot-keys of the TUI — the panes that scroll, the panes that hide, and how the operator changes a binding.  **Part 1** is the operator's guide, **Part 2** is the design and the implementation. |
+| **[../shell-mode.md](../shell-mode.md)** | The **shell** — `\$` opens it and `\exit` leaves it.  The shell itself is a library of the core (`core/shell`), and the console gives it the document pane and the command bar as two views; this document says what a command of the shell does with its output, its directory and its exit code, and what is deliberately not supported.  **Part 1** is the operator's guide, **Part 2** is the design and the implementation. |
 
 ## The interface at a glance
 
