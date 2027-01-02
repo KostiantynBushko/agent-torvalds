@@ -246,6 +246,31 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- **The report of the shell is not a byte of the output** (#180) — a command
+  that printed `0x1e` lost every line after that byte, and the directory of the
+  shell became whatever followed it.  Measured, driving the shell:
+
+      $ printf 'a\n\036b\nc\n'
+      ❯ a
+        /tmp          <- a report the shell never wrote
+      · now in b
+        c             <- the directory of the shell is now "b\nc"
+
+  The runner read the report of the shell by toggling on every `\x1e` of the
+  stream, so any command could close the output early and name a directory —
+  and a `git log` whose commit message carried the byte did exactly that.  The
+  report travels on a **channel of its own** now: a pipe the runner opens for
+  one command, whose number the `bash -c` line names, and that the shell writes
+  the directory into when the line is over (`build_argv(…, report=fd)` and
+  `_taken_report`).  Every byte of the stream is the output of the command, and
+  no byte of it is a report: the reader lost its walk over the separators with
+  it, the `SENTINEL` of the library is gone, and a directory whose name carries
+  a line break comes back whole — the old report was a line, and a line ends on
+  a line break.  Proved by three tests: a command that prints `0x1e` keeps its
+  output and the directory it ran in, a line that reports nothing is the line
+  and nothing else, and a `cd` into a directory whose name carries a line break
+  comes back whole.
+
 - **A line of the shell that stopped on a question says why** (#177) — the
   operator typed `sudo apt remove jq` and the transcript answered with the
   prompt of `apt`, the `Abort.` of the tool and `exit 1`: three lines that do

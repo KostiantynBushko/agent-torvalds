@@ -216,14 +216,17 @@ and what the line returned:
 ```
 bash -c "<the line>
          __torvalds_status=$?
-         printf '\x1e%s\x1e' "$PWD"
+         printf '%s' "$PWD" >&3
          exit $__torvalds_status"
 ```
 
-The record separator (`\x1e`) closes the report on both sides, so the reader
-knows where the output of the command stops whatever the command printed —
-including a last line it did not end with a newline.  The directory comes back
-with it, and the next line runs in it.
+The report travels on a **channel of the runner's own** — file descriptor 3, a
+pipe opened for that one command — and never through the output: every byte
+the command wrote is the output, and not one byte of it is the report (#180).
+The report used to be a byte of the stream, and a command that printed it ended
+its own output there and left the shell in a directory it had invented; a
+directory whose name carries a line break now comes back whole.  The directory
+comes back on that channel, and the next line runs in it.
 
 The **code** of the line needs the same care: the report is a command of the
 same shell, and a shell answers for the last command it ran, so the code of

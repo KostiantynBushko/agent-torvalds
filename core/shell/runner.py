@@ -91,11 +91,6 @@ logger = logging.getLogger(__name__)
 #: The shell the lines are given to.
 DEFAULT_SHELL = "/bin/bash"
 
-#: The character that closes the report of the shell.  It is the record
-#: separator of the ASCII table: a byte a command does not print, and a
-#: byte the terminal does not draw.
-SENTINEL = "\x1e"
-
 #: The variable that carries the exit code of the line **across** the
 #: report.  The report is a command of the same shell, and a shell answers
 #: for the last command it ran: without the variable, every line of the
@@ -191,15 +186,25 @@ def rows(text: str, partial: str) -> Tuple[List[str], str]:
     return completed, "".join(buffer)
 
 
-def build_argv(command: str, shell: str = DEFAULT_SHELL) -> List[str]:
+def build_argv(
+    command: str,
+    shell: str = DEFAULT_SHELL,
+    report: Optional[int] = None,
+) -> List[str]:
     """The argument vector that runs one line and reports where it ended.
 
     The line is given to a shell of its own, and the shell is asked for
-    the directory it stands in once the line is over.  The report is
-    closed by the record separator on both sides, so that the reader
-    knows where the output of the command stops and the report begins --
-    whatever the command printed, and whether or not it ended its last
-    line.
+    the directory it stands in once the line is over.  **The report travels
+    on a channel of its own** -- the file descriptor ``report`` -- and never
+    through the output of the command: the output of a command is every byte
+    the command wrote, and not one byte of it is taken for the report,
+    whatever the command printed, and whether or not it ended its last line
+    (#180).
+
+    With no channel (``report=None``) the line is run and nothing is
+    reported.  That is what a line of the privilege route is: ``pkexec`` runs
+    a program, no shell of ours stands between the line and the process, and
+    the shell keeps the directory it had.
 
     The exit code of the line is kept **across** the report: the report is a
     command of the same shell, and a shell answers for the last command it
@@ -209,16 +214,63 @@ def build_argv(command: str, shell: str = DEFAULT_SHELL) -> List[str]:
     Args:
         command: The line the operator gave.
         shell: The shell to run it with.
+        report: The file descriptor the shell writes the directory it ended
+            in, and ``None`` when the line reports nothing.
 
     Returns:
         The argument vector, ready for :class:`subprocess.Popen`.
     """
-    report = (
+    if report is None:
+        return [shell, "-c", command]
+    program = (
+        f"{command}\n"
         f"{STATUS}=$?\n"
-        f"printf '{SENTINEL}%s{SENTINEL}' \"$PWD\"\n"
+        f"printf '%s' \"$PWD\" >&{int(report)}\n"
         f"exit ${STATUS}"
     )
-    return [shell, "-c", f"{command}\n{report}"]
+    return [shell, "-c", program]
+
+
+def _taken_report(channel: int) -> str:
+    """Take the directory the shell reported, and close the channel.
+
+    The shell wrote it before it exited, so the channel holds it already and
+    the read waits for nothing.  A channel nobody wrote to -- a shell killed
+    on its way out, an interrupt that ended it -- gives an empty string, and
+    the shell keeps the directory it had (:meth:`ShellRunner.run`).
+
+    The read does not block: a program the line left behind may still hold
+    the other end of the pipe after the shell itself is gone, and a reader
+    that waited for the end of that pipe would wait for a command that is
+    already over.
+
+    Args:
+        channel: The reader's end of the pipe the shell reported on.
+
+    Returns:
+        The directory, exactly as the shell wrote it -- a directory whose
+        name carries a line break is a directory like any other -- and ``""``
+        when nothing was written.
+    """
+    chunks: List[bytes] = []
+    try:
+        os.set_blocking(channel, False)
+        while True:
+            try:
+                chunk = os.read(channel, READ_SIZE)
+            except BlockingIOError:
+                break
+            if not chunk:
+                break
+            chunks.append(chunk)
+    except OSError as error:  # pragma: no cover - the system closed it
+        logger.warning("The report of the shell was not read: %s", error)
+    finally:
+        try:
+            os.close(channel)
+        except OSError:  # pragma: no cover - closed twice
+            pass
+    return b"".join(chunks).decode("utf-8", errors="replace")
 
 
 class ShellRunner:
@@ -273,9 +325,9 @@ class ShellRunner:
             argv: The program and its arguments, when the line is not one a
                 shell reads.  A line of the privilege route is exactly that:
                 polkit runs a program, and there is no shell between the
-                line and the process to report the directory or to answer
-                with a record separator -- so the directory comes back
-                empty, and the shell keeps the one it had.
+                line and the process to report the directory -- so the
+                directory comes back empty, and the shell keeps the one it
+                had.
             on_partial: What to call with the line the command is writing
                 and has not ended yet, every time it grows.  A command that
                 waits for an answer is the one that writes its question and
@@ -293,7 +345,17 @@ class ShellRunner:
                 return False
             self._interrupted = False
 
-        start = list(argv) if argv is not None else build_argv(command, self.shell)
+        channel: Optional[int] = None
+        writing: Optional[int] = None
+        if argv is not None:
+            start = list(argv)
+        else:
+            # The channel the shell reports its directory on.  It is a pipe of
+            # the runner's own and not the output of the command: the report
+            # travels beside the output, so no byte a command prints can be
+            # taken for it (#180).
+            channel, writing = os.pipe()
+            start = build_argv(command, self.shell, report=writing)
         try:
             process = subprocess.Popen(
                 start,
@@ -306,10 +368,20 @@ class ShellRunner:
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
                 bufsize=0,
+                # The channel stays open in the shell, on the number the
+                # argument vector names.
+                pass_fds=(writing,) if writing is not None else (),
             )
         except OSError as error:
             logger.warning("The command was not started: %s", error)
+            if channel is not None:
+                os.close(channel)
             return False
+        finally:
+            # The reader holds the other end: the shell's copy is its own, and
+            # a copy of ours left open would keep the channel from closing.
+            if writing is not None:
+                os.close(writing)
 
         with self._lock:
             self._process = process
@@ -317,7 +389,7 @@ class ShellRunner:
         started = time.monotonic()
         self._thread = threading.Thread(
             target=self._read,
-            args=(process, started, on_line, on_done, argv is None, on_partial),
+            args=(process, started, on_line, on_done, channel, on_partial),
             name="shell-mode-runner",
             daemon=True,
         )
@@ -408,44 +480,37 @@ class ShellRunner:
         started: float,
         on_line: OutputHandler,
         on_done: DoneHandler,
-        report: bool = True,
+        report: Optional[int] = None,
         on_partial: Optional[PartialHandler] = None,
     ) -> None:
         """Read the command until it is over, and report what it said.
 
-        The output of the command and the report of the shell arrive on
-        one stream, and the stream is read in pieces of a fixed size.  A
-        line of the output may end in the middle of a piece, and the
-        report may begin in one piece and end in the next one: the state
-        of the reading is carried from piece to piece, and nothing is
-        taken out of the order it arrived in.  A line that the command
-        writes over itself -- the percentage of a progress bar, which comes
-        back to the start of its row with a carriage return -- is read as
-        the row it ended on, not as one line per version of it; the split is
-        :func:`rows`, and it is the whole of what this method knows about a
-        carriage return.
+        The output of the command is read in pieces of a fixed size, and
+        **every byte of it is the output**: the directory the shell stands in
+        arrives on a channel of its own (:func:`_taken_report`), and never at
+        the end of this stream.  A line of the output may end in the middle
+        of a piece, and nothing is taken out of the order it arrived in.  A
+        line that the command writes over itself -- the percentage of a
+        progress bar, which comes back to the start of its row with a
+        carriage return -- is read as the row it ended on, not as one line
+        per version of it; the split is :func:`rows`, and it is the whole of
+        what this method knows about a carriage return.
 
         Args:
             process: The command that was started.
             started: The clock the command was started on.
             on_line: What to call with every line of the output.
             on_done: What to call when the command is over.
-            report: Whether a shell stands between the line and the
-                process, and closes the output with the directory it ended
-                in.  An escalated line has no shell of ours in it: its
-                output is read as it is, and no byte of it is a report.
+            report: The reader's end of the channel the shell reports the
+                directory on, and ``None`` for a line no shell of ours stands
+                between the process and the caller -- an escalated line
+                reports no directory, and the shell keeps the one it had.
             on_partial: What to call with the line that is not ended yet,
                 every time it grows -- and with an empty string when it is
-                ended, or when the shell begins its report.
+                ended, or when the command is over.
         """
         #: The line that was read, and not ended yet.
         partial = ""
-        #: The directory the shell reported, and an empty string when it
-        #: did not report one -- it was killed while it ran.
-        directory = ""
-        #: Whether the reader is between the two separators of the
-        #: report of the shell.
-        in_report = False
 
         def feed(text: str) -> None:
             """Hand every line the piece completes to the caller."""
@@ -459,34 +524,7 @@ class ShellRunner:
                 chunk = process.stdout.read(READ_SIZE)
                 if not chunk:
                     break
-                text = chunk.decode("utf-8", errors="replace")
-                if not report:
-                    feed(text)
-                    if on_partial is not None:
-                        on_partial(partial)
-                    continue
-                position = 0
-                while True:
-                    found = text.find(SENTINEL, position)
-                    if found < 0:
-                        if not in_report:
-                            feed(text[position:])
-                        break
-                    piece = text[position:found]
-                    position = found + len(SENTINEL)
-                    if in_report:
-                        # What stands between the separators is where the
-                        # shell ended up.
-                        directory = piece.strip()
-                        in_report = False
-                    else:
-                        # The report begins right after the last byte the
-                        # command wrote: the line it was writing is over.
-                        feed(piece)
-                        if partial:
-                            on_line(partial)
-                            partial = ""
-                        in_report = True
+                feed(chunk.decode("utf-8", errors="replace"))
                 if on_partial is not None:
                     on_partial(partial)
         except (OSError, ValueError) as error:  # pragma: no cover - a closed pipe
@@ -510,10 +548,13 @@ class ShellRunner:
         if interrupted:
             self._kill_the_group(process)
 
-        if not in_report and partial:
-            # The command ended without a report -- it closed its own
-            # output, or the shell is not the shell that was asked for.
-            # What was read is the output it managed to print.
+        # The report is complete the moment the shell is over: it wrote the
+        # directory before it exited, and it wrote it on a channel of its own.
+        directory = _taken_report(report) if report is not None else ""
+
+        if partial:
+            # The command ended without a line break, so the line it was
+            # writing is a line: what was read is the output it printed.
             on_line(partial)
         if on_partial is not None:
             # Nothing is open any more: no line of this command is waiting
@@ -598,7 +639,6 @@ __all__ = [
     "DEFAULT_SHELL",
     "PartialHandler",
     "READ_SIZE",
-    "SENTINEL",
     "ShellRunner",
     "build_argv",
 ]

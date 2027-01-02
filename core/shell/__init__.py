@@ -78,7 +78,6 @@ from .privilege import (
 from .runner import (
     DEFAULT_SHELL,
     READ_SIZE,
-    SENTINEL,
     STATUS,
     ShellRunner,
     build_argv,
@@ -112,7 +111,6 @@ __all__ = [
     "LINE_OUTPUT",
     "MAX_OUTPUT_LINES",
     "READ_SIZE",
-    "SENTINEL",
     "STATUS",
     "ShellLine",
     "ShellMode",
