@@ -661,8 +661,22 @@ def test_a_command_that_closed_its_own_input_is_explained():
 # ---------------------------------------------------------------------------
 
 
-def test_a_line_given_to_a_command_that_waits_is_its_answer():
-    """The tool asked, and the line on the screen is what it asked for."""
+def test_a_line_given_to_a_command_that_waits_is_its_answer(tmp_path, monkeypatch):
+    """The tool asked, and the line on the screen is what it asked for.
+
+    The line is a ``sudo`` one, because the command that waits is the one
+    polkit runs as root.  Whether **this machine** can elevate a line is not
+    the question here: a runner with no ``pkexec`` refuses the line before
+    anything runs, no question is ever asked, and the answer of the operator
+    is left to be run as a command of its own -- which is what the CI runner
+    did with this test.  The shell is given a ``pkexec`` of the shape, so
+    that the test proves the answer of a command that waits, and not the
+    polkit of the machine it runs on.
+    """
+    monkeypatch.setattr(
+        "core.shell.privilege.find_pkexec",
+        lambda: a_pkexec_of_the_shape(tmp_path),
+    )
     shell = a_shell()
     shell.enter()
     shell.submit("sudo apt remove jq")
