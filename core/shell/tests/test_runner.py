@@ -17,7 +17,6 @@ import time
 
 from ..runner import (
     DEFAULT_SHELL,
-    SENTINEL,
     STATUS,
     ShellRunner,
     build_argv,
@@ -80,12 +79,17 @@ def wait_until_busy(runner: ShellRunner) -> None:
 
 
 def test_the_vector_runs_the_line_and_asks_where_it_ended():
-    argv = build_argv("ls -la")
+    argv = build_argv("ls -la", report=9)
 
     assert argv[0] == DEFAULT_SHELL
     assert argv[1] == "-c"
     assert argv[2].startswith("ls -la\n")
-    assert SENTINEL in argv[2] and "$PWD" in argv[2]
+    assert ">&9" in argv[2] and "$PWD" in argv[2]
+
+
+def test_a_line_that_reports_nothing_is_the_line_and_nothing_else():
+    """Without a channel there is no report: the line is all the shell is given."""
+    assert build_argv("ls -la") == [DEFAULT_SHELL, "-c", "ls -la"]
 
 
 def test_the_shell_of_the_line_can_be_chosen():
@@ -94,9 +98,9 @@ def test_the_shell_of_the_line_can_be_chosen():
 
 def test_the_vector_keeps_the_code_of_the_line_across_the_report():
     """The report is a command of the shell, and a shell answers for the last one."""
-    program = build_argv("false")[2]
+    program = build_argv("false", report=9)[2]
 
-    assert program.index(STATUS) < program.index(SENTINEL)
+    assert program.index(STATUS) < program.index("$PWD")
     assert program.rstrip().endswith(f"exit ${STATUS}")
 
 
@@ -194,6 +198,25 @@ def test_the_directory_that_was_given_is_where_the_command_ran():
     collected = run(ShellRunner(), "pwd", cwd="/tmp")
 
     assert collected.lines == [os.path.realpath("/tmp")]
+
+
+def test_a_separator_byte_in_the_output_is_the_output():
+    """#180: a command that printed the old separator lost all that came after it."""
+    collected = run(ShellRunner(), "printf 'a\\n\\036b\\nc\\n'")
+
+    assert collected.lines == ["a", "\x1eb", "c"], collected.lines
+    assert collected.cwd == os.path.realpath("."), "the output was taken for a report"
+
+
+def test_the_directory_comes_back_whole_when_its_name_carries_a_line_break(tmp_path):
+    """The report is a channel of its own: no byte of the path can end it early."""
+    directory = tmp_path / "a\nb"
+    directory.mkdir()
+
+    collected = run(ShellRunner(), f'cd "{directory}"')
+
+    assert "\n" in collected.cwd, collected.cwd
+    assert os.path.realpath(collected.cwd) == os.path.realpath(str(directory))
 
 
 # ---------------------------------------------------------------------------
@@ -296,8 +319,8 @@ def test_an_argv_line_reports_no_directory_of_its_own():
     assert collected.exit_code == 0
 
 
-def test_the_record_separator_of_an_argv_line_is_the_programs_own_byte():
-    """With no shell of ours to close the output, no byte of it is a report."""
+def test_a_byte_of_an_argv_line_is_the_programs_own_byte():
+    """With no shell of ours to report, no byte of the output is a report."""
     collected = Collected()
 
     assert ShellRunner().run(
@@ -305,11 +328,11 @@ def test_the_record_separator_of_an_argv_line_is_the_programs_own_byte():
         ".",
         collected.on_line,
         collected.on_done,
-        argv=["/usr/bin/printf", f"a{SENTINEL}b"],
+        argv=["/usr/bin/printf", "a\x1eb"],
     )
     assert collected.done.wait(PATIENCE)
 
-    assert collected.lines == [f"a{SENTINEL}b"]
+    assert collected.lines == ["a\x1eb"]
     assert collected.cwd == ""
 
 

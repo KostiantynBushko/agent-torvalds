@@ -133,6 +133,16 @@ to read the output of the command to know that it ran.
 unless the operator sets `TORVALDS_LIVE_PRIVILEGE=1`: a test that can ask for a
 password is not a unit test.
 
+**A test that types a `sudo` line is given a `pkexec` of the shape.**  The
+plan of the line is read off the machine — is there a `pkexec`, and does it
+know `--disable-internal-agent` and `--keep-cwd` — so a test that lets
+`plan_command` look for it passes on the machine of the developer and fails on
+a runner that has no polkit: the line is refused, no command runs, and the line
+the operator meant as an answer is run as a command instead.  The tests of the
+mode `monkeypatch.setattr("core.shell.privilege.find_pkexec", …)` with a stub
+that answers `--version` with both flags and starts nothing
+(`a_pkexec_of_the_shape`), and the machine is out of the proof.
+
 ## The two streams
 
 The error stream is handed to the same pipe as the output, so a line of
@@ -216,14 +226,17 @@ and what the line returned:
 ```
 bash -c "<the line>
          __torvalds_status=$?
-         printf '\x1e%s\x1e' "$PWD"
+         printf '%s' "$PWD" >&3
          exit $__torvalds_status"
 ```
 
-The record separator (`\x1e`) closes the report on both sides, so the reader
-knows where the output of the command stops whatever the command printed —
-including a last line it did not end with a newline.  The directory comes back
-with it, and the next line runs in it.
+The report travels on a **channel of the runner's own** — file descriptor 3, a
+pipe opened for that one command — and never through the output: every byte
+the command wrote is the output, and not one byte of it is the report (#180).
+The report used to be a byte of the stream, and a command that printed it ended
+its own output there and left the shell in a directory it had invented; a
+directory whose name carries a line break now comes back whole.  The directory
+comes back on that channel, and the next line runs in it.
 
 The **code** of the line needs the same care: the report is a command of the
 same shell, and a shell answers for the last command it ran, so the code of

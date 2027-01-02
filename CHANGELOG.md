@@ -246,6 +246,31 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- **The report of the shell is not a byte of the output** (#180) — a command
+  that printed `0x1e` lost every line after that byte, and the directory of the
+  shell became whatever followed it.  Measured, driving the shell:
+
+      $ printf 'a\n\036b\nc\n'
+      ❯ a
+        /tmp          <- a report the shell never wrote
+      · now in b
+        c             <- the directory of the shell is now "b\nc"
+
+  The runner read the report of the shell by toggling on every `\x1e` of the
+  stream, so any command could close the output early and name a directory —
+  and a `git log` whose commit message carried the byte did exactly that.  The
+  report travels on a **channel of its own** now: a pipe the runner opens for
+  one command, whose number the `bash -c` line names, and that the shell writes
+  the directory into when the line is over (`build_argv(…, report=fd)` and
+  `_taken_report`).  Every byte of the stream is the output of the command, and
+  no byte of it is a report: the reader lost its walk over the separators with
+  it, the `SENTINEL` of the library is gone, and a directory whose name carries
+  a line break comes back whole — the old report was a line, and a line ends on
+  a line break.  Proved by three tests: a command that prints `0x1e` keeps its
+  output and the directory it ran in, a line that reports nothing is the line
+  and nothing else, and a `cd` into a directory whose name carries a line break
+  comes back whole.
+
 - **A line of the shell that stopped on a question says why** (#177) — the
   operator typed `sudo apt remove jq` and the transcript answered with the
   prompt of `apt`, the `Abort.` of the tool and `exit 1`: three lines that do
@@ -279,6 +304,25 @@ All notable changes to this project are documented in this file.
 - **The folder of the agent is ignored whole** (#175) — `**/.torvalds/`
   replaces the rules that named single pages, so project indexes stay out of
   git, and every project is given the wider rule.
+
+### Tests
+
+- **A test of the shell asked the machine whether it can elevate a line
+  (#181)** — `core/shell/tests/test_mode.py::test_a_line_given_to_a_command_that_waits_is_its_answer`
+  types `sudo apt remove jq` and answers its question.  The line reaches the
+  runner only when `plan_command` can elevate it, and that plan is read off
+  **the machine**: `find_pkexec` and `probe_pkexec` look for a `pkexec` with
+  the two flags.  The developer's machine has one and the test passed; a CI
+  runner has none, the `sudo` line was refused before anything ran, no command
+  was there to ask, and the `y` of the operator was run as a command of its
+  own — `assert [] == ['y']`, a new failure in the gate of a pull request that
+  changed nothing of the shell.  The test is given a `pkexec` **of the shape**
+  now — the stub the other tests of the route already use, which answers
+  `--version` with both flags and starts nothing — so it proves the answer of
+  a command that waits and not the polkit of the machine it runs on.  The
+  whole suite was then run with `shutil.which("pkexec")` answering `None`:
+  the same forty known failures and not one more, which is what a machine
+  without polkit must give.
 
 ## [1.1.0] - 2026-12-22
 

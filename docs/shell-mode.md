@@ -358,24 +358,28 @@ the line
   │
   └── anything else ──► bash -c "<the line>
                                  __torvalds_status=$?
-                                 printf '\x1e%s\x1e' "$PWD"
+                                 printf '%s' "$PWD" >&3
                                  exit $__torvalds_status"
                             │
                             ├── the output of the line ──► the transcript, line by line
-                            ├── \x1e<the directory>\x1e ──► the directory of the next line
+                            ├── fd 3: the directory ──► the directory of the next line
                             └── $? ──► the code of the line, and not the code of the report
 ```
 
-An elevated line is a **program**, not a line a shell reads, so no record
-separator closes it and the directory comes back empty: `--keep-cwd` already
-runs the program where the shell stands, and the shell keeps the directory it
-had.
+An elevated line is a **program**, not a line a shell reads, so it reports no
+directory and it comes back empty: `--keep-cwd` already runs the program where
+the shell stands, and the shell keeps the directory it had.
 
-The record separator closes the report of the shell on both sides, so the
-reader knows where the output of the command stops **whatever** the command
-printed — including a last line it did not end with a newline.  The directory
-comes back with it, which is what keeps a `cd` in force on the next line
-without a shell that lives between the lines.
+The report travels on a **channel of the runner's own**: a pipe opened for that
+one command, named by its number in the `bash -c` line, and read by the runner
+once the shell is over.  Every byte of the stream is the output of the
+command, and not one byte of it is the report — the report used to be a byte of
+the stream, and a command that printed it ended its own output there, naming a
+directory the shell had never stood in (#180).  The directory comes back whole
+on that channel — a name that carries a line break is a name like any other —
+and the last line of a command that did not end it is still a line.  It is what
+keeps a `cd` in force on the next line without a shell that lives between the
+lines.
 
 The **exit code** needs the same care, and it is the code of the line and not
 of the report: the report is a command of the same shell, and a shell answers

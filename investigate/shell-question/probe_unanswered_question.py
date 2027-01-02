@@ -22,7 +22,7 @@ if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
 from core.shell.question import LINES_READ_BACK
-from core.shell.runner import DEFAULT_SHELL, SENTINEL, STATUS, ShellRunner, build_argv
+from core.shell.runner import DEFAULT_SHELL, STATUS, ShellRunner, build_argv
 from core.shell.state import ShellState
 
 #: The line that asks a question and reads the end of the file at once --
@@ -99,13 +99,17 @@ def main() -> None:
     print()
 
     print("the argument vector of a plain line, now:")
-    for line in build_argv(ASKING)[2].replace(SENTINEL, "\\x1e").splitlines():
+    #: The number is the channel the report would go to; the probe only prints
+    #: the vector, so no pipe is opened for it (#180).
+    for line in build_argv(ASKING, report=3)[2].splitlines():
         print(f"   {line}")
     print()
 
-    plain_report = f"printf '{SENTINEL}%s{SENTINEL}' \"$PWD\""
+    #: The report as it was when #177 measured it: the code of the line is put
+    #: aside before the report is written, and given back after it.
+    plain_report = 'printf \'%s\' "$PWD" >&1'
     old = report_of_a_line(f"{FAILING}\n{plain_report}")
-    new = report_of_a_line(build_argv(FAILING)[2])
+    new = report_of_a_line(f"{FAILING}\n{STATUS}=$?\n{plain_report}\nexit ${STATUS}")
     print("0. the code of a line that failed -- `false`, no question at all:")
     print(f"   before the change (the report answers for the shell): {old}")
     print(f"   now (the code of the line is put aside):               {new}")
